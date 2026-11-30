@@ -139,6 +139,10 @@ def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
         lines.append(f"- Ο Sokratis προτείνει για τη συνεδρία {today['session_date']}: {today['with_suggestions']} από "
                      f"{today['candidates']} υποψήφιους έχουν πρόταση (output/sokratis/suggestions_latest.md); "
                      f"{today['pending_on_later_data']} ακόμα εξαρτώνται από το pre-open.")
+        if today.get("watch"):  # owner 2026-12-01: the watch ideas too, for learning only
+            with_watch = today.get("watch_with_suggestions")
+            lines.append(f"- Και {'άγνωστο' if with_watch is None else with_watch} από {today['watch']} ιδέες watch έχουν "
+                         "πρόταση: μόνο για μάθηση, καταγράφονται και μετριούνται χωριστά.")
         never = today.get("lessons_never_applicable") or {}
         if never:  # a lesson on a field no record carries: say so, never count it as waiting (2026-12-01)
             lines.append("- Διδάγματα του Sokratis που δεν εφαρμόζονται ποτέ, γιατί το πεδίο τους δεν καταγράφεται: "
@@ -168,7 +172,28 @@ def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
         lines.append(f"- Όσα ο Sokratis θα έλεγε {word} πήγαν {diff:+.2f} μονάδες τη μέρα έναντι των υπολοίπων "
                      f"({m.get('sessions')} συνεδρίες, {m.get('ideas')} ιδέες): "
                      + (f"η πρόταση βγαίνει σωστή (πήγαν {good})." if right else "η πρόταση δεν βγαίνει σωστή ως τώρα."))
-    return lines
+    return lines + _watch_lines(section.get("measured_watch"))
+
+
+def _watch_lines(watch: dict[str, Any] | None) -> list[str]:
+    """Owner 2026-12-01: the same measure on the watch ideas, apart from the candidates' (never mixed)."""
+    if not watch:
+        return []
+    if watch.get("error"):
+        return [f"- Ιδέες watch του Sokratis: άγνωστο ({watch['error']})"]
+    def count(key: str) -> Any:
+        return "άγνωστο" if watch.get(key) is None else watch[key]
+
+    head = (f"- Ιδέες watch (χωριστά): καταγεγραμμένες {count('recorded')} σε {count('sessions')} "
+            f"συνεδρίες, μετρημένες {count('measured')}")
+    parts = []
+    for action, word, good in (("avoid", "«απόφυγε»", "χειρότερα"), ("prefer", "«προτίμησε»", "καλύτερα")):
+        diff = (watch.get(action) or {}).get("mean_daily_difference_pct")
+        if diff is not None:
+            right = (diff < 0) if action == "avoid" else (diff > 0)
+            parts.append(f"{word} {diff:+.2f} μονάδες/μέρα σε {(watch.get(action) or {}).get('sessions')} συνεδρίες "
+                         + (f"(σωστή, πήγαν {good})" if right else "(όχι σωστή ως τώρα)"))
+    return [head + ("; " + "; ".join(parts) if parts else "; δεν έχουν μετρηθεί ακόμα (θέλουν 5 συνεδρίες)") + "."]
 
 
 def _handoff_lines(section: dict[str, Any] | None) -> list[str]:

@@ -152,15 +152,105 @@ class RunTests(unittest.TestCase):
         (self.root / "output" / "yankos_strategy_latest.json").write_text(json.dumps({"results": [
             {"ticker": "AAA", "playbook_name": "pb", "trade_direction": "long", "post_gate_verdict": "candidate",
              "atr_14_pct": 7.0}]}), encoding="utf-8")
+        with closing(market_intel_db.connect(self.root / "data" / "market_intel.db")) as conn:
+            learning.upsert_lesson_candidate(conn, target_agent="koulis", task_id="paper_trading", rubric_version="r",
+                                             criterion_id="category:avoid:yankos:pb:long:open_recheck=demoted",
+                                             support_count=1, proposal={"proposed_change": "y"}, evidence={})
+            conn.commit()
+        # a field the ledger adds only at the entry (the pre-open recheck) is knowable later, not "never"
+        self._ledger([("2026-11-12", {"volatility": "normal", "open_recheck": "kept"}, 1.0)])
         result = ss.suggest(self.root, date(2026, 11, 30))
         self.assertEqual(result["lessons_never_applicable"], {"pr_verified": 1})
-        self.assertEqual(result["pending_on_later_data"], 0)  # no longer counted as waiting for the pre-open
+        self.assertEqual(result["pending_on_later_data"], 1)  # the open_recheck lesson waits; pr_verified does not
         md = (self.root / "output" / "sokratis" / "suggestions_latest.md").read_text(encoding="utf-8")
         self.assertIn("pr_verified (1)", md)
         report, _ = render({"day": "2026-11-30", "sections": {"sokratis": {"today": {
             "session_date": "2026-11-30", "candidates": 1, "with_suggestions": 1, "pending_on_later_data": 0,
             "lessons_never_applicable": {"pr_verified": 1}}}}})
         self.assertIn("δεν εφαρμόζονται ποτέ, γιατί το πεδίο τους δεν καταγράφεται: pr_verified (1)", report)
+
+    def _board(self) -> None:
+        (self.root / "output" / "yankos_strategy_latest.json").write_text(json.dumps({"results": [
+            {"ticker": "AAA", "playbook_name": "pb", "trade_direction": "long", "post_gate_verdict": "candidate",
+             "atr_14_pct": 7.0},
+            {"ticker": "WWW", "playbook_name": "pb", "trade_direction": "long", "post_gate_verdict": "watch",
+             "atr_14_pct": 7.0},
+            {"ticker": "VVV", "playbook_name": "pb", "trade_direction": "long", "post_gate_verdict": "watch",
+             "atr_14_pct": 3.0},
+            {"ticker": "FFF", "playbook_name": "pb", "trade_direction": "flat", "post_gate_verdict": "watch"},
+            {"ticker": "RRR", "playbook_name": "pb", "trade_direction": "flat", "post_gate_verdict": "reject"}]}),
+            encoding="utf-8")
+
+    def test_watch_ideas_get_suggestions_apart_and_are_recorded_on_trading_days(self) -> None:
+        # owner 2026-12-01: Sokratis also looks at the watch ideas, to learn from more examples
+        import sokratis_watch
+        self._board()
+        result = ss.suggest(self.root, date(2026, 11, 30))  # a Monday
+        self.assertEqual([r["ticker"] for r in result["rows"]], ["AAA"])  # the traders' rehearsal reads only these
+        self.assertEqual((result["watch"], result["watch_with_suggestions"], result["watch_recorded"]), (2, 1, 2))
+        self.assertEqual([(r["ticker"], r["suggestions"][0]["action"]) for r in result["watch_rows"]],
+                         [("WWW", "avoid")])
+        md = (self.root / "output" / "sokratis" / "suggestions_latest.md").read_text(encoding="utf-8")
+        self.assertIn("Ιδέες watch (μόνο για μάθηση): 2 · με πρόταση 1", md)
+        self.assertIn("1 ιδέες watch: απόφυγε — category:avoid:yankos:pb:long:volatility=very_high", md)
+        self.assertEqual(ss.suggest(self.root, date(2026, 11, 30))["watch_recorded"], 0)  # once per session
+        self.assertEqual(ss.suggest(self.root, date(2026, 11, 28))["watch_recorded"], 0)  # a Saturday: no session
+        self.assertEqual(sokratis_watch.status(self.root)["recorded"], 2)
+
+    def test_watch_ideas_are_measured_on_the_candidates_yardstick(self) -> None:
+        import pandas as pd
+        import holding_shadow as hs
+        import sokratis_watch
+
+        days = pd.bdate_range("2026-11-10", periods=8)
+        bars = {"SPY": [100.0] * 8, "WWW": [10, 10, 10, 10, 11, 12, 12, 12], "VVV": [10.0] * 8}
+        frames = {t: pd.DataFrame({"Open": v, "High": v, "Low": v, "Close": v}, index=days, dtype=float)
+                  for t, v in bars.items()}
+        ideas = [{"agent": "yankos", "ticker": t, "playbook": "pb", "direction": "long",
+                  "categories": {"volatility": vol}} for t, vol in (("WWW", "very_high"), ("VVV", "normal"))]
+        self.assertEqual(sokratis_watch.record(self.root, date(2026, 11, 11), ideas), 2)
+        # two days later only the same-day holds are due; the 5-session ones wait (unknown, not zero)
+        self.assertEqual(sokratis_watch.fill(self.root, today=date(2026, 11, 13), frames=frames.get), 2)
+        self.assertEqual(sokratis_watch.load_ideas(self.root), [])
+        added = sokratis_watch.fill(self.root, today=date(2026, 11, 30), frames=frames.get)
+        self.assertEqual(added, 2)  # the week holds, once their 5 sessions are stored
+        measured = {i["ticker"]: i for i in sokratis_watch.load_ideas(self.root)}
+        same = hs.hold(frames["WWW"], date(2026, 11, 11), 5, "long", "fixed", 0.03, 0.06)
+        self.assertEqual(measured["WWW"]["excess_pct"], same["result_pct"] - 0.0)  # the same code as the candidates
+        self.assertEqual((measured["WWW"]["excess_pct"], measured["VVV"]["excess_pct"]), (20.0, 0.0))
+        self.assertEqual(sokratis_watch.fill(self.root, today=date(2026, 11, 30), frames=frames.get), 0)  # once
+        missing = {"agent": "yankos", "ticker": "GONE", "playbook": "pb", "direction": "long", "categories": {}}
+        sokratis_watch.record(self.root, date(2026, 11, 11), [missing])
+        tried: list[str] = []
+        sokratis_watch.fill(self.root, today=date(2027, 1, 30), frames=lambda t: tried.append(t) or frames.get(t))
+        self.assertNotIn("GONE", tried)  # no bars for 45 days: unknown for good, not tried on every pass
+
+    def test_the_watch_measure_is_reported_apart_from_the_candidates(self) -> None:
+        import sokratis_watch
+        rows = [("2026-11-12", {"volatility": "very_high"}, -3.0), ("2026-11-12", {"volatility": "normal"}, 1.0)]
+        self._ledger(rows)
+        for k, (day, cats, excess) in enumerate([("2026-11-12", {"volatility": "very_high"}, 4.0),
+                                                 ("2026-11-12", {"volatility": "normal"}, 1.0)]):
+            idea = {"agent": "yankos", "ticker": f"W{k}", "playbook": "pb", "direction": "long", "categories": cats}
+            sokratis_watch.record(self.root, date.fromisoformat(day), [idea])
+            with closing(sqlite3.connect(self.root / "data" / "sokratis_watch.db")) as conn:
+                conn.execute("INSERT INTO watch_hold VALUES (?,?,?,?,?,?,?,?)",
+                             (sokratis_watch.record_id(date.fromisoformat(day), idea), "week", "fixed", "x", excess,
+                              0.0, excess, "t"))
+                conn.commit()
+        result = ss.evaluate(self.root)
+        self.assertEqual(result["avoid"]["mean_daily_difference_pct"], -4.0)  # candidates, as before
+        self.assertEqual(result["watch"]["avoid"]["mean_daily_difference_pct"], 3.0)  # watch ideas, apart
+        self.assertEqual((result["watch"]["recorded"], result["watch"]["measured"]), (2, 2))
+        md, _ = render({"day": "2026-11-30", "sections": {"sokratis": {"measured_watch": result["watch"]}}})
+        self.assertIn("Ιδέες watch (χωριστά): καταγεγραμμένες 2 σε 1 συνεδρίες, μετρημένες 2", md)
+        self.assertIn("«απόφυγε» +3.00 μονάδες/μέρα σε 1 συνεδρίες (όχι σωστή ως τώρα)", md)
+
+    def test_the_traders_rehearsal_reads_the_candidates_only(self) -> None:
+        import trader_advice as ta
+        self._board()
+        result = ta.decide(self.root, date(2026, 11, 30))
+        self.assertEqual([d["ticker"] for d in result["decisions"]], ["AAA"])
 
     def test_the_report_says_whether_the_proposals_were_right(self) -> None:
         section = {"today": {"session_date": "2026-12-01", "candidates": 250, "with_suggestions": 40,

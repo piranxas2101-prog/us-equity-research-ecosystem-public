@@ -62,9 +62,14 @@ def attach_market(root: Path, ideas: list[dict[str, Any]]) -> None:
     paper_learning.attach_market_reading(ideas, paper_learning.load_market_timeline(root / MARKET_TIMELINE))
 
 
+LEDGER_SAMPLE = 2000  # the latest ledger records whose category names tell what a record carries
+
+
 def ledger_fields(root: Path, ideas: list[dict[str, Any]], session: date) -> set[str]:
-    """The categories a ledger record can carry: the board's, the market's and every registered data source's. A
-    condition on any other field can never be known; it is reported as such, not as waiting for the pre-open."""
+    """The categories a ledger record can carry: the morning board's and the market's, every registered data
+    source's, and whatever the ledger itself adds at the entry (pre-open recheck, a return after demotion, standing...)
+    - read from its latest records. A condition on any other field can never be known; it is reported as such, not as
+    waiting for the pre-open."""
     import feature_registry
 
     fields = {k for idea in ideas for k in (idea.get("categories") or {})}
@@ -72,6 +77,15 @@ def ledger_fields(root: Path, ideas: list[dict[str, Any]], session: date) -> set
         fields |= set(feature_registry.load(root / "output")("", session))
     except Exception:  # noqa: BLE001 - a broken source only narrows what is reported as knowable
         pass
+    db = root / "data" / "paper_learning.db"
+    if db.exists():
+        try:
+            with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
+                for (payload,) in conn.execute("SELECT record_json FROM paper_trade_ledger ORDER BY rowid DESC LIMIT ?",
+                                               (LEDGER_SAMPLE,)):
+                    fields |= set((json.loads(payload).get("categories") or {}))
+        except (sqlite3.Error, ValueError):
+            pass
     return fields
 
 
@@ -173,7 +187,8 @@ def condition_state(idea: dict[str, Any], suggestion: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------------------------------------------- morning
 
-def candidates(root: Path, session: date | None = None) -> list[dict[str, Any]]:
+def candidates(root: Path, session: date | None = None,
+               verdicts: tuple[str, ...] = ("candidate",)) -> list[dict[str, Any]]:
     """Today's trader candidates with the categories the morning board already tells (volatility, timing, score,
     sector, ...) - the ledger's own definitions; the rest (pre-market gap, results, market cap) stay unknown."""
     import paper_trade_ledger
@@ -186,21 +201,43 @@ def candidates(root: Path, session: date | None = None) -> list[dict[str, Any]]:
         except (OSError, ValueError):
             continue
         for row in payload.get("results") or []:
-            if row.get("post_gate_verdict") != "candidate":
+            verdict = row.get("post_gate_verdict")
+            direction = str(row.get("trade_direction") or "").lower()
+            if verdict not in verdicts or direction not in ("long", "short"):
                 continue
             out.append({"agent": agent, "ticker": str(row.get("ticker") or "").upper(),
-                        "playbook": row.get("playbook_name"), "direction": str(row.get("trade_direction") or "").lower(),
+                        "playbook": row.get("playbook_name"), "direction": direction, "verdict": verdict,
                         "categories": paper_trade_ledger.categories(row, {}, {}, None, None, session),
                         "signal_score": row.get("signal_score"), "session_date": session.isoformat()})
     attach_market(root, out)  # last night's reading is known in the morning
     return out
 
 
+def _notes(idea: dict[str, Any], usable: list[dict[str, Any]], swing: set[str]) -> tuple[list[dict[str, Any]], int]:
+    """The suggestions met by this idea, and how many wait on what the morning does not know yet."""
+    notes, pending = [], 0
+    for s in usable:
+        if not in_scope(idea, s, swing):
+            continue
+        state = condition_state(idea, s)
+        if state == "unknown":
+            pending += 1  # depends on what the morning does not know yet (gap, results, market cap...)
+        elif state == "met":
+            notes.append({"lesson_id": s["lesson_id"], "action": s["action"], "status": s["status"], "text": s["text"]})
+    return notes, pending
+
+
 def suggest(root: Path, session: date) -> dict[str, Any]:
+    import sokratis_watch
+
     suggestions, skipped = load_suggestions(root / "data" / "market_intel.db")
-    ideas = candidates(root, session)
+    everything = candidates(root, session, ("candidate", "watch"))
+    ideas = [i for i in everything if i["verdict"] == "candidate"]
+    watch = [i for i in everything if i["verdict"] == "watch"]
+    # owner 2026-12-01: the watch ideas too, to learn from ~7x more examples; kept in their own store, measured apart
+    recorded = sokratis_watch.record(root, session, watch)
     swing = swing_longs(root)
-    known = ledger_fields(root, ideas, session)
+    known = ledger_fields(root, everything, session)
     never: dict[str, int] = {}
     usable = []
     for s in suggestions:
@@ -211,28 +248,28 @@ def suggest(root: Path, session: date) -> dict[str, Any]:
             usable.append(s)
     rows, pending_total = [], 0
     for idea in ideas:
-        notes, pending = [], 0
-        for s in usable:
-            if not in_scope(idea, s, swing):
-                continue
-            state = condition_state(idea, s)
-            if state == "unknown":
-                pending += 1  # depends on what the morning does not know yet (gap, results, market cap...)
-                continue
-            if state == "met":
-                notes.append({"lesson_id": s["lesson_id"], "action": s["action"], "status": s["status"],
-                              "text": s["text"]})
+        notes, pending = _notes(idea, usable, swing)
         pending_total += pending
         if notes:
             rows.append({**{k: idea[k] for k in ("agent", "ticker", "playbook", "direction")}, "suggestions": notes,
                          "pending": pending})
+    # the watch ideas' suggestions, apart: "rows" stays the candidates', which the traders' rehearsal reads
+    watch_rows = []
+    for idea in watch:
+        notes, _ = _notes(idea, usable, swing)
+        if notes:
+            watch_rows.append({**{k: idea[k] for k in ("agent", "ticker", "playbook", "direction")},
+                               "suggestions": [{"lesson_id": n["lesson_id"], "action": n["action"]} for n in notes]})
     result = {"schema": "ecosystem.sokratis_suggestions.v1", "session_date": session.isoformat(),
               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
               "candidates": len(ideas), "with_suggestions": len(rows), "lessons_used": len(suggestions),
+              "watch": len(watch), "watch_with_suggestions": len(watch_rows), "watch_recorded": recorded,
               "pending_on_later_data": pending_total,
               # lessons on a field no ledger record carries: never applicable until that field is recorded
               "lessons_never_applicable": dict(sorted(never.items())),
-              "lessons_not_for_traders": skipped, "rows": rows,
+              "lessons_not_for_traders": skipped, "rows": rows, "watch_rows": watch_rows,
+              "watch_lessons": {s["lesson_id"]: {"action": s["action"], "text": s["text"]} for s in usable
+                                if any(n["lesson_id"] == s["lesson_id"] for r in watch_rows for n in r["suggestions"])},
               "authority": "proposal only: no trader, gate or order reads this; nothing is switched on or off"}
     folder = root / OUT
     folder.mkdir(parents=True, exist_ok=True)
@@ -258,6 +295,20 @@ def render_suggestions(result: dict[str, Any]) -> str:
         for s in row["suggestions"]:
             lines.append(f"- {ACTION_GR[s['action']]} — {s['text']} "
                          f"({'shadow' if s['status'] == 'shadow' else 'σε αναμονή'})")
+        lines.append("")
+    watch_rows = result.get("watch_rows") or []
+    if result.get("watch"):
+        per_lesson: dict[str, int] = {}
+        for row in watch_rows:
+            for s in row["suggestions"]:
+                per_lesson[s["lesson_id"]] = per_lesson.get(s["lesson_id"], 0) + 1
+        lessons = result.get("watch_lessons") or {}
+        lines += [f"## Ιδέες watch (μόνο για μάθηση): {result['watch']} · με πρόταση {len(watch_rows)}", "",
+                  "Δεν τις ανοίγουν οι traders. Καταγράφονται χωριστά και μετριούνται με το ίδιο μέτρο "
+                  "(5 συνεδρίες έναντι SPY), για να μαθαίνει ο Sokratis από περισσότερα παραδείγματα.", ""]
+        for lesson_id, n in sorted(per_lesson.items(), key=lambda kv: (-kv[1], kv[0])):
+            lesson = lessons.get(lesson_id) or {"action": "", "text": lesson_id}
+            lines.append(f"- {n} ιδέες watch: {ACTION_GR.get(lesson['action'], lesson['action'])} — {lesson['text']}")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -303,10 +354,8 @@ def _daily(flagged: list[dict[str, Any]], rest: list[dict[str, Any]]) -> dict[st
             "sessions_below_rest": sum(1 for d in diffs if d < 0)}
 
 
-def evaluate(root: Path) -> dict[str, Any]:
-    suggestions, _ = load_suggestions(root / "data" / "market_intel.db")
-    ideas = load_ideas(root / "data" / "paper_learning.db", root)
-    swing = swing_longs(root)
+def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swing: set[str]) -> dict[str, Any]:
+    """The suggestions measured on these ideas (out of sample, one observation per session)."""
     flags: dict[str, set[str]] = {"avoid": set(), "prefer": set()}
     hold_gain: dict[str, list[tuple[str, float]]] = {"hold_week": [], "close_same_day": []}
     unknown = 0
@@ -331,10 +380,7 @@ def evaluate(root: Path) -> dict[str, Any]:
                 held.add(s["action"])
                 gain = idea["excess_pct"] - idea["same_day_pct"]
                 hold_gain[s["action"]].append((idea["session_date"], gain if s["action"] == "hold_week" else -gain))
-    result: dict[str, Any] = {"schema": "ecosystem.sokratis_suggestions_eval.v1",
-                              "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                              "ideas": len(ideas), "unknown_conditions": unknown,
-                              "measure": "excess over SPY of a fixed 5-session hold, one observation per session"}
+    result: dict[str, Any] = {"ideas": len(ideas), "unknown_conditions": unknown}
     for action in ("avoid", "prefer"):
         flagged = [i for i in ideas if i["record_id"] in flags[action]]
         rest = [i for i in ideas if i["record_id"] not in flags[action]]
@@ -351,6 +397,27 @@ def evaluate(root: Path) -> dict[str, Any]:
     result["lessons"] = sorted(({"lesson_id": k, "action": names[k]["action"], "text": names[k]["text"],
                                  "ideas": len(v), "mean_excess_pct": round(statistics.fmean(v), 3)}
                                 for k, v in per_lesson.items()), key=lambda x: -x["ideas"])
+    return result
+
+
+def evaluate(root: Path) -> dict[str, Any]:
+    """The candidates' measurement at the top (as before); the watch ideas' beside it under ``watch`` (owner
+    2026-12-01), never mixed: the traders' own test reads the candidates only."""
+    import sokratis_watch
+
+    suggestions, _ = load_suggestions(root / "data" / "market_intel.db")
+    swing = swing_longs(root)
+    result: dict[str, Any] = {"schema": "ecosystem.sokratis_suggestions_eval.v1",
+                              "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                              "measure": "excess over SPY of a fixed 5-session hold, one observation per session",
+                              **measure(suggestions, load_ideas(root / "data" / "paper_learning.db", root), swing)}
+    try:
+        sokratis_watch.fill(root)
+        watch = sokratis_watch.load_ideas(root)
+        attach_market(root, watch)
+        result["watch"] = {**measure(suggestions, watch, swing), **sokratis_watch.status(root)}
+    except Exception as exc:  # noqa: BLE001 - the watch store never stops the candidates' measurement
+        result["watch"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
     folder = root / OUT
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "evaluation_latest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

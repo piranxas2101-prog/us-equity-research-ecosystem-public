@@ -602,3 +602,17 @@ entry. Until 2026-12-18 nothing reads them (the release freeze of P1). From 2026
 the traders' code, built with Claude after the period; Jarvis raises it on 2026-12-19 (check `trader_advice_live`).
 First reading (2026-11-30): Periklis has accepted one proposal ("after results with 10-25% growth, prefer long
 entries": +2.44 points a day over 21 sessions on his ideas, Holm p 0.001); Yankos none yet.
+
+Code review 2026-12-01: the market-side lessons (`market_rewards`, 13) were always "unknown" - the ledger does not
+store the market's sides, learning attaches them per session (`paper_learning.attach_market_reading`) - and now
+Sokratis reads them the same way; the runway lessons now read the ledger's `results_runway`. A lesson on a field no
+ledger record carries (`pr_verified`, 2) is reported as never applicable; the owner chose not to add that field.
+
+**Owner's decision 2026-12-01: Sokratis also looks at the watch ideas.** About 1,700 a day against about 250
+candidates, so he learns from about seven times more examples. The ledger does not keep them, and adding them there
+would change learning inside period P1 (several readers take every ledger record), so `sokratis_watch.py` keeps them
+in their own database (`data/sokratis_watch.db`, trading days only) and measures them on the candidates' yardstick
+with the same code (`holding_shadow.hold`: entry at the open, 5 sessions / the same day, excess over SPY). The
+morning proposals list them apart (`watch_rows`); the measurement reports them apart (`watch` in
+`output/sokratis/evaluation_latest.json`, a line in Jarvis's report), never mixed with the candidates'. The traders'
+own test stays on the candidates only - the watch ideas are not what they open; using them there is the owner's call.

@@ -31,7 +31,7 @@ It is not financial advice and does not promise returns.
 | `petros` | Final fundamental synthesis and memory | Fundamental verdict, security readiness, and technical-review eligibility | Technical timing or broker execution |
 | `yankos` | Independent technical trader focused on swing timing | Technical candidates for his own playbook after the fundamental gate | Changing the frozen fundamental thesis or other traders' positions |
 | `periklis` | Independent technical trader focused on early accumulation and clean swing entries | Technical candidates for his own playbook after the fundamental gate | Changing the frozen fundamental thesis or other traders' positions |
-| `sokratis` | Central Strategy Specialist / Skill Creator / Teacher | Advisory research notes, training lessons, and skill proposals | Broker actions or direct playbook promotion |
+| `sokratis` | Central Strategy Specialist / Skill Creator / Teacher | Advisory research notes, training lessons, skill proposals, and daily proposals per candidate (owner 2026-11-30, no approval needed, nothing reads them; measured out of sample) | Broker actions or direct playbook promotion |
 | `miltos` | Entry stalker | Whether a waiting setup now has `15Min` confirmation | New strategy selection |
 | `koulis` | Portfolio Risk Gate | Block/cap intents using exposure and portfolio limits | Trading direction or broker submission |
 | `thymios` | Intent Contract Validator | Accept/reject the structural validity of Koulis-approved intents | Market opinion, portfolio selection, or broker submission |

@@ -126,6 +126,33 @@ def _release_lines(section: dict[str, Any] | None) -> list[str]:
     return [f"- Έκδοση (ό,τι φτάνει στις εντολές): {section.get('release_id') or 'άγνωστο'}; {where}."]
 
 
+def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
+    """Owner 2026-11-30: what Sokratis proposed to the traders today, and how his proposals have done (measured on a
+    5-session hold, one observation per session, out of sample). Proposals only: nothing reads them."""
+    if not section:
+        return []
+    if section.get("error"):
+        return [f"- Προτάσεις του Sokratis: άγνωστο ({section['error']})"]
+    lines = []
+    today = section.get("today")
+    if today:
+        lines.append(f"- Ο Sokratis προτείνει για τη συνεδρία {today['session_date']}: {today['with_suggestions']} από "
+                     f"{today['candidates']} υποψήφιους έχουν πρόταση (output/sokratis/suggestions_latest.md); "
+                     f"{today['pending_on_later_data']} ακόμα εξαρτώνται από το pre-open.")
+    measured = section.get("measured") or {}
+    for action, word, good in (("avoid", "«απόφυγε»", "χειρότερα"), ("prefer", "«προτίμησε»", "καλύτερα")):
+        m = measured.get(action) or {}
+        diff = m.get("mean_daily_difference_pct")
+        if diff is None:
+            lines.append(f"- Προτάσεις {word} του Sokratis: δεν έχουν μετρηθεί ακόμα.")
+            continue
+        right = (diff < 0) if action == "avoid" else (diff > 0)
+        lines.append(f"- Όσα ο Sokratis θα έλεγε {word} πήγαν {diff:+.2f} μονάδες τη μέρα έναντι των υπολοίπων "
+                     f"({m.get('sessions')} συνεδρίες, {m.get('ideas')} ιδέες): "
+                     + (f"η πρόταση βγαίνει σωστή (πήγαν {good})." if right else "η πρόταση δεν βγαίνει σωστή ως τώρα."))
+    return lines
+
+
 def _handoff_lines(section: dict[str, Any] | None) -> list[str]:
     """Owner 2026-11-18 (ADR-002): the research files the session reads, from one run or not."""
     if not section:
@@ -168,7 +195,7 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 + (f" — «{r['verdict']}»" if r.get("verdict") not in (None, "refreshed") else "")
                 + (f" ({r['detail']})" if r.get("detail") else "") for r in results] or ["- Κανένας έλεγχος δεν ήταν σε προθεσμία."]
     out += ["", f"## {SECTIONS[5]}", *_ecosystem_lines(sections.get("ecosystem")), *_release_lines(sections.get("release")),
-            *_handoff_lines(sections.get("handoff")),
+            *_handoff_lines(sections.get("handoff")), *_sokratis_lines(sections.get("sokratis")),
             ""]
     out += [f"## {SECTIONS[6]}", *_learning_lines(sections.get("learning")), ""]
     tuning = sections.get("tuning") or {}

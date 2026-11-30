@@ -136,6 +136,21 @@ def _learning(root: Path, day: date) -> tuple[dict[str, Any], list[jarvis_state.
     return _guard(part), proposals
 
 
+def sokratis_section(root: Path, kind: str) -> dict[str, Any]:
+    """Owner 2026-11-30: Sokratis proposes to the traders, without approval and changing nothing. The morning pass
+    writes the day's suggestions; every pass measures the earlier ones (out of sample, one yardstick)."""
+    import sokratis_suggestions
+
+    out: dict[str, Any] = {}
+    if kind == "after-nightly":
+        made = sokratis_suggestions.suggest(root, morning_session_day())
+        out["today"] = {k: made[k] for k in ("session_date", "candidates", "with_suggestions",
+                                             "pending_on_later_data")}
+    result = sokratis_suggestions.evaluate(root)
+    out["measured"] = {k: result.get(k) for k in ("avoid", "prefer", "hold_week", "close_same_day")}
+    return out
+
+
 def release_section(root: Path, kind: str) -> dict[str, Any]:
     """Owner 2026-11-18 (ADR-002): the fingerprint of what reaches orders, taken on every pass, and every change of it
     inside the measurement period (each splits the period's measurements before / after). Read and logged only."""
@@ -325,6 +340,7 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     sections["applied"] = _guard(lambda: {"items": jarvis_decisions.apply_approved(root)})
     sections["release"] = _guard(lambda: release_section(root, kind))
     sections["handoff"] = _guard(lambda: __import__("run_handoff_check").check(root))  # owner 2026-11-18 (ADR-002)
+    sections["sokratis"] = _guard(lambda: sokratis_section(root, kind))  # owner 2026-11-30: proposals only
     expected = expected_nightly_day(kind, day)
     sections["nightly"] = _guard(lambda: {"steps": [s.as_dict() for s in
                                                     jarvis_health.nightly_health(root, expected_day=expected)]})

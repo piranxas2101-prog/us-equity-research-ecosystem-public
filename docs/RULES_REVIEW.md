@@ -571,3 +571,18 @@ created that way; an older one is rebuilt by `information_registry.compact_searc
 `compact_market_intel.py`: `prepare` works on a snapshot (row counts of every table, `quick_check`, the same
 results for sample searches), `swap` replaces the live file only if it has not changed since the snapshot and keeps
 the old one in `data/backups/` until the owner says it can go.
+
+**Owner's decision 2026-11-30: Sokratis proposes, without approval - proposals only.** Until now Sokratis's lessons
+reached reports but no trader read them. `sokratis_suggestions.py`: every morning (Jarvis's after-nightly pass), for
+each candidate of the day, the open lessons (in shadow or waiting) that apply become proposals - avoid, prefer, one
+slot a day, hold about a week, or close the same day (never for a swing long, owner 2026-11-05) - using the categories
+the morning board already tells (the ledger's own definitions); the rest wait for the pre-open data and are counted.
+`output/sokratis/suggestions_<day>.json` / `suggestions_latest.md`, a line in Jarvis's report. No trader, gate or
+order reads them, so nothing in the release changes and no approval is needed. Every pass measures them out of
+sample (a lesson counts on sessions after it was created) on the 5-session shadow hold, one observation per session:
+the ideas Sokratis would have avoided (preferred) against the rest; a hold proposal as week minus same day. Making
+traders act on them was offered too and declined for now; if wanted after period P1, only proposals that passed a
+period's test, or that tighten risk, could act by themselves.
+
+First measurement (2026-11-30, 21 sessions, out of sample): the ideas he would have avoided did **better** than the
+rest (+0.71 points a day) and the preferred ones about the same (+0.02) - the proposals have not been right so far.

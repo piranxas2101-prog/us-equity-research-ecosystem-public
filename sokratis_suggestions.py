@@ -40,11 +40,39 @@ SAME_DAY = ("day", "fixed")
 UNKNOWN = {None, "", "unknown"}
 ACTION_GR = {"avoid": "απόφυγε", "prefer": "προτίμησε", "one_slot": "μία θέση τη μέρα για τη στρατηγική",
              "hold_week": "κράτα περίπου μία εβδομάδα", "close_same_day": "κλείσε την ίδια μέρα"}
+# The results journal's tags whose ledger category has another name (feature_registry.periodic_results): without it
+# the runway lessons looked for "results_runway_bucket", which no record carries (code review 2026-12-01).
+JOURNAL_TO_LEDGER = {"runway_bucket": "results_runway"}
+# The five sides of the market (trend, mood, ...) are not stored in the ledger: learning reads them per session from
+# this timeline (paper_learning.attach_market_reading), and so does Sokratis.
+MARKET_TIMELINE = Path("output") / "market_state_review_latest.json"
 
 
 def _journal_key(tag: str) -> str:
     """The ledger category that carries a results-journal tag (press-release tags keep their own name)."""
-    return tag if tag.startswith("pr_") else f"results_{tag}"
+    return tag if tag.startswith("pr_") else JOURNAL_TO_LEDGER.get(tag, f"results_{tag}")
+
+
+def attach_market(root: Path, ideas: list[dict[str, Any]]) -> None:
+    """Each idea read with the market as it stood the night before its session, exactly as learning reads it when it
+    makes the market_* lessons (code review 2026-12-01: without it every market_* condition stayed unknown, so those
+    lessons were never proposed, measured or followed). A side not known stays "unknown"."""
+    import paper_learning
+
+    paper_learning.attach_market_reading(ideas, paper_learning.load_market_timeline(root / MARKET_TIMELINE))
+
+
+def ledger_fields(root: Path, ideas: list[dict[str, Any]], session: date) -> set[str]:
+    """The categories a ledger record can carry: the board's, the market's and every registered data source's. A
+    condition on any other field can never be known; it is reported as such, not as waiting for the pre-open."""
+    import feature_registry
+
+    fields = {k for idea in ideas for k in (idea.get("categories") or {})}
+    try:
+        fields |= set(feature_registry.load(root / "output")("", session))
+    except Exception:  # noqa: BLE001 - a broken source only narrows what is reported as knowable
+        pass
+    return fields
 
 
 def parse(lesson: dict[str, Any]) -> dict[str, Any] | None:
@@ -163,7 +191,8 @@ def candidates(root: Path, session: date | None = None) -> list[dict[str, Any]]:
             out.append({"agent": agent, "ticker": str(row.get("ticker") or "").upper(),
                         "playbook": row.get("playbook_name"), "direction": str(row.get("trade_direction") or "").lower(),
                         "categories": paper_trade_ledger.categories(row, {}, {}, None, None, session),
-                        "signal_score": row.get("signal_score")})
+                        "signal_score": row.get("signal_score"), "session_date": session.isoformat()})
+    attach_market(root, out)  # last night's reading is known in the morning
     return out
 
 
@@ -171,10 +200,19 @@ def suggest(root: Path, session: date) -> dict[str, Any]:
     suggestions, skipped = load_suggestions(root / "data" / "market_intel.db")
     ideas = candidates(root, session)
     swing = swing_longs(root)
+    known = ledger_fields(root, ideas, session)
+    never: dict[str, int] = {}
+    usable = []
+    for s in suggestions:
+        missing = sorted(f for f in s["condition"] if f not in known)
+        for field in missing:
+            never[field] = never.get(field, 0) + 1
+        if not missing:
+            usable.append(s)
     rows, pending_total = [], 0
     for idea in ideas:
         notes, pending = [], 0
-        for s in suggestions:
+        for s in usable:
             if not in_scope(idea, s, swing):
                 continue
             state = condition_state(idea, s)
@@ -192,6 +230,8 @@ def suggest(root: Path, session: date) -> dict[str, Any]:
               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
               "candidates": len(ideas), "with_suggestions": len(rows), "lessons_used": len(suggestions),
               "pending_on_later_data": pending_total,
+              # lessons on a field no ledger record carries: never applicable until that field is recorded
+              "lessons_never_applicable": dict(sorted(never.items())),
               "lessons_not_for_traders": skipped, "rows": rows,
               "authority": "proposal only: no trader, gate or order reads this; nothing is switched on or off"}
     folder = root / OUT
@@ -209,6 +249,10 @@ def render_suggestions(result: dict[str, Any]) -> str:
              f"Υποψήφιοι {result['candidates']} · με πρόταση {result['with_suggestions']} · διδάγματα "
              f"{result['lessons_used']} · προτάσεις που εξαρτώνται από στοιχεία του pre-open (κενό, αποτελέσματα, "
              f"μέγεθος) {result['pending_on_later_data']}: κρίνονται μετά τη συνεδρία.", ""]
+    never = result.get("lessons_never_applicable") or {}
+    if never:
+        lines += ["Διδάγματα σε πεδίο που δεν καταγράφεται σε καμία εγγραφή, άρα δεν εφαρμόζονται ποτέ: "
+                  + ", ".join(f"{field} ({n})" for field, n in never.items()) + ".", ""]
     for row in result["rows"]:
         lines.append(f"## {row['agent']} · {row['ticker']} · {row['playbook']} ({row['direction']})")
         for s in row["suggestions"]:
@@ -220,9 +264,10 @@ def render_suggestions(result: dict[str, Any]) -> str:
 
 # --------------------------------------------------------------------------------------------------- evaluate
 
-def load_ideas(db: Path) -> list[dict[str, Any]]:
+def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     """Every ledger idea with its matured 5-session shadow hold (read-only; an idea without it is left out), and its
-    same-day close when matured (``same_day_pct``, None while unknown)."""
+    same-day close when matured (``same_day_pct``, None while unknown). With ``root``, each idea also carries the
+    market's five sides as learning reads them (``attach_market``)."""
     if not db.exists():
         return []
     try:
@@ -241,6 +286,8 @@ def load_ideas(db: Path) -> list[dict[str, Any]]:
         record = json.loads(payload)
         out.append({**record, "session_date": str(session), "excess_pct": float(excess),
                     "same_day_pct": None if same_day is None else float(same_day)})
+    if root is not None:
+        attach_market(root, out)
     return out
 
 
@@ -258,7 +305,7 @@ def _daily(flagged: list[dict[str, Any]], rest: list[dict[str, Any]]) -> dict[st
 
 def evaluate(root: Path) -> dict[str, Any]:
     suggestions, _ = load_suggestions(root / "data" / "market_intel.db")
-    ideas = load_ideas(root / "data" / "paper_learning.db")
+    ideas = load_ideas(root / "data" / "paper_learning.db", root)
     swing = swing_longs(root)
     flags: dict[str, set[str]] = {"avoid": set(), "prefer": set()}
     hold_gain: dict[str, list[tuple[str, float]]] = {"hold_week": [], "close_same_day": []}

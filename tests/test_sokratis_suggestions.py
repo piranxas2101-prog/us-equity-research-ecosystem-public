@@ -108,6 +108,60 @@ class RunTests(unittest.TestCase):
         self.assertEqual(result["avoid"]["mean_daily_difference_pct"], -4.5)  # -3 against the mean of 1 and 2
         self.assertEqual(result["prefer"]["mean_daily_difference_pct"], 3.0)  # 2 against the mean of -3 and 1
 
+    def _ledger(self, records: list[tuple[str, dict, float]]) -> None:
+        db = self.root / "data" / "paper_learning.db"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT, complete INT,"
+                         " record_json TEXT, recorded_at TEXT)")
+            conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT,"
+                         " excess_pct REAL)")
+            for k, (day, categories, excess) in enumerate(records):
+                rec = {"record_id": f"r{k}", "agent": "yankos", "playbook": "pb", "direction": "long",
+                       "categories": categories}
+                conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?,?,?)",
+                             (f"r{k}", day, "shadow_candidate", 1, json.dumps(rec), "t"))
+                conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?)", (f"r{k}", "week", "fixed", excess))
+            conn.commit()
+
+    def test_market_side_lessons_read_the_market_as_learning_does(self) -> None:
+        # code review 2026-12-01: the ledger does not store the market's sides; without the timeline every
+        # market_* condition stayed unknown and those lessons were never measured
+        (self.root / "output" / "market_state_review_latest.json").write_text(json.dumps({"timeline": [
+            {"session": "2026-11-11", "rewards": "shorts"}, {"session": "2026-11-12", "rewards": "longs"}]}),
+            encoding="utf-8")
+        self._ledger([("2026-11-12", {}, -2.0), ("2026-11-13", {}, 1.0), ("2026-11-12", {}, 0.0),
+                      ("2026-11-13", {}, 3.0)])
+        ideas = ss.load_ideas(self.root / "data" / "paper_learning.db", self.root)
+        self.assertEqual({i["session_date"]: i["categories"]["market_rewards"] for i in ideas},
+                         {"2026-11-12": "shorts", "2026-11-13": "longs"})  # the reading of the night before
+        avoid = ss.parse(lesson("category:avoid:yankos:pb:long:market_rewards=shorts"))
+        self.assertEqual([ss.condition_state(i, avoid) for i in ideas if i["session_date"] == "2026-11-12"],
+                         ["met", "met"])
+        self.assertEqual(ss.load_ideas(self.root / "data" / "paper_learning.db")[0]["categories"], {})  # no root
+
+    def test_a_runway_lesson_uses_the_ledgers_name(self) -> None:
+        entry = ss.parse(lesson("results_entry:drift5:runway_bucket=<12m:worse", agent="yankos"))
+        self.assertEqual(entry["condition"], {"results_runway": "<12m", "results_this_week": "yes"})
+
+    def test_a_field_no_record_carries_is_never_applicable_not_pending(self) -> None:
+        with closing(market_intel_db.connect(self.root / "data" / "market_intel.db")) as conn:
+            learning.upsert_lesson_candidate(conn, target_agent="yankos", task_id="earnings_journal", rubric_version="r",
+                                             criterion_id="results_entry:drift5:pr_verified=no:worse", support_count=1,
+                                             proposal={"proposed_change": "x"}, evidence={})
+            conn.commit()
+        (self.root / "output" / "yankos_strategy_latest.json").write_text(json.dumps({"results": [
+            {"ticker": "AAA", "playbook_name": "pb", "trade_direction": "long", "post_gate_verdict": "candidate",
+             "atr_14_pct": 7.0}]}), encoding="utf-8")
+        result = ss.suggest(self.root, date(2026, 11, 30))
+        self.assertEqual(result["lessons_never_applicable"], {"pr_verified": 1})
+        self.assertEqual(result["pending_on_later_data"], 0)  # no longer counted as waiting for the pre-open
+        md = (self.root / "output" / "sokratis" / "suggestions_latest.md").read_text(encoding="utf-8")
+        self.assertIn("pr_verified (1)", md)
+        report, _ = render({"day": "2026-11-30", "sections": {"sokratis": {"today": {
+            "session_date": "2026-11-30", "candidates": 1, "with_suggestions": 1, "pending_on_later_data": 0,
+            "lessons_never_applicable": {"pr_verified": 1}}}}})
+        self.assertIn("δεν εφαρμόζονται ποτέ, γιατί το πεδίο τους δεν καταγράφεται: pr_verified (1)", report)
+
     def test_the_report_says_whether_the_proposals_were_right(self) -> None:
         section = {"today": {"session_date": "2026-12-01", "candidates": 250, "with_suggestions": 40,
                              "pending_on_later_data": 900},

@@ -139,6 +139,10 @@ def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
         lines.append(f"- Ο Sokratis προτείνει για τη συνεδρία {today['session_date']}: {today['with_suggestions']} από "
                      f"{today['candidates']} υποψήφιους έχουν πρόταση (output/sokratis/suggestions_latest.md); "
                      f"{today['pending_on_later_data']} ακόμα εξαρτώνται από το pre-open.")
+        never = today.get("lessons_never_applicable") or {}
+        if never:  # a lesson on a field no record carries: say so, never count it as waiting (2026-12-01)
+            lines.append("- Διδάγματα του Sokratis που δεν εφαρμόζονται ποτέ, γιατί το πεδίο τους δεν καταγράφεται: "
+                         + ", ".join(f"{field} ({n})" for field, n in never.items()) + ".")
     traders = section.get("traders_today")
     if traders:
         accepted = ", ".join(f"{t} {n}" for t, n in traders["proven"].items())

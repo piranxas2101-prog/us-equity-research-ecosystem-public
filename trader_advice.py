@@ -129,7 +129,7 @@ def decide(root: Path, session: date) -> dict[str, Any]:
     except (OSError, ValueError):
         proposals = ss.suggest(root, session)
     suggestions, _ = ss.load_suggestions(root / "data" / "market_intel.db")
-    ideas = ss.load_ideas(root / "data" / "paper_learning.db")
+    ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
     swing = ss.swing_longs(root)
     records = {t: track_record(t, suggestions, ideas, swing, before=session.isoformat()) for t in ss.TRADERS}
     decisions = []
@@ -187,7 +187,7 @@ def evaluate(root: Path) -> dict[str, Any]:
     would have kept, the ones he would have ranked higher against the rest, and the hold he would have planned
     against the other - one observation per session."""
     suggestions = {s["lesson_id"]: s for s in ss.load_suggestions(root / "data" / "market_intel.db")[0]}
-    ideas = ss.load_ideas(root / "data" / "paper_learning.db")
+    ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
     swing = ss.swing_longs(root)
     by_day: dict[str, list[dict[str, Any]]] = {}
     for idea in ideas:

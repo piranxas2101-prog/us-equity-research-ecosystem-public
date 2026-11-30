@@ -146,8 +146,8 @@ def sokratis_section(root: Path, kind: str) -> dict[str, Any]:
     if kind == "after-nightly":
         day = morning_session_day()
         made = sokratis_suggestions.suggest(root, day)
-        out["today"] = {k: made[k] for k in ("session_date", "candidates", "with_suggestions",
-                                             "pending_on_later_data")}
+        out["today"] = {k: made.get(k) for k in ("session_date", "candidates", "with_suggestions",
+                                                 "pending_on_later_data", "lessons_never_applicable")}
         # owner 2026-11-30: each trader reads the proposals and decides for himself (rehearsal until 2026-12-18)
         decided = trader_advice.decide(root, day)
         out["traders_today"] = {"mode": decided["mode"], "followed": decided["followed"],

@@ -140,14 +140,21 @@ def sokratis_section(root: Path, kind: str) -> dict[str, Any]:
     """Owner 2026-11-30: Sokratis proposes to the traders, without approval and changing nothing. The morning pass
     writes the day's suggestions; every pass measures the earlier ones (out of sample, one yardstick)."""
     import sokratis_suggestions
+    import trader_advice
 
     out: dict[str, Any] = {}
     if kind == "after-nightly":
-        made = sokratis_suggestions.suggest(root, morning_session_day())
+        day = morning_session_day()
+        made = sokratis_suggestions.suggest(root, day)
         out["today"] = {k: made[k] for k in ("session_date", "candidates", "with_suggestions",
                                              "pending_on_later_data")}
+        # owner 2026-11-30: each trader reads the proposals and decides for himself (rehearsal until 2026-12-18)
+        decided = trader_advice.decide(root, day)
+        out["traders_today"] = {"mode": decided["mode"], "followed": decided["followed"],
+                                "proven": {t: len(v) for t, v in decided["proven"].items()}}
     result = sokratis_suggestions.evaluate(root)
     out["measured"] = {k: result.get(k) for k in ("avoid", "prefer", "hold_week", "close_same_day")}
+    out["traders_measured"] = trader_advice.evaluate(root)["traders"]
     return out
 
 

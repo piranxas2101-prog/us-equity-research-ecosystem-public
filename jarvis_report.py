@@ -139,6 +139,20 @@ def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
         lines.append(f"- Ο Sokratis προτείνει για τη συνεδρία {today['session_date']}: {today['with_suggestions']} από "
                      f"{today['candidates']} υποψήφιους έχουν πρόταση (output/sokratis/suggestions_latest.md); "
                      f"{today['pending_on_later_data']} ακόμα εξαρτώνται από το pre-open.")
+    traders = section.get("traders_today")
+    if traders:
+        accepted = ", ".join(f"{t} {n}" for t, n in traders["proven"].items())
+        lines.append(f"- Οι traders διαβάζουν τις προτάσεις ({'πρόβα ως τις 18/12' if traders['mode'] == 'rehearsal' else 'πρόβα μέχρι να συνδεθεί'}): "
+                     f"προτάσεις που έχει αποδεχθεί ο καθένας γιατί αποδείχθηκαν σωστές γι' αυτόν: {accepted}; "
+                     f"σήμερα θα άλλαζαν κάτι σε {traders['followed']} υποψήφιους (output/trader_advice/decisions_latest.md).")
+    for trader, row in (section.get("traders_measured") or {}).items():
+        avoid, hold = row.get("avoid") or {}, row.get("hold") or {}
+        if avoid.get("acted_minus_rest_pct") is not None or hold.get("gain_pct") is not None:
+            lines.append(f"- {trader}, οι δικές του αποφάσεις στην πρόβα: όσα θα απέφευγε "
+                         f"{avoid.get('acted_minus_rest_pct') if avoid.get('acted_minus_rest_pct') is not None else 'άγνωστο'} "
+                         f"μονάδες/μέρα έναντι των υπολοίπων ({avoid.get('sessions')} συνεδρίες); η κράτηση που θα "
+                         f"σχεδίαζε {hold.get('gain_pct') if hold.get('gain_pct') is not None else 'άγνωστο'} "
+                         f"({hold.get('sessions')} συνεδρίες).")
     measured = section.get("measured") or {}
     for action, word, good in (("avoid", "«απόφυγε»", "χειρότερα"), ("prefer", "«προτίμησε»", "καλύτερα")):
         m = measured.get(action) or {}

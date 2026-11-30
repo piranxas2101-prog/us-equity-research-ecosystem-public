@@ -586,3 +586,19 @@ period's test, or that tighten risk, could act by themselves.
 
 First measurement (2026-11-30, 21 sessions, out of sample): the ideas he would have avoided did **better** than the
 rest (+0.71 points a day) and the preferred ones about the same (+0.02) - the proposals have not been right so far.
+
+**Owner's decision 2026-11-30 (later): the traders read the proposals and decide - character.** "This proposal the
+agents will take and read to learn; the final decision on every opening and closing is the trader's; this way they
+acquire character." Rehearsal until 2026-12-18, real afterwards. `trader_advice.py`: each trader keeps his own record
+of every proposal on his own ideas (out of sample, the 5-session shadow hold, one observation per session; avoid and
+prefer against the in-scope rest, one slot against his other ideas, a hold as week minus same day) and follows a
+proposal only when it is proven for him - pre-registered: at least 10 sessions, a mean daily effect of at least 0.5
+points in its own direction, and a one-sided t-test passing Holm over all his proposals tested (alpha 0.05). The rest
+he ignores and says why. Following can only skip an entry, rank it higher, keep one idea per strategy a day or plan
+the hold within the playbook (never a same-day close for a swing long); it never opens a position, loosens a limit or
+bypasses Koulis or Miltos. Every morning Jarvis writes each trader's decisions (`output/trader_advice/`); every pass
+measures them by applying what each had accepted before the session to that day's ideas with everything known at the
+entry. Until 2026-12-18 nothing reads them (the release freeze of P1). From 2026-12-21 they become real: that changes
+the traders' code, built with Claude after the period; Jarvis raises it on 2026-12-19 (check `trader_advice_live`).
+First reading (2026-11-30): Periklis has accepted one proposal ("after results with 10-25% growth, prefer long
+entries": +2.44 points a day over 21 sessions on his ideas, Holm p 0.001); Yankos none yet.

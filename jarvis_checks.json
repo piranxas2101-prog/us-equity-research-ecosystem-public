@@ -105,6 +105,17 @@
       "timeout_seconds": 120,
       "report_only": true,
       "change": "Οι προτάσεις έρχονται ανά πείραμα όταν κριθεί (jarvis_decisions.period_proposals)"
+    },
+    {
+      "id": "trader_advice_live",
+      "title": "Οι traders αποφασίζουν πραγματικά με τις προτάσεις του Sokratis από 21/12: σύνδεση στον κώδικα των traders (μαζί με το Claude, τελείωσε η P1)",
+      "rules_review": "section 14 (owner 2026-11-30)",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "producer": null,
+      "output": null
     }
   ]
 }

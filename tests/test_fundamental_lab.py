@@ -41,5 +41,38 @@ class LabTests(unittest.TestCase):
         self.assertEqual([b["n"] for b in buckets[:2]], [1, 1])
 
 
+class FinraFactorRowsTests(unittest.TestCase):
+    def test_company_rows_include_finra_factors(self):
+        import gzip
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            facts = root / "CIK0000000001.json.gz"
+            facts.write_bytes(gzip.compress(json.dumps({"facts": {"dei": {"EntityCommonStockSharesOutstanding": {
+                "units": {"shares": [{"val": 100_000_000, "filed": "2026-01-02", "end": "2025-12-31"}]}}}}}).encode()))
+            prices = root / "ABC.csv.gz"
+            days = ["2026-10-01", "2026-11-02", "2026-12-01", "2026-12-02"]
+            prices.write_bytes(gzip.compress(("date,open,high,low,close,volume\n" + "".join(
+                f"{d},10,10,10,10,1000\n" for d in days)).encode()))
+            finra_rows = [["2026-10-15", 4_000_000.0, None, 1e6, 4.0, 5.0, False, False, "Abc Inc"],
+                          ["2026-11-13", 6_000_000.0, None, 1e6, 6.0, 50.0, False, False, "Abc Inc"]]
+            out = fl.company_rows(("ABC", str(facts), str(prices), days[:3], None, None, finra_rows))
+        by_day = {r["date"]: r["factors"] for r in out}
+        self.assertIsNone(by_day["2026-10-01"]["days_to_cover"])  # the 10-15 report is published 10-27
+        self.assertEqual(by_day["2026-11-02"]["days_to_cover"], 4.0)
+        self.assertAlmostEqual(by_day["2026-11-02"]["short_interest_pct_shares"], 0.04)
+        self.assertEqual(by_day["2026-12-01"]["days_to_cover"], 6.0)
+        self.assertAlmostEqual(by_day["2026-12-01"]["short_interest_change_pct"], 0.5)
+        self.assertNotIn("settlement_date", by_day["2026-12-01"])
+
+    def test_finra_factors_have_negative_signs(self):
+        for name in ("short_interest_pct_shares", "days_to_cover", "short_interest_change_pct"):
+            self.assertEqual(fl.FACTOR_SIGNS[name], -1)
+            self.assertNotIn(name, fl.EVENT_FACTORS)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -45,11 +45,14 @@ LABEL_ORDER = {
     "giannis_avoid": ("fundamental_avoid", ("bottom 20%", "middle 60%", "top 20%")),  # a high avoid score is the bad end
     # Form 4: an opportunistic insider bought in the last 90 days (insider_transactions.py, owner 2026-11-16)
     "giannis_insider_opp_buy": ("insider_opportunistic_buying", ("opportunistic buyer", "none")),
+    # FINRA short interest: days to cover (finra_short_interest.py, owner 2026-12-01); fewer days is the good end
+    "giannis_finra_days_to_cover": ("finra_days_to_cover", ("low (<2 days)", "middle (2-5 days)", "high (>=5 days)")),
 }
 TASKS = {"giannis": "fundamental_quality", "petros": "fundamental_synthesis",
          "giannis_piotroski": "fundamental_quality", "giannis_altman": "fundamental_quality",
          "giannis_beneish": "fundamental_quality", "giannis_long_quality": "fundamental_quality",
-         "giannis_avoid": "fundamental_quality", "giannis_insider_opp_buy": "fundamental_quality"}
+         "giannis_avoid": "fundamental_quality", "giannis_insider_opp_buy": "fundamental_quality",
+         "giannis_finra_days_to_cover": "fundamental_quality"}
 SOURCE_AGENTS = ("giannis", "petros")
 
 
@@ -61,6 +64,7 @@ def factor_labels(decision: dict[str, Any]) -> dict[str, str | None]:
     m = factors.get("beneish") or {}
     combos = ((decision.get("fundamental_factors") or {}).get("composites")) or {}
     buyers = (decision.get("insider_factors") or {}).get("insider_opp_buyers_90d")
+    cover = (decision.get("finra_short") or {}).get("days_to_cover")
     return {
         "giannis_piotroski": None if f_score is None else "strong (7-9)" if f_score >= 7 else "middle (4-6)" if f_score >= 4 else "weak (0-3)",
         "giannis_altman": z.get("zone"),
@@ -68,6 +72,8 @@ def factor_labels(decision: dict[str, Any]) -> dict[str, str | None]:
         "giannis_long_quality": fundamental_factors.quintile_label(combos.get("long_quality")),
         "giannis_avoid": fundamental_factors.quintile_label(combos.get("avoid")),
         "giannis_insider_opp_buy": None if buyers is None else "opportunistic buyer" if buyers > 0 else "none",
+        "giannis_finra_days_to_cover": None if cover is None else "low (<2 days)" if cover < 2
+        else "middle (2-5 days)" if cover < 5 else "high (>=5 days)",
     }
 
 

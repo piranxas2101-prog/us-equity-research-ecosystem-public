@@ -45,6 +45,7 @@ import sys
 from typing import Any
 
 import fundamental_factors
+import finra_short_interest
 import insider_transactions
 
 ROOT = Path(__file__).resolve().parent
@@ -123,7 +124,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
     import sec_fundamental_ratios as sfr
 
     ticker, facts_path, price_path, starts, *rest = task
-    insider_trades, insider_coverage = rest if rest else (None, None)
+    insider_trades, insider_coverage, finra_rows = (list(rest) + [None, None, None])[:3]
     try:
         raw = json.loads(gzip.decompress(Path(facts_path).read_bytes()))
         days, closes = load_prices(Path(price_path))
@@ -146,6 +147,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
                 values.update({key: None for key in keys})
         income = sfr.flow(sfr._facts(raw, sfr.CONCEPTS["net_income"], day))
         shares = _shares(raw, day)
+        filed_shares = shares  # as filed, like FINRA's positions (not swapped after a split)
         if shares and shares_now and not (1 / SPLIT_RATIO < shares_now / shares < SPLIT_RATIO):
             shares = shares_now
         pe = None
@@ -157,9 +159,12 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         factors = fundamental_factors.compute(raw, day)
         # Form 4 open-market trades (insider_transactions.py): unknown when the index does not cover the day
         insider = insider_transactions.factors(insider_trades, day, insider_coverage)
+        # FINRA short interest (finra_short_interest.py): only reports published by the day; unknown otherwise
+        finra = finra_short_interest.factors(finra_rows, day, filed_shares)
+        finra = {name: finra[name] for name in finra_short_interest.FACTOR_NAMES}
         out.append({"ticker": ticker, "date": text, "values": values,
                     "days_since_report": (day - report).days if report else None, "forward": forward,
-                    "factors": {**factors["values"], **insider}, "factor_partial": sorted(factors["partial"]),
+                    "factors": {**factors["values"], **insider, **finra}, "factor_partial": sorted(factors["partial"]),
                     "market_cap": closes[k] * shares if shares else None})
     return out
 
@@ -169,6 +174,7 @@ def collect(limit: int | None = None, workers: int = 4) -> list[dict[str, Any]]:
 
     mapping = periodic_filing.ticker_to_cik(TICKERS)
     insider = insider_transactions.InsiderSource()
+    finra = finra_short_interest.load()
     tasks = []
     calendar: list[date] = []
     for price in sorted(PRICES.glob("*.csv.gz")):
@@ -181,7 +187,8 @@ def collect(limit: int | None = None, workers: int = 4) -> list[dict[str, Any]]:
             days, _ = load_prices(PRICES / "SPY.csv.gz") if (PRICES / "SPY.csv.gz").exists() else load_prices(price)
             calendar = month_starts(days)
         tasks.append((ticker, str(facts), str(price), [d.isoformat() for d in calendar],
-                      insider.trades(cik) if insider.coverage else None, insider.coverage))
+                      insider.trades(cik) if insider.coverage else None, insider.coverage,
+                      finra.rows(ticker) or None))
     if limit:
         tasks = tasks[:limit]
     rows: list[dict[str, Any]] = []
@@ -339,7 +346,10 @@ FACTOR_SIGNS = {"cfo_to_assets": 1, "cash_op_profit": 1, "net_equity_finance": -
                 # insiders buying on the open market predicts, selling much less (Lakonishok-Lee 2001)
                 "insider_buyers_90d": 1, "insider_net_buy_180d": 1,
                 # only the insiders who do not trade the same month every year (Cohen-Malloy-Pomorski 2012)
-                "insider_opp_buyers_90d": 1, "insider_opp_sellers_90d": -1}
+                "insider_opp_buyers_90d": 1, "insider_opp_sellers_90d": -1,
+                # FINRA short interest: more shorting, lower returns (Asquith-Pathak-Ritter 2005; days to cover:
+                # Hong-Li-Ni-Scheinkman-Yan 2016); shorts rising, the same direction (owner 2026-12-01)
+                "short_interest_pct_shares": -1, "days_to_cover": -1, "short_interest_change_pct": -1}
 # Sparse events (most companies have none): quintiles do not form, so the groups are "has one" against "has none"
 EVENT_FACTORS = {"insider_buyers_90d", "insider_opp_buyers_90d", "insider_opp_sellers_90d"}
 LARGE_CAP = 3e8  # below ~$300 million = micro caps, where most anomalies live and trading costs are highest
@@ -494,6 +504,9 @@ def render_factors(payload: dict[str, Any]) -> str:
               "για τα σπάνια γεγονότα (`insider_*buyers*`, `*sellers*`) οι ομάδες είναι «έχει» έναντι «δεν έχει», όχι πεμπτημόρια.",
               "- `insider_*`: αγορές (P) και πωλήσεις (S) στο χρηματιστήριο από Form 4 (insider_transactions.py). "
               "Μηδέν αγοραστές μέσα στην περίοδο που καλύπτουν τα αρχεία της SEC είναι γνωστό μηδέν· έξω από αυτήν, άγνωστο.",
+              "- `short_interest_pct_shares`, `days_to_cover`, `short_interest_change_pct`: το short interest της FINRA "
+              "(finra_short_interest.py, μέσω OpenBB), δύο φορές τον μήνα· κάθε αναφορά μετρά από 8 εργάσιμες μετά την "
+              "ημερομηνία της (όταν έχει δημοσιευτεί). Χωρίς αναφορά, με παλιά αναφορά ή με αναφορά split, άγνωστο.",
               "- `cash_op_profit` είναι προσέγγιση (λειτουργικά κέρδη μείον accruals), όχι η ακριβής κατασκευή Ball et al.",
               "- Τα στοιχεία χρηματοδότησης που μια εταιρεία δεν ανέφερε δεν γίνονται μηδέν· το «μερικό» μετρά πόσες "
               "τιμές χτίστηκαν χωρίς κάποιο από αυτά."]

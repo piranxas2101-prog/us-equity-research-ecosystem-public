@@ -11,6 +11,7 @@ from typing import Any
 from run_context import attach_run_context, resolve_run_id
 import periodic_filing
 import fundamental_factors
+import finra_short_interest
 import insider_transactions
 import quality_factors
 import sec_fundamental_ratios
@@ -548,6 +549,14 @@ def main() -> int:
         print(f"[INFO] insider factors (shadow) for {known} of {len(scored)} rows")
     except Exception as exc:  # noqa: BLE001 - shadow evidence never stops the scoring
         print(f"[WARN] insider factors not computed: {type(exc).__name__}")
+    # FINRA short interest (owner 2026-12-01, finra_short_interest.py): short / shares, days to cover and the change
+    # since the previous report, point in time, in shadow next to the score; unknown when the symbol waits for a
+    # refresh or has no report. Never part of the score.
+    try:
+        known = finra_short_interest.annotate(scored)
+        print(f"[INFO] FINRA short interest (shadow) for {known} of {len(scored)} rows")
+    except Exception as exc:  # noqa: BLE001 - shadow evidence never stops the scoring
+        print(f"[WARN] FINRA short interest not computed: {type(exc).__name__}")
     scored_sorted = sorted(scored, key=lambda x: x["score_final"], reverse=True)
     run_ts = data.get("run_timestamp") or ""
     unknown_events = [

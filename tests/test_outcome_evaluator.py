@@ -41,6 +41,15 @@ class OutcomeEvaluatorTests(unittest.TestCase):
         self.dates = sessions(26)
         self.flat = {day: 100.0 for day in self.dates}
 
+    def test_factor_labels_finra_days_to_cover(self):
+        def label(value):
+            return oe.factor_labels({"finra_short": {"days_to_cover": value}})["giannis_finra_days_to_cover"]
+        self.assertEqual(label(1.5), "low (<2 days)")
+        self.assertEqual(label(3.0), "middle (2-5 days)")
+        self.assertEqual(label(6.0), "high (>=5 days)")
+        self.assertIsNone(label(None))
+        self.assertEqual(oe.TASKS["giannis_finra_days_to_cover"], "fundamental_quality")
+
     def test_excess_return_subtracts_the_benchmark_over_the_same_sessions(self):
         closes = {self.dates[0]: 100.0, self.dates[1]: 102.0}
         rows = rows_for({"Core Watchlist": 5.0}, self.dates[:2], per_date=1)

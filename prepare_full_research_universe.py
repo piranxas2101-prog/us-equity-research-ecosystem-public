@@ -81,6 +81,18 @@ def sync_filing_index(db: Any) -> dict[str, Any]:
         return {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:300]}
 
 
+def sync_finra_short() -> dict[str, Any]:
+    """FINRA short interest for the lab and Giannis's shadow tag (owner 2026-12-01): a budgeted pass when a new
+    report may be out or symbols wait. A failure is reported and the research goes on; the tag is then unknown."""
+    try:
+        import finra_short_interest
+        from research_registry.sec_filing_index import sec_today
+
+        return finra_short_interest.sync_nightly(sec_today())
+    except Exception as exc:  # noqa: BLE001 - surfaced in the result, research continues
+        return {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:300]}
+
+
 def sync_insiders() -> dict[str, Any]:
     """Form 4 insider trades for Giannis's shadow tag (owner 2026-11-16): new quarters, then the days after them,
     within a nightly budget. A failure is reported and the research goes on; the tag is then unknown."""
@@ -169,6 +181,7 @@ def prepare(root: Path, *, refresh_sources: bool) -> dict[str, Any]:
         "instrument_links": links_summary,
         "sec_filing_index": filing_index_summary,
         "insider_transactions": sync_insiders() if refresh_sources else {"status": "skipped"},
+        "finra_short_interest": sync_finra_short() if refresh_sources else {"status": "skipped"},
     }
 
 

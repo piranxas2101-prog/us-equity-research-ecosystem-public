@@ -37,6 +37,10 @@ SESSION_OPEN_HOUR = 9  # New York; snapshots before 09:00 count as "before the s
 # "distributions" list.
 DISTRIBUTIONS = ("pandas", "numpy", "yfinance", "exchange-calendars", "TA-Lib", "openbb-core")
 UNKNOWN = "unknown"
+# Code review 2026-12-01 (owner "yes"): the named list misses indirect dependencies (tzdata behind exchange-calendars,
+# curl_cffi / requests behind yfinance, ...). One more entry covers them: a hash of every installed distribution's
+# name==version. It says *that* something changed; the named entries say which. Also outside release_id.
+ALL_PACKAGES = "all-installed-packages"
 
 
 def _sha(data: bytes) -> str:
@@ -79,12 +83,27 @@ def library_versions(names: tuple[str, ...] | list[str] = DISTRIBUTIONS) -> dict
     return out
 
 
+def environment_fingerprint() -> str:
+    """sha256[:16] of the sorted name==version of every installed distribution; "unknown" when none can be read."""
+    pairs = set()
+    for dist in metadata.distributions():
+        name, version = (dist.metadata["Name"] or "").strip().lower(), (dist.version or "").strip()
+        if name:
+            pairs.add(f"{name}=={version or UNKNOWN}")
+    return _sha("\n".join(sorted(pairs)).encode("utf-8"))[:16] if pairs else UNKNOWN
+
+
+def recorded_libraries() -> dict[str, str]:
+    """What a snapshot records: the named distributions plus the whole-environment fingerprint."""
+    return {**library_versions(), ALL_PACKAGES: environment_fingerprint()}
+
+
 def snapshot(root: Path, kind: str, *, now: datetime | None = None,
              libraries: dict[str, str] | None = None) -> dict[str, Any]:
     """Append the current fingerprint and library versions to the log (one line per Jarvis pass) and return it."""
     now = now or datetime.now(timezone.utc)
     entry = {"at": now.astimezone(timezone.utc).isoformat(timespec="seconds"), "kind": kind, **fingerprint(root),
-             "libraries": library_versions() if libraries is None else dict(libraries)}
+             "libraries": recorded_libraries() if libraries is None else dict(libraries)}
     path = root / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
@@ -168,7 +187,7 @@ def main() -> int:
     current = fingerprint(ROOT)
     print(json.dumps({"release_id": current["release_id"],
                       "missing": [f for f, h in current["files"].items() if h == "missing"],
-                      "libraries": library_versions()}, ensure_ascii=False))
+                      "libraries": recorded_libraries()}, ensure_ascii=False))
     return 0
 
 

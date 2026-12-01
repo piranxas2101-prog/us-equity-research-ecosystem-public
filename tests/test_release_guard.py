@@ -207,8 +207,23 @@ class LibraryVersionTests(unittest.TestCase):
 
     def test_every_snapshot_records_the_shipped_distributions(self) -> None:
         entry = rg.snapshot(self.root, "after-nightly", now=datetime(2026, 11, 24, 12, tzinfo=timezone.utc))
-        self.assertEqual(sorted(entry["libraries"]), sorted(rg.DISTRIBUTIONS))
+        self.assertEqual(sorted(entry["libraries"]), sorted([*rg.DISTRIBUTIONS, rg.ALL_PACKAGES]))
         self.assertTrue(all(isinstance(v, str) and v for v in entry["libraries"].values()))
+
+    def test_the_whole_environment_fingerprint_is_stable_and_sees_an_indirect_change(self) -> None:
+        first = rg.environment_fingerprint()
+        self.assertEqual(first, rg.environment_fingerprint())
+        self.assertEqual(len(first), 16)
+        self.snap(24, 11, {"pandas": "3.0.6", rg.ALL_PACKAGES: "aaaa"})
+        self.snap(25, 11, {"pandas": "3.0.6", rg.ALL_PACKAGES: "bbbb"})  # e.g. tzdata upgraded, named ones not
+        report = rg.period_changes(rg.read_log(self.root), MANIFEST)
+        self.assertEqual(report["library_changes"][0]["packages"],
+                         [{"package": rg.ALL_PACKAGES, "from": "aaaa", "to": "bbbb"}])
+
+    def test_a_snapshot_without_the_environment_entry_claims_no_change_for_it(self) -> None:
+        self.snap(24, 11, {"pandas": "3.0.6"})  # the baseline taken before this entry existed
+        self.snap(25, 11, {"pandas": "3.0.6", rg.ALL_PACKAGES: "bbbb"})
+        self.assertEqual(rg.period_changes(rg.read_log(self.root), MANIFEST)["library_changes"], [])
 
     def test_the_report_makes_a_version_change_a_problem(self) -> None:
         section = {"release_id": "A", "period": "P1", "start": "2026-11-23", "end": "2026-12-18", "changes": [],

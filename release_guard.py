@@ -6,6 +6,11 @@ missing, never skipped. Every Jarvis pass appends a snapshot to ``data/release_l
 release a session ran under, from the snapshots taken before and after it, and says so plainly when it changed on the
 day (the id is then unknown, not guessed). ``period_changes`` lists every change inside the measurement period.
 
+Libraries (2026-12-01, after the OpenBB 5 upgrade): every snapshot also records the installed versions of the
+distributions in ``DISTRIBUTIONS`` (one not installed is recorded as "unknown", never an empty string), and
+``period_changes`` lists every version change inside the period apart (``library_changes``). They are NOT folded into
+``release_id``: whether they should be is the owner's call.
+
 It reads files only. It never stops, blocks or changes a session, an order or a commit: it makes a change visible.
 
     python release_guard.py          # print the current release_id and the files behind it
@@ -14,6 +19,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 import hashlib
+from importlib import metadata
 import json
 from pathlib import Path
 from typing import Any
@@ -24,6 +30,12 @@ MANIFEST = "release_manifest.json"
 LOG = Path("data") / "release_log.jsonl"
 NEW_YORK = ZoneInfo("America/New_York")
 SESSION_OPEN_HOUR = 9  # New York; snapshots before 09:00 count as "before the session"
+# Third-party distributions that feed the order path: imported by the files in release_manifest.json (pandas, numpy,
+# yfinance, exchange-calendars, TA-Lib) or feeding the data they read (openbb-core: Giannis / short-gate data after
+# the OpenBB 5 upgrade). Kept here, not in release_manifest.json, because that file is frozen during P1 (2026-12-01);
+# it can move into the manifest as a "distributions" list once the owner approves.
+DISTRIBUTIONS = ("pandas", "numpy", "yfinance", "exchange-calendars", "TA-Lib", "openbb-core")
+UNKNOWN = "unknown"
 
 
 def _sha(data: bytes) -> str:
@@ -55,10 +67,23 @@ def fingerprint(root: Path = ROOT, manifest: dict[str, Any] | None = None) -> di
     return {"release_id": release_id, "files": files, "config_keys": keys}
 
 
-def snapshot(root: Path, kind: str, *, now: datetime | None = None) -> dict[str, Any]:
-    """Append the current fingerprint to the log (one line per Jarvis pass) and return it."""
+def library_versions(names: tuple[str, ...] | list[str] = DISTRIBUTIONS) -> dict[str, str]:
+    """{distribution: installed version | "unknown"} - a distribution not installed is an explicit unknown."""
+    out: dict[str, str] = {}
+    for name in names:
+        try:
+            out[name] = metadata.version(name) or UNKNOWN
+        except metadata.PackageNotFoundError:
+            out[name] = UNKNOWN
+    return out
+
+
+def snapshot(root: Path, kind: str, *, now: datetime | None = None,
+             libraries: dict[str, str] | None = None) -> dict[str, Any]:
+    """Append the current fingerprint and library versions to the log (one line per Jarvis pass) and return it."""
     now = now or datetime.now(timezone.utc)
-    entry = {"at": now.astimezone(timezone.utc).isoformat(timespec="seconds"), "kind": kind, **fingerprint(root)}
+    entry = {"at": now.astimezone(timezone.utc).isoformat(timespec="seconds"), "kind": kind, **fingerprint(root),
+             "libraries": library_versions() if libraries is None else dict(libraries)}
     path = root / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
@@ -107,28 +132,42 @@ def changed_files(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return out
 
 
+def changed_libraries(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, str]]:
+    """[{package, from, to}] between two snapshots. A snapshot taken before versions were recorded (no "libraries")
+    or a package one side did not record says nothing: no change is claimed from a missing record."""
+    a, b = old.get("libraries"), new.get("libraries")
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return []
+    return [{"package": p, "from": str(a[p]), "to": str(b[p])} for p in sorted(set(a) & set(b)) if a[p] != b[p]]
+
+
 def period_changes(log: list[dict[str, Any]], manifest: dict[str, Any]) -> dict[str, Any]:
-    """Every release change from the period's start to its end (New York dates), with the files behind it."""
+    """Every release change from the period's start to its end (New York dates), with the files behind it, and every
+    library version change apart (``library_changes``; release_id does not include them)."""
     period = manifest.get("period") or {}
     start, end = str(period.get("start") or ""), str(period.get("end") or "")
     inside = [e for e in log if start <= _ny(e).date().isoformat() <= end]
     earlier = [e for e in log if _ny(e).date().isoformat() < start]
     previous = earlier[-1] if earlier else None
-    changes = []
+    changes, library_changes = [], []
     for entry in inside:
         if previous is not None and entry["release_id"] != previous["release_id"]:
             changes.append({"at": entry["at"], "from": previous["release_id"], "to": entry["release_id"],
                             "files": changed_files(previous, entry)})
+        packages = changed_libraries(previous, entry) if previous is not None else []
+        if packages:
+            library_changes.append({"at": entry["at"], "packages": packages})
         previous = entry
     return {"period": period.get("id"), "start": start, "end": end,
             "start_release": (earlier[-1]["release_id"] if earlier else (inside[0]["release_id"] if inside else None)),
-            "changes": changes}
+            "changes": changes, "library_changes": library_changes}
 
 
 def main() -> int:
     current = fingerprint(ROOT)
     print(json.dumps({"release_id": current["release_id"],
-                      "missing": [f for f, h in current["files"].items() if h == "missing"]}, ensure_ascii=False))
+                      "missing": [f for f, h in current["files"].items() if h == "missing"],
+                      "libraries": library_versions()}, ensure_ascii=False))
     return 0
 
 

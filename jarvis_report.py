@@ -54,6 +54,11 @@ def _problems(sections: dict[str, Any]) -> list[str]:
         out.append(f"η έκδοση (ό,τι φτάνει στις εντολές) άλλαξε μέσα στην περίοδο {sections['release'].get('period')} "
                    f"στις {str(change['at'])[:10]}: {', '.join(change['files']) or 'άγνωστα αρχεία'} - οι μετρήσεις "
                    "χωρίζονται πριν / μετά")
+    for change in (sections.get("release") or {}).get("library_changes") or []:
+        packages = ", ".join(f"{c['package']} {c['from']} -> {c['to']}" for c in change.get("packages") or [])
+        out.append(f"βιβλιοθήκες που τροφοδοτούν τις εντολές άλλαξαν μέσα στην περίοδο "
+                   f"{sections['release'].get('period')} στις {str(change['at'])[:10]}: {packages or 'άγνωστα πακέτα'}"
+                   " - οι μετρήσεις χωρίζονται πριν / μετά")
     for item in (sections.get("applied") or {}).get("items") or []:
         if item.get("result") != "applied":
             out.append(f"η απόφασή σου «{item.get('title')}» δεν εφαρμόστηκε")
@@ -120,7 +125,7 @@ def _release_lines(section: dict[str, Any] | None) -> list[str]:
         return []
     if section.get("error"):
         return [f"- Έκδοση: άγνωστο ({section['error']})"]
-    changes = section.get("changes") or []
+    changes = (section.get("changes") or []) + (section.get("library_changes") or [])
     where = (f"στην περίοδο {section.get('period')} ({section.get('start')} έως {section.get('end')}): "
              + ("καμία αλλαγή" if not changes else f"{len(changes)} αλλαγές (δες «Τι πήγε στραβά»)"))
     return [f"- Έκδοση (ό,τι φτάνει στις εντολές): {section.get('release_id') or 'άγνωστο'}; {where}."]

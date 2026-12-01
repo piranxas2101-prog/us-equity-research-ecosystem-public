@@ -147,5 +147,78 @@ class ReportTests(unittest.TestCase):
         self.assertIn("άλλαξε μέσα στην περίοδο P1 στις 2026-12-02: koulis_risk_gate.py", md)
 
 
+class LibraryVersionTests(unittest.TestCase):
+    """2026-12-01 (after the OpenBB 5 upgrade): library versions are recorded on every snapshot, a change inside the
+    period is listed apart from the release_id, and a distribution not installed is an explicit unknown."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "release_manifest.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
+        (self.root / "koulis_risk_gate.py").write_bytes(b"LIMIT = 5\n")
+        (self.root / "yankos_playbooks.json").write_text("{}", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def snap(self, day: int, month: int, libraries: dict) -> None:
+        rg.snapshot(self.root, "after-nightly", now=datetime(2026, month, day, 12, tzinfo=timezone.utc),
+                    libraries=libraries)
+
+    def test_no_change(self) -> None:
+        self.snap(20, 11, {"pandas": "3.0.6", "openbb-core": "1.6.13"})
+        self.snap(24, 11, {"pandas": "3.0.6", "openbb-core": "1.6.13"})
+        self.snap(25, 11, {"pandas": "3.0.6", "openbb-core": "1.6.13"})
+        report = rg.period_changes(rg.read_log(self.root), MANIFEST)
+        self.assertEqual((report["changes"], report["library_changes"]), ([], []))
+
+    def test_a_version_change_inside_the_period_is_listed_and_leaves_release_id(self) -> None:
+        self.snap(20, 11, {"pandas": "3.0.6", "openbb-core": "1.6.13"})
+        self.snap(24, 11, {"pandas": "3.0.6", "openbb-core": "1.6.13"})
+        self.snap(2, 12, {"pandas": "3.0.6", "openbb-core": "1.7.0"})
+        log = rg.read_log(self.root)
+        report = rg.period_changes(log, MANIFEST)
+        self.assertEqual(report["changes"], [])  # release_id is not touched by versions
+        self.assertEqual(len({e["release_id"] for e in log}), 1)
+        self.assertEqual(report["library_changes"], [{"at": "2026-12-02T12:00:00+00:00", "packages": [
+            {"package": "openbb-core", "from": "1.6.13", "to": "1.7.0"}]}])
+
+    def test_a_change_outside_the_period_is_not_listed(self) -> None:
+        self.snap(10, 11, {"pandas": "2.2.0"})
+        self.snap(20, 11, {"pandas": "3.0.6"})  # before P1 starts
+        self.snap(24, 11, {"pandas": "3.0.6"})
+        self.snap(20, 12, {"pandas": "3.1.0"})  # after P1 ends
+        self.assertEqual(rg.period_changes(rg.read_log(self.root), MANIFEST)["library_changes"], [])
+
+    def test_a_missing_distribution_is_an_explicit_unknown(self) -> None:
+        versions = rg.library_versions(["numpy", "no-such-distribution-xyz"])
+        self.assertEqual(versions["no-such-distribution-xyz"], "unknown")
+        self.assertTrue(versions["numpy"] and versions["numpy"] != "unknown")
+        self.snap(24, 11, {"TA-Lib": "unknown"})
+        self.snap(25, 11, {"TA-Lib": "0.8.0"})
+        report = rg.period_changes(rg.read_log(self.root), MANIFEST)
+        self.assertEqual(report["library_changes"][0]["packages"],
+                         [{"package": "TA-Lib", "from": "unknown", "to": "0.8.0"}])
+
+    def test_a_snapshot_from_before_versions_were_recorded_claims_no_change(self) -> None:
+        log = [{"at": "2026-11-24T12:00:00+00:00", "release_id": "A"},
+               {"at": "2026-11-25T12:00:00+00:00", "release_id": "A", "libraries": {"pandas": "3.0.6"}}]
+        self.assertEqual(rg.period_changes(log, MANIFEST)["library_changes"], [])
+
+    def test_every_snapshot_records_the_shipped_distributions(self) -> None:
+        entry = rg.snapshot(self.root, "after-nightly", now=datetime(2026, 11, 24, 12, tzinfo=timezone.utc))
+        self.assertEqual(sorted(entry["libraries"]), sorted(rg.DISTRIBUTIONS))
+        self.assertTrue(all(isinstance(v, str) and v for v in entry["libraries"].values()))
+
+    def test_the_report_makes_a_version_change_a_problem(self) -> None:
+        section = {"release_id": "A", "period": "P1", "start": "2026-11-23", "end": "2026-12-18", "changes": [],
+                   "library_changes": [{"at": "2026-12-02T12:00:00+00:00", "packages": [
+                       {"package": "openbb-core", "from": "1.6.13", "to": "1.7.0"}]}]}
+        md, data = render({"day": "2026-12-02", "sections": {"release": section}})
+        self.assertEqual(data["problems"], 1)
+        self.assertIn("άλλαξαν μέσα στην περίοδο P1 στις 2026-12-02: openbb-core 1.6.13 -> 1.7.0", md)
+        self.assertIn("1 αλλαγές", md)
+
+
 if __name__ == "__main__":
     unittest.main()

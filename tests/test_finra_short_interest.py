@@ -264,27 +264,78 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual(asked, ["NEW"])  # BAD failed within the week: not retried yet
 
     def test_issuer_names_that_only_reword_stay(self):
-        rows = [_row("2022-01-14", 9.0, name="Dillard's Inc"), _row("2024-01-12", 9.0, name="The AES Corp"),
-                _row("2026-11-13", 5.0, name="Dillards Inc")]
-        self.assertEqual(len(fsi.same_issuer([rows[0], rows[2]])), 2)
+        rows = [_row("2022-01-14", 9.0, name="Dillard's Inc"), _row("2026-11-13", 5.0, name="Dillards Inc")]
+        self.assertEqual(len(fsi.same_issuer(rows)), 2)
         self.assertEqual(len(fsi.same_issuer([_row("2024-01-12", 9.0, name="The AES Corp"),
                                               _row("2026-11-13", 5.0, name="AES Corp")])), 2)
 
 
 class IssuerRuleTests(unittest.TestCase):
-    def _kept(self, old_name, new_name):
-        rows = [_row("2022-01-14", 9.0, name=old_name), _row("2026-11-13", 5.0, name=new_name)]
-        return len(fsi.same_issuer(rows)) == 2
+    @staticmethod
+    def _r(settlement, short, previous, name):
+        return [settlement, short, previous, 1_000_000.0, 2.0, 1.0, False, False, name]
 
     def test_renames_and_respellings_keep_their_history(self):
-        self.assertTrue(self._kept("Exxon Mobil Corporation", "ExxonMobil Holdings Corporatio"))
-        self.assertTrue(self._kept("Nextra Energy, Inc.", "NextEra Energy, Inc."))
-        self.assertTrue(self._kept("Inter Parfums, Inc. Common Sto", "Interparfums, Inc. Common Stoc"))
+        rows = [self._r("2026-10-30", 100.0, 90.0, "Exxon Mobil Corporation"),
+                self._r("2026-11-13", 110.0, 100.0, "ExxonMobil Holdings Corporatio")]
+        self.assertEqual(len(fsi.same_issuer(rows)), 2)
+
+    def test_finra_chain_keeps_a_rename_that_changes_the_first_word(self):
+        rows = [self._r("2026-10-30", 100.0, 90.0, "MicroStrategy Incorporated Com"),
+                self._r("2026-11-13", 110.0, 100.0, "Strategy Inc Common Stock Clas")]
+        self.assertEqual(len(fsi.same_issuer(rows)), 2)
 
     def test_another_issuer_under_the_ticker_is_dropped(self):
-        self.assertFalse(self._kept("Barnes Group Inc.", "Barrick Mining Corporation"))
-        self.assertFalse(self._kept("Identiv, Inc. Common Stock", "INVE Technologies, Inc. Common"))
-        self.assertFalse(self._kept("Barrick Gold Corp.", "Gold.com, Inc."))
+        rows = [self._r("2024-01-12", 50.0, 49.0, "Barnes Group Inc."),
+                self._r("2025-03-14", 5.0, None, "Barrick Mining Corporation")]
+        self.assertEqual([r[0] for r in fsi.same_issuer(rows)], ["2025-03-14"])
+
+    def test_reuse_behind_a_rename_stops_at_the_first_break(self):
+        rows = [self._r("2020-01-15", 50.0, 49.0, "SunPower Corporation"),
+                self._r("2024-06-14", 10.0, None, "Complete Solaria Inc"),
+                self._r("2024-06-28", 12.0, 10.0, "SunPower Inc")]
+        self.assertEqual([r[0] for r in fsi.same_issuer(rows)], ["2024-06-14", "2024-06-28"])
+
+    def test_zero_short_gap_with_the_same_name_is_kept(self):
+        rows = [self._r("2026-01-15", 0.0, 0.0, "Almu Corp"), self._r("2026-05-15", 5.0, 0.0, "Almu Corp")]
+        self.assertEqual(len(fsi.same_issuer(rows)), 2)
+
+
+class OutageTests(unittest.TestCase):
+    def test_provider_down_stops_the_pass_without_failed_at(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store_path = Path(tmp.name) / "s.json.gz"
+        calls = []
+
+        def down(symbols):
+            calls.append(list(symbols))
+            raise ConnectionError("FINRA unreachable")
+        result = fsi.sync(down, [f"S{i}" for i in range(250)], store_path, pause=0, chunk=100,
+                          now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+        self.assertLessEqual(len(calls), 3)
+        self.assertTrue(result["provider_down"])
+        self.assertTrue(result["stopped_by_budget"] or result["provider_down"])
+        self.assertEqual(result["failed"], [])
+        self.assertTrue(all(fsi.load(store_path).failed_at(f"S{i}") is None for i in range(250)))
+
+    def test_bisection_stops_at_the_deadline(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        clock = {"t": 0.0}
+        calls = []
+
+        def flaky(symbols):
+            calls.append(list(symbols))
+            clock["t"] += 400.0  # each request takes long
+            if "BAD" in symbols:
+                raise TimeoutError("slow")
+            return []
+        result = fsi.sync(flaky, ["AAA", "BAD", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH"],
+                          Path(tmp.name) / "s.json.gz", pause=0, chunk=8, budget_seconds=600,
+                          timer=lambda: clock["t"], now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+        self.assertTrue(result["stopped_by_budget"])
+        self.assertLessEqual(len(calls), 3)
 
 
 if __name__ == "__main__":

@@ -75,20 +75,55 @@ def _first_word(name: Any) -> str:
 
 def _same_name(a: str, b: str) -> bool:
     """Two first words name the same issuer: equal, one a 4+ letter prefix of the other (Exxon / ExxonMobil), or
-    the same first four letters (Nextra / NextEra). A reused ticker usually changes the word entirely (Barnes /
-    Barrick, Identiv / INVE); a rename that changes it entirely loses its older rows (unknown, not wrong)."""
+    the same first four letters (Nextra / NextEra)."""
     if not a or not b or a == b:
         return True
     short, long_ = sorted((a, b), key=len)
     return (len(short) >= 4 and long_.startswith(short)) or (len(a) >= 4 and len(b) >= 4 and a[:4] == b[:4])
 
 
+def _words(name: Any, n: int) -> tuple[str, ...]:
+    words = re.findall(r"[A-Z0-9]+", str(name or "").upper().replace("'", "").replace("\u2019", ""))
+    if words and words[0] == "THE":
+        words = words[1:]
+    return tuple(words[:n])
+
+
+def _close(a: Any, b: Any) -> bool:
+    a, b = _number(a), _number(b)
+    return a is not None and b is not None and abs(a - b) <= max(1.0, 0.01 * max(abs(a), abs(b)))
+
+
+CHAIN_DAYS = 20  # consecutive reports are about 15 days apart
+SAME_NAME_GAP_DAYS = 60  # a same-name gap this short is a quiet stretch, not another issuer
+
+
+def _linked(older: list[Any], newer: list[Any]) -> bool:
+    """Two reports belong to the same security. FINRA chains them (the newer's previous position is the older's
+    position, within a report or two) whatever the name says (MicroStrategy -> Strategy); otherwise the names
+    must agree and either the gap is short, the first two words match or a name is missing."""
+    gap = (date.fromisoformat(str(newer[SETTLEMENT])[:10]) - date.fromisoformat(str(older[SETTLEMENT])[:10])).days
+    if gap <= CHAIN_DAYS and _close(newer[PREVIOUS], older[SHORT]):
+        return True
+    if not _same_name(_first_word(older[NAME]), _first_word(newer[NAME])):
+        return False
+    return (gap <= SAME_NAME_GAP_DAYS or not older[NAME] or not newer[NAME]
+            or _words(older[NAME], 2) == _words(newer[NAME], 2))
+
+
 def same_issuer(rows: list[list[Any]]) -> list[list[Any]]:
-    """The rows of the newest row's issuer (by the issue name's first word); unnamed rows stay."""
-    if not rows:
+    """The newest report and every older one linked to it without a break (code review 2026-12-01, measured on
+    the first load: renames FINRA chains are kept, a reused ticker stops the history at the first break, so an
+    older issuer with a similar name behind a rename - SunPower / Complete Solaria / SunPower - is dropped)."""
+    ordered = sorted(rows or [], key=lambda r: str(r[SETTLEMENT]))
+    if not ordered:
         return []
-    newest = _first_word(max(rows, key=lambda r: str(r[SETTLEMENT]))[NAME])
-    return [r for r in rows if _same_name(_first_word(r[NAME]), newest)]
+    keep = [ordered[-1]]
+    for older in reversed(ordered[:-1]):
+        if not _linked(older, keep[-1]):
+            break
+        keep.append(older)
+    return list(reversed(keep))
 
 
 def _number(value: Any) -> float | None:
@@ -215,7 +250,9 @@ def sync(fetch: Fetch, symbols: list[str], store_path: Path = STORE, *, now: dat
 
     Never "no short interest" by accident: a failed request is split until the failing symbol is alone (it gets
     ``failed_at`` and keeps its rows), and a symbol that had rows but comes back empty keeps them and counts as
-    failed. A symbol FINRA never reported is fetched with no rows. The budget stops between chunks."""
+    failed. A symbol FINRA never reported is fetched with no rows. The budget is a deadline, checked before
+    every request; when a chunk and both its halves fail, FINRA or the network is out: the pass stops
+    (``provider_down``) and no symbol is marked failed."""
     now = now or datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
     store = load(store_path)
@@ -242,33 +279,81 @@ def sync(fetch: Fetch, symbols: list[str], store_path: Path = STORE, *, now: dat
             store.symbols[symbol] = {"fetched_at": stamp, "rows": [merged[d] for d in sorted(merged)]}
             fetched.append(symbol)
 
-    def attempt(part: list[str]) -> None:
+    def try_fetch(part: list[str]) -> bool:
         try:
             records = fetch([_alnum(symbol) for symbol in dict.fromkeys(part)])
-        except Exception:  # noqa: BLE001 - split until the symbol that fails is alone
-            if len(part) == 1:
-                failed.append(part[0])
-                store.symbols[part[0]] = {**(store.symbols.get(part[0]) or {}), "failed_at": stamp}
-                return
-            middle = len(part) // 2
-            attempt(part[:middle])
-            attempt(part[middle:])
-            return
+        except Exception:  # noqa: BLE001 - the caller decides: split, stop or record the failure
+            return False
         record(part, records)
+        return True
 
-    stopped, start, chunks_done = False, timer(), 0
+    def mark_failed(symbol: str) -> None:
+        failed.append(symbol)
+        store.symbols[symbol] = {**(store.symbols.get(symbol) or {}), "failed_at": stamp}
+
+    deadline = None if budget_seconds is None else timer() + budget_seconds
+
+    def over() -> bool:
+        return deadline is not None and timer() >= deadline
+
+    def after_fail(part: list[str]) -> str | None:
+        """Split a failed part until the failing symbol is alone; stop at the deadline."""
+        if len(part) == 1:
+            mark_failed(part[0])
+            return None
+        middle = len(part) // 2
+        for half in (part[:middle], part[middle:]):
+            if over():
+                return "deadline"
+            if not try_fetch(half):
+                outcome = after_fail(half)
+                if outcome:
+                    return outcome
+        return None
+
+    def run_chunk(part: list[str]) -> str | None:
+        """None, "deadline" or "down" (the chunk and both its halves failed: FINRA or the network is out)."""
+        if try_fetch(part):
+            return None
+        if len(part) == 1:
+            mark_failed(part[0])
+            return None
+        middle = len(part) // 2
+        halves = (part[:middle], part[middle:])
+        results = []
+        for half in halves:
+            if over():
+                return "deadline"
+            results.append(try_fetch(half))
+        if not any(results):
+            return "down"
+        for half, ok in zip(halves, results):
+            if not ok:
+                outcome = after_fail(half)
+                if outcome:
+                    return outcome
+        return None
+
+    stopped, down, chunks_done = False, False, 0
     for begin in range(0, len(wanted), chunk):
-        if budget_seconds is not None and timer() - start >= budget_seconds:
+        if over():
             stopped = True
             break
-        attempt(wanted[begin:begin + chunk])
+        outcome = run_chunk(wanted[begin:begin + chunk])
         chunks_done += 1
+        if outcome == "deadline":
+            stopped = True
+            break
+        if outcome == "down":
+            down = True
+            break
         if chunks_done % SAVE_EVERY_CHUNKS == 0:
             _save(store, store_path, now)
         if pause and begin + chunk < len(wanted):
             time.sleep(pause)
     _save(store, store_path, now)
-    return {"fetched": len(fetched), "failed": failed, "stopped_by_budget": stopped, "requested": len(wanted)}
+    return {"fetched": len(fetched), "failed": failed, "stopped_by_budget": stopped, "provider_down": down,
+            "requested": len(wanted)}
 
 # ---------------------------------------------------------------- settlement calendar and the nightly step
 def _business_day_on_or_before(day: date) -> date:

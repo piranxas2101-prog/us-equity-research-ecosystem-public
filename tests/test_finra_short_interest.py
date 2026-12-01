@@ -313,11 +313,30 @@ class OutageTests(unittest.TestCase):
             raise ConnectionError("FINRA unreachable")
         result = fsi.sync(down, [f"S{i}" for i in range(250)], store_path, pause=0, chunk=100,
                           now=datetime(2026, 12, 1, tzinfo=timezone.utc))
-        self.assertLessEqual(len(calls), 3)
+        self.assertLessEqual(len(calls), 4)  # chunk, both halves, one probe
         self.assertTrue(result["provider_down"])
         self.assertTrue(result["stopped_by_budget"] or result["provider_down"])
         self.assertEqual(result["failed"], [])
         self.assertTrue(all(fsi.load(store_path).failed_at(f"S{i}") is None for i in range(250)))
+
+    def test_two_bad_symbols_in_different_halves_are_not_an_outage(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store_path = Path(tmp.name) / "s.json.gz"
+        symbols = ["BADA"] + [f"S{i:03d}" for i in range(98)] + ["BADZ"] + [f"T{i:03d}" for i in range(300)]
+
+        def fetch(batch):
+            if "BADA" in batch or "BADZ" in batch:
+                raise ValueError("FINRA refused a symbol")
+            return [_api_row(sym, "2026-11-13", 1.0) for sym in batch]
+        result = fsi.sync(fetch, symbols, store_path, pause=0, chunk=100,
+                          now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+        self.assertFalse(result["provider_down"])
+        self.assertEqual(sorted(result["failed"]), ["BADA", "BADZ"])
+        self.assertEqual(result["fetched"], 398)
+        store = fsi.load(store_path)
+        self.assertIsNotNone(store.failed_at("BADA"))
+        self.assertIsNotNone(store.failed_at("BADZ"))
 
     def test_bisection_stops_at_the_deadline(self):
         tmp = tempfile.TemporaryDirectory()

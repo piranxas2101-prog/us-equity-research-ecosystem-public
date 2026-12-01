@@ -47,6 +47,7 @@ STALE_DAYS = 35  # the newest available report older than this (from its settlem
 CHUNK = 100  # symbols per request (measured 2026-12-01: 100 symbols with full history in ~33 s)
 NIGHTLY_BUDGET_SECONDS = 600
 SAVE_EVERY_CHUNKS = 10
+PROBE_SYMBOL = "SPY"  # always reported; asked alone to tell an outage from two refused symbols
 SENTINEL_DAYS = 999.0  # FINRA writes 999.99 days to cover when the average daily volume is zero
 FAILED_RETRY_DAYS = 7  # a symbol whose request failed waits this long before the nightly tries it alone again
 FACTOR_NAMES = ("short_interest_pct_shares", "days_to_cover", "short_interest_change_pct")
@@ -251,8 +252,8 @@ def sync(fetch: Fetch, symbols: list[str], store_path: Path = STORE, *, now: dat
     Never "no short interest" by accident: a failed request is split until the failing symbol is alone (it gets
     ``failed_at`` and keeps its rows), and a symbol that had rows but comes back empty keeps them and counts as
     failed. A symbol FINRA never reported is fetched with no rows. The budget is a deadline, checked before
-    every request; when a chunk and both its halves fail, FINRA or the network is out: the pass stops
-    (``provider_down``) and no symbol is marked failed."""
+    every request; when a chunk and both its halves fail and a known good symbol gets no answer either, FINRA or
+    the network is out: the pass stops (``provider_down``) and no symbol is marked failed."""
     now = now or datetime.now(timezone.utc)
     stamp = now.isoformat(timespec="seconds")
     store = load(store_path)
@@ -279,12 +280,24 @@ def sync(fetch: Fetch, symbols: list[str], store_path: Path = STORE, *, now: dat
             store.symbols[symbol] = {"fetched_at": stamp, "rows": [merged[d] for d in sorted(merged)]}
             fetched.append(symbol)
 
+    last_good: list[str] = []
+
     def try_fetch(part: list[str]) -> bool:
         try:
             records = fetch([_alnum(symbol) for symbol in dict.fromkeys(part)])
         except Exception:  # noqa: BLE001 - the caller decides: split, stop or record the failure
             return False
         record(part, records)
+        last_good[:] = [part[-1]]
+        return True
+
+    def provider_answers() -> bool:
+        """One request for a symbol known to work (the last good one in this pass, else SPY): two bad symbols
+        in different halves look like an outage until FINRA answers it (code review 2026-12-01)."""
+        try:
+            fetch([_alnum((last_good or [PROBE_SYMBOL])[0])])
+        except Exception:  # noqa: BLE001 - no answer for a good symbol: FINRA or the network is out
+            return False
         return True
 
     def mark_failed(symbol: str) -> None:
@@ -326,7 +339,10 @@ def sync(fetch: Fetch, symbols: list[str], store_path: Path = STORE, *, now: dat
                 return "deadline"
             results.append(try_fetch(half))
         if not any(results):
-            return "down"
+            if over():
+                return "deadline"
+            if not provider_answers():
+                return "down"
         for half, ok in zip(halves, results):
             if not ok:
                 outcome = after_fail(half)

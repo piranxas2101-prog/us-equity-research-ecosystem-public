@@ -33,7 +33,8 @@ SESSION_OPEN_HOUR = 9  # New York; snapshots before 09:00 count as "before the s
 # Third-party distributions that feed the order path: imported by the files in release_manifest.json (pandas, numpy,
 # yfinance, exchange-calendars, TA-Lib) or feeding the data they read (openbb-core: Giannis / short-gate data after
 # the OpenBB 5 upgrade). Kept here, not in release_manifest.json, because that file is frozen during P1 (2026-12-01);
-# it can move into the manifest as a "distributions" list once the owner approves.
+# owner 2026-12-01: it stays here until P1 ends (2026-12-18); after that it can move into the manifest as a
+# "distributions" list.
 DISTRIBUTIONS = ("pandas", "numpy", "yfinance", "exchange-calendars", "TA-Lib", "openbb-core")
 UNKNOWN = "unknown"
 

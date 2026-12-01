@@ -634,3 +634,66 @@ reaches Giannis, Petros and the short squeeze gate through Babis's shortlist enr
   before / after 2026-12-01; a missing or stale insider index stays unknown, never zero.
 Library versions are now recorded by `release_guard` and a change inside a period is a Jarvis problem line (the
 same day's separate work), so this upgrade also shows there.
+
+## 15. FINRA short interest: days to cover reversed, exploratory test (owner 2026-12-01)
+
+FINRA short interest (step A, `finra_short_interest.py`, shadow) went into the fundamental lab with the literature's
+signs. With the final issuer rule, over 60 sessions on the month-starts 2021-11..2026-11:
+- `days_to_cover` reversed (rank IC -0.047, t -3.15, coverage 92%);
+- `short_interest_pct_shares` showed no edge (t 1.02);
+- `short_interest_change_pct` showed no edge (t -1.44; reversed only at 120 sessions, t -2.69).
+Nothing passed, so no lesson was proposed.
+
+The owner asked for the reversed one to be tested ("Κάνε το τώρα το τεστ").
+
+**Why this cannot confirm anything.** The local price history starts 2021-10-11, so no month-start exists that the
+lab had not already seen. The test below is **exploratory**: it shows where the effect lives, not that it is real.
+
+**What was tested.** The criteria were written before running. The hypothesis: high days to cover -> higher excess
+return (sign +1).
+- Yardstick: the lab's own (excess over the day's median, clipped at 1-99%, rank IC per date, 3-month block
+  bootstrap t).
+- Data: 284,085 observations on 61 month-starts, with days to cover known for 260,470.
+- "Lives in large caps": t >= 2 at 60 sessions for >= $300M, with the same sign at 20.
+- "Robust in time": the same sign in both halves at 60.
+- "It is short interest, not low trading": a positive IC with t >= 2 at 60 inside at least two of three per-date
+  turnover terciles. Turnover is FINRA's average daily volume over shares, so days to cover = (short / shares) /
+  turnover.
+
+Results, rank IC at 60 sessions with the sign +1 (t in brackets):
+
+| group | days to cover | low turnover (sign -1) |
+|---|---|---|
+| all | +0.047 (3.15) | +0.059 (3.73) |
+| large >= $300M | +0.023 (1.77) | +0.045 (2.60) |
+| micro < $300M | +0.043 (3.01) | +0.108 (4.99) |
+| >= $2B | +0.025 (2.22) | +0.038 (1.99) |
+| first half (2021-11..2024-04) | +0.007 (0.46) | +0.053 (2.56) |
+| second half (2024-05..2026-11) | +0.088 (4.51) | +0.065 (2.69) |
+
+Days to cover inside the turnover terciles, at 60 sessions:
+
+| turnover tercile | all sizes | large caps |
+|---|---|---|
+| low | +0.007 (0.51) | +0.017 (1.05) |
+| middle | -0.005 (-0.32) | -0.029 (-1.80) |
+| high | +0.101 (5.46) | +0.067 (4.41) |
+
+Large caps by half: first -0.009 (-0.51), second +0.057 (4.04).
+
+**Reading, against the criteria written before:**
+- It does not live in large caps (t 1.77).
+- It is not robust in time. The halves have the same sign only on paper: the first is nothing, and the whole effect
+  comes from 2024-05..2026-11.
+- As a general factor it is mostly low trading. Low turnover is stronger and holds in both halves and both sizes.
+  Inside the low- and middle-turnover terciles, days to cover adds nothing.
+- One pocket remains: high days to cover among heavily traded names (t 5.46, large caps t 4.41). This is the shape of
+  short squeezes, and it is recent.
+
+**What follows.** Nothing changes: no lesson, no score, no gate. These 61 month-starts (2021-11-01..2026-11-02) are
+now spent for these questions. A confirmatory test may use only month-starts from 2026-12-01 on, pre-registered
+before it reads them, for two hypotheses:
+1. Days to cover with sign +1 inside the high-turnover tercile, large caps.
+2. Low turnover with sign -1.
+Building it is after P1 and the owner's call; step B (FINRA as a second source for the short squeeze gate) should know
+this result. Scripts and raw result of 2026-12-01 were temporary scratch files; the numbers above are the record.

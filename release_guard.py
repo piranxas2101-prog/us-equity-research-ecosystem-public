@@ -9,7 +9,7 @@ day (the id is then unknown, not guessed). ``period_changes`` lists every change
 Libraries (2026-12-01, after the OpenBB 5 upgrade): every snapshot also records the installed versions of the
 distributions in ``DISTRIBUTIONS`` (one not installed is recorded as "unknown", never an empty string), and
 ``period_changes`` lists every version change inside the period apart (``library_changes``). They are NOT folded into
-``release_id``: whether they should be is the owner's call.
+``release_id`` (owner 2026-12-01: "no to release_id, it stays a separate list").
 
 It reads files only. It never stops, blocks or changes a session, an order or a commit: it makes a change visible.
 

@@ -218,6 +218,8 @@ class LibraryVersionTests(unittest.TestCase):
         self.assertEqual(data["problems"], 1)
         self.assertIn("άλλαξαν μέσα στην περίοδο P1 στις 2026-12-02: openbb-core 1.6.13 -> 1.7.0", md)
         self.assertIn("1 αλλαγές", md)
+        self.assertIn("το release_id δεν αλλάζει", md)  # nothing splits the ledger: only the date marks it
+        self.assertNotIn("χωρίζονται πριν / μετά", md.split("openbb-core 1.6.13 -> 1.7.0", 1)[1].splitlines()[0])
 
 
 if __name__ == "__main__":

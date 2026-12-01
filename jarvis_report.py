@@ -58,7 +58,8 @@ def _problems(sections: dict[str, Any]) -> list[str]:
         packages = ", ".join(f"{c['package']} {c['from']} -> {c['to']}" for c in change.get("packages") or [])
         out.append(f"βιβλιοθήκες που τροφοδοτούν τις εντολές άλλαξαν μέσα στην περίοδο "
                    f"{sections['release'].get('period')} στις {str(change['at'])[:10]}: {packages or 'άγνωστα πακέτα'}"
-                   " - οι μετρήσεις χωρίζονται πριν / μετά")
+                   " - το release_id δεν αλλάζει· η ημερομηνία δείχνει από πού κρίνονται χωριστά οι μετρήσεις που "
+                   "εξαρτώνται από αυτές τις βιβλιοθήκες")
     for item in (sections.get("applied") or {}).get("items") or []:
         if item.get("result") != "applied":
             out.append(f"η απόφασή σου «{item.get('title')}» δεν εφαρμόστηκε")

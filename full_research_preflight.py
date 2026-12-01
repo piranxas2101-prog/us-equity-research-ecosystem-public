@@ -20,7 +20,7 @@ from research_registry import acquire_universe
 
 
 ROOT = Path(__file__).resolve().parent
-CORE_DISTRIBUTIONS = ("pandas", "yfinance", "scikit-learn", "TA-Lib", "openbb")
+CORE_DISTRIBUTIONS = ("pandas", "yfinance", "scikit-learn", "TA-Lib", "openbb-core")
 KNOWN_COMPANY_SMOKE = ("PANW", "MU", "UNH", "HWM", "PFBC")
 
 

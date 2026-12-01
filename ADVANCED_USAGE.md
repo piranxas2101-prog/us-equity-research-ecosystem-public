@@ -152,29 +152,14 @@ Source routing:
 - `market_data.provider_priority` controls bar-data fallback order (default: `alpaca -> polygon -> yfinance`).
 - Symbols that have fewer bars than `scan.min_history_days` are recorded as `history_exclusions`, not technical/provider `errors`. They carry a history-gap count and a suggested future trading-session retry horizon; immediate same-day retries are not recommended.
 - The `errors` collection is reserved for actual provider, validation, transport, authentication, rate-limit, or processing failures. This keeps eligibility coverage separate from operational reliability.
-- `OpenBB` is available as an opt-in local adapter by adding `openbb` or `openbb:<provider>` into `market_data.provider_priority`.
-- `market_data.openbb_provider` sets the default OpenBB provider when the routing entry is just `openbb`.
-- Current safe OpenBB choices for this project are `openbb:yfinance` and `openbb:fmp`.
+- Since the OpenBB 5.0 upgrade (owner 2026-12-01) only `openbb-core`, `openbb-equity` and `openbb-finra` are installed: OpenBB no longer serves price history (`openbb:<provider>` entries in `market_data.provider_priority` are refused with a clear error; use the direct `alpaca`, `polygon` and `yfinance` providers).
 - The scanner relies on the current process environment and `.env` keys, so we do not need to persist credentials into `~/.openbb_platform` for this workflow.
-- `data_sources.openbb_research` adds supplementary ownership / insider / OTC-flow context for the fundamental agents.
-- The current default OpenBB research mix is:
-  - `share_statistics` via `yfinance`
-  - `insider_trading` via `SEC`
-  - `darkpool.otc` via `FINRA`
-- These OpenBB datasets are treated as secondary evidence and never replace SEC filings.
+- `data_sources.openbb_research` adds supplementary ownership / insider / OTC-flow context for the fundamental agents. Its sources:
+  - `share_statistics`: read straight from `yfinance` (the same fields OpenBB 4.7.2's yfinance provider read; fractions stay fractions)
+  - `insider_trading`: Form 4 open-market trades (codes P/S) from our own SEC insider index (`insider_transactions.py`, `cache/sec_insider`); a missing or stale index is unknown, never zero
+  - `darkpool.otc`: FINRA weekly OTC data through OpenBB
+- These datasets are treated as secondary evidence and never replace SEC filings.
 - `FRED` macro series are fetched once per run when `FRED_API_KEY` is set.
-
-Example OpenBB-enabled routing:
-
-```json
-"market_data": {
-  "provider_priority": ["alpaca", "openbb:fmp", "openbb:yfinance", "yfinance"],
-  "openbb_provider": "yfinance",
-  "alpaca_feed": "iex",
-  "adjustment": "raw",
-  "bars_limit": 10000
-}
-```
 
 Example supplementary OpenBB research block:
 

@@ -20,7 +20,7 @@ class FullResearchPreflightTests(unittest.TestCase):
         (self.root / ".venv-next/Scripts").mkdir(parents=True)
         self.now = datetime(2026, 9, 21, 12, tzinfo=timezone.utc)
         self.packages = {"pandas": "3.0.6", "yfinance": "1.7.0", "scikit-learn": "1.9.1",
-                         "TA-Lib": "0.8.0", "openbb": "4.7.2"}
+                         "TA-Lib": "0.8.0", "openbb-core": "2.0.1"}
         (self.root / "scanner_config.json").write_text(json.dumps({
             "universe": {"mode": "registry_all_listed", "max_symbols": 0},
             "scan": {"max_price": None},

@@ -164,25 +164,11 @@ aiohttp==3.14.4 \
     --hash=sha256:fc76be08ff407fba717a769aff04ca1b4bf9ecfdcb5caadef84a563fdbbd146d \
     --hash=sha256:fdf2d2a6ad402797422949f4a200a60d43e3a021695c8a7804aa1d5bbef22652 \
     --hash=sha256:ff4b366510c733974adb7a4102c094e4a6308e6f369315a4cf14d2d0a619cf82
-    # via
-    #   aiohttp-client-cache
-    #   openbb-core
-aiohttp-client-cache==0.11.1 \
-    --hash=sha256:06ea196e35219a6f1ecc2f96639106eeea5fc1ec9808c805aa3a2e5cbfa62df6 \
-    --hash=sha256:32e63ad210240f8224f3e12772fe53ac102cf24c7cf18ddb86acbb9fdf9e4b6f
-    # via
-    #   openbb-econdb
-    #   openbb-sec
+    # via openbb-core
 aiosignal==1.4.0 \
     --hash=sha256:053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e \
     --hash=sha256:f47eecd9468083c2029cc99945502cb7708b082c232f9aca65da147157b251c7
     # via aiohttp
-aiosqlite==0.20.0 \
-    --hash=sha256:36a1deaca0cac40ebe32aac9977a6e2bbc7f5189f23f4a54d5908986729e5bd6 \
-    --hash=sha256:6d35c8c256637f4672f843c31021464090805bf925385ac39473fb16eaaca3d7
-    # via
-    #   openbb-econdb
-    #   openbb-sec
 annotated-doc==0.0.5 \
     --hash=sha256:117bac03a25ede5df5440e855b32d556049ca169ead221505badf432fed4b101 \
     --hash=sha256:c7e58ce09192557605d8bbd92836d7e1d520ac9580096042c0bfd197efacf1bb
@@ -195,145 +181,14 @@ anyio==4.15.1 \
     --hash=sha256:6152fdbbf9a77fdec97731721bebf7c4c44f7c29b424b0065826173efc7ed101 \
     --hash=sha256:9f28306018cbd6d329e64a36d58256edff76dd996fe423bc957326e578b82a94
     # via starlette
-async-lru==2.3.0 \
-    --hash=sha256:89bdb258a0140d7313cf8f4031d816a042202faa61d0ab310a0a538baa1c24b6 \
-    --hash=sha256:eea27b01841909316f2cc739807acea1c623df2be8c5cfad7583286397bb8315
-    # via
-    #   openbb-imf
-    #   openbb-us-eia
 attrs==26.1.0 \
     --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
     --hash=sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32
-    # via
-    #   aiohttp
-    #   aiohttp-client-cache
-    #   cattrs
-    #   requests-cache
+    # via aiohttp
 beautifulsoup4==4.15.0 \
     --hash=sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7 \
     --hash=sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9
-    # via
-    #   openbb-federal-reserve
-    #   openbb-sec
-    #   yfinance
-cachebox==5.2.3 \
-    --hash=sha256:09c0340e9daa7b4530801e5a570cb0c1a1ad941a85d245d360020d3986d0e787 \
-    --hash=sha256:0a17aeb4e5b1c6ef1c3db8fc5186f9986e215ba5ea5a5d08baa45bcf55f261b2 \
-    --hash=sha256:0e8a34b82be30d3d9fb7dfaf9a86ec2b3ab9bc264715909ef27fc3d3587324d2 \
-    --hash=sha256:10bedf96db8f9766cc956f9adcc623e604264e5d6fa2e255432f8c2ed7519143 \
-    --hash=sha256:12a9e0a93774ca2b3a9fe8a2a0d0812e399fac4af0fce6246a5bca1e7009b8fc \
-    --hash=sha256:184bbcfa1370415b6d1f09e4fb74ab697dac8df09f522aa217a2fac65f973744 \
-    --hash=sha256:1e5f1b7e23411b748d919348c3b65db1f9f8927ab8f6f3acae19bd617543df2d \
-    --hash=sha256:1f4d2a80a5cd3380739c67f7d89e596634f5897b8d5a4a3dc1598312cb077535 \
-    --hash=sha256:223ccf7ac60f595def258e7bc74c0b1d6f43991c9cae6d06749c803d22786d99 \
-    --hash=sha256:23a3300ebbb526fa12ce6fa53699002f5fba6da23b4bbbaf8ba8b18a3f03e6b3 \
-    --hash=sha256:245a79fb2c5d3bff252f4263f76210ef3ad7c2ff9b0234859b26974830a80491 \
-    --hash=sha256:26ae0b68979204d360327f4c0725cfdc95cfc34ab73ab1a8f528e3bd2f6d023c \
-    --hash=sha256:2a1e7d3cb8a5e7e68996a8619e3ef8771a124d14568c251f9e586eba88d759c1 \
-    --hash=sha256:2f1e086ab5ffd082a68bb63699d517655a59b06414927bfc84e01df91b81e34d \
-    --hash=sha256:311eae5079e256cbbfafdc3dcff1714b6598a767f9c1ef8c3709e74ea0cc12b0 \
-    --hash=sha256:33368adf86669c29b936fbae5d6219cf90aacd4b1db71dae2e23d584a8219cd6 \
-    --hash=sha256:37fa0891f0defee053c09f5f43f802f731e36e6e6ca055d7d174af07f77232ca \
-    --hash=sha256:38ce67b7b45713e49459a09411d07f82de04022c04aecde6202cd32f934c2b1f \
-    --hash=sha256:3977515b727a5203f494c44c4566fb936c4b940351c01d3d8e7b5d104dff4f53 \
-    --hash=sha256:3b798052719f09a2ce7bf9fa9452dc0a7d4dc53b50a2d3aba6ce6ebc12d39df7 \
-    --hash=sha256:3cdbe8f1b7716a44dc82ef3a6830a612260c7379478cfa80804632e2e6252b8e \
-    --hash=sha256:405f9cc8492fc9d953b5a6b9e2b661e99583755c6639ab8d09a287fdf336503c \
-    --hash=sha256:40ac878af00d5969862c1f6bc076de1e34ca248662fce6aecca1761f52e33e32 \
-    --hash=sha256:410b67baa99d433644199b11289627f7ebba4ee5786f95ca9858f238afcee157 \
-    --hash=sha256:41e99c1240106d39b63ce7868a6cd8c9da9243fef08848b85d428164e0769fd2 \
-    --hash=sha256:432ca62b99f7eafc21af669d76c88c1b7377db179b89fb6fca3ea93b8f9fff19 \
-    --hash=sha256:4974476d1779961df89d6e6f79e6103a1659289d3ee11c92adcb52e236a8aaeb \
-    --hash=sha256:4afc8b8575e3228a42ad8d819de5fbbecc6bd0b521295966b00244be37ae3b9b \
-    --hash=sha256:4d4e336aebf866463878ccd28a4d0ef4003ea216708cf4a02a7f198481b3af81 \
-    --hash=sha256:5196f0d2c2f99c92ddf0d2c37803ff90509d14a5df211b7754feb8b61ffd8740 \
-    --hash=sha256:55003089d21c2f5515089c307be063b45558e884a4a1cc9593944374c89975c4 \
-    --hash=sha256:569966efcc6309aa7d774443e3513cdbb8671efae0158138ba2ebb7d8cc9d8ed \
-    --hash=sha256:56cb03ec6289a2ac5daf7422d755683324f02d821bfa796087100df2a7ebd5de \
-    --hash=sha256:5774d06f0da37dd566239a4376d6ca8cf983d3e4c3228712ec22b4130f662f21 \
-    --hash=sha256:577c781f18b559f4dc9eea176c6aed008843ef4b8e045cf61bb519e09dccc9ef \
-    --hash=sha256:5a0599fb85dcb6df9a86502435643fe90c793bbcd50b5d85217c70f2bc2e38fc \
-    --hash=sha256:5c6476a2a842906fee782d92f8fbcb03ecfd22eecc39adb7fb5b047d7e1cf020 \
-    --hash=sha256:5e48a405f699fb001b8af120a6e0b4a981277f84eb5dd66a1faa21e4b6fe9485 \
-    --hash=sha256:5fee33549877c03c2494ec5359a57a7667f872fe8e296a7f39d3dfe08dd3914c \
-    --hash=sha256:611aa260fe1b2506330ff72f415e2cb4053c9c4e3776ac68fe2eedee0e1b91b1 \
-    --hash=sha256:63f061cc6a5ca70bbce2e6be0588fe2fee00a93a1b0581b1086d54b10288cdb6 \
-    --hash=sha256:64057caa6b741320655cd3c5997fe642dae5dbff571eb530e6f53e58272bb43b \
-    --hash=sha256:649d18399f13735bb82daa33800196f815529c49e967767c40ca221723e68afa \
-    --hash=sha256:67548a05cd41fcc4f7af80a2f97f742fef3d436537ac2e1a1dce0fcba5d41190 \
-    --hash=sha256:6a94d0da8133b3a0707ae11c9ea321f8fc37e3b5a14517019a05d632218b0f56 \
-    --hash=sha256:6d37334fc218fdaee31db8a4f938938716e7c3b1b4059e25de27c8447fc95fde \
-    --hash=sha256:70c718f6bb77e6ba142b9a055b81ce85412a0c0e5e82a154489b45e6f91d09ec \
-    --hash=sha256:73671850d8c3634ab217398c83715d3feb52589ec97bd8e2f4d22e472741ea48 \
-    --hash=sha256:745b805fdd99931c3ce1d87d2ee21ca3fb62cba6b4e1f674907af87aad73dce4 \
-    --hash=sha256:783d1b9a0b3c77c43e7ae331b9d6561ad75827e16b2484e2a6cc289ec4d392ee \
-    --hash=sha256:79c63ee1589364caa04c018405e625d2e44e0bf9994f2715b2f322075d8c45b6 \
-    --hash=sha256:7df1735ca778480d51b8232fed397ffe3935158f20d34fb1c5ed171b53d5a6e2 \
-    --hash=sha256:7e45798d6b969794840bb302857946d710ecb32af78dfcb3ab40f4e68ee7fdaf \
-    --hash=sha256:7f691e25572a3ddbb018e19d796f774713bd6b0f7ce9be2e71f6e18572de264a \
-    --hash=sha256:82e7002dd343afeeba2fcf0e483131b342a27ec3bc34b2214dc617691bda40d6 \
-    --hash=sha256:8342ff350ce86f062492752d612e9f056ac5dc56375713d75c3bf6e83b4d18db \
-    --hash=sha256:83988dd8e9075ee837e8407e26db49a9944ae74924d5db57b477444d7d98622c \
-    --hash=sha256:85ccd827193b3e3e887a88a16b88ef7ed174e7e65be515b5253322aa75e665c3 \
-    --hash=sha256:8b102fcdd97b0602bf5d6ba1a571bba3e3d6fa912b89fd768b0da5427408eab8 \
-    --hash=sha256:8cbfc007ea78af61d75d7d26e5854df53dc5da6877d074afd4b4696c074f4ee7 \
-    --hash=sha256:94aae393ec1d9b26565d346445bb6afa3963d2a0d3eb5e4188d0e510fab871a0 \
-    --hash=sha256:9527c5c70f8735f2d696331d8bcf77254f03b4dc8542046807823bd36ed4e8ba \
-    --hash=sha256:996f49d04b234082530afcc650bdd00556afbebc19c6c0daaafb85950340cb3c \
-    --hash=sha256:a0dfd97b0968f8bd48c33098a03d10f797964559c3a437c84bf97a9973545714 \
-    --hash=sha256:a189a780c3ccd7b9d157074ba6bf3e191e522b39abbdb590075111851f02d50d \
-    --hash=sha256:a424ffb8514a9cb49bacff7995b7c767625cb2239692bd6524245e8579e375cc \
-    --hash=sha256:a4b7559fa4994c4032dd07466c2041d57e055feb814762e1f73f4e8beef188d0 \
-    --hash=sha256:a71a71df463ba4c86bc843fa01c3a2a721033adefad888af28c6b65e1915a75c \
-    --hash=sha256:a7cd2c81347063ab6c512d0f569aeb5f75fc2dfe686c8486258ffd08052324f4 \
-    --hash=sha256:a87b19c0a3d8d665a9805b5b4afd64b40082395b70ebe2756131ed1edb0c8f02 \
-    --hash=sha256:a8b0b575066fc09f6fae0d4bd30d6ff56584a6870cbe7d202916c5e0d725cfd4 \
-    --hash=sha256:abb21f0f937fb66528f1b9f1a04874d6aa503e78bbb26f4cf33bf67faddbdd68 \
-    --hash=sha256:ad16d733219f4cab3eec6533af30ab7b9c919c6e3e22ad1ef4eb82629a62edef \
-    --hash=sha256:adcedfcfcb933b21e7fdcfe560c79887bc8287abceab0586aa3730417dd0277d \
-    --hash=sha256:ae5bf8755bc66bcf42e7ca5c42d703a041a7aaad58f9a0c3be54d5b1cefd2641 \
-    --hash=sha256:b1f68246685aa739bbbd2734befb1465363a1e1042407c154feadb065f17a099 \
-    --hash=sha256:b39022c258872185327acffa9ad42d6bdf42f37d006d35c825a684eb5fa98d40 \
-    --hash=sha256:b4e7d2935b9df11d3717f99c7237b6780f1f8c70e6a99b69b8430d89929ec825 \
-    --hash=sha256:b5ff26bfd8f7e95b3becf6d5f65c25edaca50fa68078868648b70d79bcccc260 \
-    --hash=sha256:bba3e9a7f52fa196b434522f39675f3b32a076976ef2373ded6f1065e99f4d20 \
-    --hash=sha256:bbe4655371d19fc9f4f5874312bcb6e5b5b6182989979ac33d93c34c8d10c012 \
-    --hash=sha256:be89497a011eb7a638d13cc520244d77579c0f515b95bf759b3de0b90a015203 \
-    --hash=sha256:c2c89720547271d36e10cad2c7302bbe11f46eb39eead0a2c321c2d371b8f8b6 \
-    --hash=sha256:c48c10e498d573511aafbd545570e7f43b40a7428dc282183bf5adc334d9e1a8 \
-    --hash=sha256:c5be17dd5c4fabcfecd5bcf6d54f9c6fb719daed3ef01ac1c03a14af0e2b26c1 \
-    --hash=sha256:c798cddfb780156db09d3d96ed5da4c2d5fc01dad4bc7b54db5b20c34f221926 \
-    --hash=sha256:c7f0c72c51a3a9e7049ea6ff2a43cd3877ab7fee966eb65771a59621563b75e3 \
-    --hash=sha256:c8f3de4afeb3fd721620be3d02f2338bcbc3fdbd464ca14e1c474088c9669db0 \
-    --hash=sha256:ccbdc54a6c4b5758408c1083bdfa217bd382894a8331c7d0a54b84ba0cf51e5b \
-    --hash=sha256:cfd69114141ab362acaa2099e425a1b965cf7b021a539a4e953143d593930b74 \
-    --hash=sha256:dab6fd3189b0c746fb03e1915fd947aaca9112cedf26ef3a0c39383acf87d2e5 \
-    --hash=sha256:dbda6390fa5070a19157ae35ab8066d3fe468634e0e9e21452c68ce7999c7d0c \
-    --hash=sha256:dc6315902f2ef4afbf10bc8e08c54ff34de5ce124546b8e0016c9b0d327be21e \
-    --hash=sha256:dcbccf3015d9a42bcf41260fa5cc048a5bdb75aa10997d514d6c976117f30ee2 \
-    --hash=sha256:dcc5edb6ecf2b516e90b773d232360c5e4ed8fdcda038b19441da2ed9cf208ab \
-    --hash=sha256:dd01fc0c1934cccb76493eb4b149a9232d299e5e0275f557adf875c3d25cec81 \
-    --hash=sha256:dd0e8dbd8fd4cf664c645c08f9e10508e133353756705c4a738e90a5406224b5 \
-    --hash=sha256:df5135a168f143d186b1cc3be0ca16b66446897ab5cedc03bd80bcc926fcd403 \
-    --hash=sha256:e22451cde8f884051e941b21870e4fc91fcf58d0d8c285bb8964107e1f02445c \
-    --hash=sha256:e51d9c59006b53447f806145406eb37a7fc3c25553d4fd24c3887f3b268d214e \
-    --hash=sha256:e7b06a75a898b31fd73c4d8bf727a9b9f8b5b7738cccd0ab5e6fd2a9cf659d3c \
-    --hash=sha256:e7f33d24e90dc8aa26762e25898c91a1223b66685420a28a3628fa2e006924f5 \
-    --hash=sha256:ebd0f8d4ebc3943c1ddcbbdc54f1a8ddf95505c862ed5731319cebd1eb98ae41 \
-    --hash=sha256:f22732d0d69bb84ad2dca7480bffdfd0430c647152d488936e152ecbbfee52fb \
-    --hash=sha256:f3162758792626685ec34950eedd565d015b115d0ff0d751d2716031fc32d51b \
-    --hash=sha256:f3d628b816e28a6e7661d460e02dd5b421247cc2cd275814f80ea79621245fc4 \
-    --hash=sha256:f57afada3d9327adf87f3b5cf0094348c6fd49354ab2e9bd20b044648eb094ae \
-    --hash=sha256:f81474dc19d3865fa5e57263f834bc6bbc00e471a594fb9d934ed552732c02fd \
-    --hash=sha256:f89df36b46f8f5e11c0c49701ec3cebddf51191f96afb7bb75c394faf3c1cbc8 \
-    --hash=sha256:fa325306084aa2dc0b21e07723d7700f4d43dece3732c7fdaf7a269dc5e35aa7 \
-    --hash=sha256:fb0bdcd9e28686e3b91d5210c843542858f0f10de151181aee27a7978fe4992e \
-    --hash=sha256:fdb74294bdc33e39e26606919a9b2229038d5fac0edb80c9056683c08584d4a9
-    # via deepdiff
-cattrs==26.2.0 \
-    --hash=sha256:3cf49f69df8326bcf17a3cb3d3d3ec4a856858fe3a7473746c9044c317d3ba55 \
-    --hash=sha256:c680f17cd1df3a1c038ad1db8d90a9c595568cc54c4e8098e7ceb8d7b9bd826b
-    # via requests-cache
+    # via yfinance
 certifi==2026.10.18 \
     --hash=sha256:73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62 \
     --hash=sha256:b9995d97b64d0431a5af837d8ca8cd6238104d1f319f04bd93ea43124d6c861e
@@ -648,28 +503,13 @@ curl-cffi==0.16.3 \
     --hash=sha256:f3b63da797912bc82911e34dfe449725514e4281527fb516931fc457087cfb44 \
     --hash=sha256:fe87b66e324ed7318166698e02169f3208dbda32b872a27d2bc61a9c19b335eb
     # via yfinance
-deepdiff==9.1.0 \
-    --hash=sha256:07e9e366fab4297755153c4eab795ad4ef3cbd0d51660e847f5751c6bd727687 \
-    --hash=sha256:80c0460e1993b04f6f0ca79abf25548b129fd218478c4ebb08f80560f5d10610
-    # via openbb-platform-api
-defusedxml==0.7.1 \
-    --hash=sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69 \
-    --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
-    # via
-    #   openbb-imf
-    #   openbb-oecd
-    #   openbb-sec
-et-xmlfile==2.0.0 \
-    --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
-    --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
-    # via openpyxl
 exchange-calendars==4.13.2 \
     --hash=sha256:a9459425dd64142cd54fbc639847403c7e0c33d60fbc326c94fc1d6bd127f002 \
     --hash=sha256:fc5a2ad0d61b5c3a6539a3061cd4cbb55c59f4a903455cec7926e4b798919996
     # via -r ./requirements.txt
-fastapi==0.136.3 \
-    --hash=sha256:3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620 \
-    --hash=sha256:e487fae93ad408e6f47641ee4dfe389864fd7bec92e547ea8498fc13f43e83ab
+fastapi==0.137.2 \
+    --hash=sha256:791d36261e916a98b25ac85ee591bc3db159394070f6d3d096d94fb378f60ce2 \
+    --hash=sha256:b9d893bebc97dcfbdcb1917e88a292d062844ea19445a5fa4f7eb28c4baea9e3
     # via openbb-core
 frozenlist==1.8.0 \
     --hash=sha256:0325024fe97f94c41c08872db482cf8ac4800d80e79222c6b0b7b162d5b13686 \
@@ -809,10 +649,6 @@ h11==0.16.0 \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
     # via uvicorn
-html5lib==1.1 \
-    --hash=sha256:0d78f8fde1c230e99fe37986a60526d7049ed4bf8a9fadbad5f00e22e58e041d \
-    --hash=sha256:b2e5b40261e20f354d198eae92afc10d750afb487ed5e50f9c4eaf07c184146f
-    # via openbb-core
 idna==3.20 \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
@@ -824,10 +660,6 @@ importlib-metadata==9.0.1 \
     --hash=sha256:ab830580bc0ef3db61ce8fae716389e5462b67e033018bab6d8f80ef17172f99 \
     --hash=sha256:bba5600596a7e21f3eef53281cf28d6a5195634d2f2b78ff9501a3272c6eaab0
     # via openbb-core
-itsdangerous==2.2.0 \
-    --hash=sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef \
-    --hash=sha256:e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173
-    # via aiohttp-client-cache
 joblib==1.6.0 \
     --hash=sha256:2ccc96785b12046c08fd6d55839c12857831b54a3c1673ffadd2f04bfc4eda03 \
     --hash=sha256:3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba
@@ -1013,9 +845,7 @@ lxml==6.1.3 \
     --hash=sha256:fe91993149523aa59941b9e3c90e2eb45f57ad014697aef6c8b13339a59c019e \
     --hash=sha256:febd35ef45f603c2d74b74655efdbf45e14f55fc0aef4ac82b663ca829b283e0 \
     --hash=sha256:ff88a92cafde90888511242d1c54afcc1a8adbb6dc0a88fa7f87e29e92400d4a
-    # via
-    #   openbb-sec
-    #   yfinance
+    # via yfinance
 multidict==6.9.1 \
     --hash=sha256:006c4478de0a1876f4834e14255776286f09b9846b505fe63f67f9d173a9487c \
     --hash=sha256:024123f0ab402ab33828e24eb80fa8f25167d0d3783ba5f287e39ed741e6abf9 \
@@ -1267,184 +1097,27 @@ numpy==2.5.3 \
     --hash=sha256:fc36dc566135b5eceec4cf89758fcb719266a019ef07dae1754ae7c9f617ef3e \
     --hash=sha256:ffdc76bfcae6b255dff75202c5e7feaf95b40246bc0a17944facc1fecf9f79ab
     # via
+    #   exchange-calendars
     #   pandas
     #   scikit-learn
     #   scipy
     #   ta-lib
     #   yfinance
-openbb==4.7.2 \
-    --hash=sha256:00ed7cc3e817c888c02009debebcb20d76f2d0e5d2fda96fb99be8cc0abf58c0 \
-    --hash=sha256:24ca5e5c7a6c71423cf5947a0ed300c98c4033d4c8f1c30a5cd5e44b76b3476e
-    # via -r ./requirements.txt
-openbb-benzinga==1.6.1 \
-    --hash=sha256:52079194ecec27825b23c56fb9467dde51cf520c792078baf2a74f621a8c141a \
-    --hash=sha256:ffb90defb8a76d734f3e2ed77320643f374a136a587aea5bb12cef9ca1759824
-    # via openbb
-openbb-bls==1.3.1 \
-    --hash=sha256:09cbdc29216a0f3bfe0a86110d7d4e03749040f4cdd9544b488579e2b9afbcc7 \
-    --hash=sha256:d429bbc317bf66aaacebcd880a2ba1126377afed087056455a9071f7c235faf1
-    # via openbb
-openbb-cftc==1.4.2 \
-    --hash=sha256:86c363d39b4b84b3fbf933dc33b491423154e3cf997ed8abd27d435dc4a7fc3e \
-    --hash=sha256:f6942da9f2cec714befde85e1f7bc65f4ee6fc8f22a17cc1e0ddd278d522df79
-    # via openbb
-openbb-commodity==1.5.2 \
-    --hash=sha256:12291626bfacb60a808a79470814b9626b2821feae52c836d5791d213ff7608f \
-    --hash=sha256:508d686e4781f8c14c1578eb896e968bcd3f86f779249f28726479a948735ad6
-    # via openbb
-openbb-congress-gov==1.2.3 \
-    --hash=sha256:58918abb2f8662048339579e945fb35cfde46d25ae705d4c06c976469aff0c49 \
-    --hash=sha256:d32effe085e95daaf173e944ad5238a22f41e24b8c1348f2859b5a46017feb1b
-    # via openbb
-openbb-core==1.6.13 \
-    --hash=sha256:58917422a816ab5e5ab8c53d346005e763c48816f03997484e06ddab1109cf06 \
-    --hash=sha256:c26cfc2ae37c1700e01db9ca0fd2cd02118715cec2097ea870f47a70186402bb
+openbb-core==2.0.1 \
+    --hash=sha256:4f5aa21ba00cbf194423f154a58f60ee413599531cf1c4abfe5ef3275a516f64 \
+    --hash=sha256:c656d3c4bb86a689e5f07a295988ad787225707be3552cbb622b4ecef7da0dc8
     # via
-    #   openbb
-    #   openbb-benzinga
-    #   openbb-bls
-    #   openbb-cftc
-    #   openbb-commodity
-    #   openbb-congress-gov
-    #   openbb-crypto
-    #   openbb-currency
-    #   openbb-derivatives
-    #   openbb-econdb
-    #   openbb-economy
+    #   -r ./requirements.txt
     #   openbb-equity
-    #   openbb-etf
-    #   openbb-federal-reserve
-    #   openbb-fixedincome
-    #   openbb-fmp
-    #   openbb-fred
-    #   openbb-government-us
-    #   openbb-imf
-    #   openbb-index
-    #   openbb-intrinio
-    #   openbb-news
-    #   openbb-oecd
-    #   openbb-platform-api
-    #   openbb-regulators
-    #   openbb-sec
-    #   openbb-tiingo
-    #   openbb-tradingeconomics
-    #   openbb-us-eia
-    #   openbb-yfinance
-openbb-crypto==1.6.2 \
-    --hash=sha256:3928420531ee6331a69f35ebb48570fd9a1abf090052a66f818a385b2584baa9 \
-    --hash=sha256:5bf427fb9178389496a4041d4ae5da8eef250ddb34edb48415de75d9c0974ea0
-    # via openbb
-openbb-currency==1.6.2 \
-    --hash=sha256:ab5756c6bec000e45ac6749425200eaba9274a31ab79544694375be8bac2f07e \
-    --hash=sha256:e904ea0e8d95eaab981254ae1da3b43885b1e9e4e341d41c28362c2f46143e6e
-    # via openbb
-openbb-derivatives==1.6.2 \
-    --hash=sha256:df83b68c20b73b7de84a671b0ca846e632bce389ce6600cc0ef590ca8732f14e \
-    --hash=sha256:e37a4ac61ac5566553dfdb96dae57d71503d1ef4df8565f953d725e44fb90694
-    # via openbb
-openbb-econdb==1.5.1 \
-    --hash=sha256:4ed973dd6cb807d69239e9f82bfd6a15482516c3f4d375caa92f05d2ed7f12c4 \
-    --hash=sha256:a380f05c507e8437a5699a3dccfeaa0b44efd4ddaee7154b48766b107077ba2b
-    # via openbb
-openbb-economy==1.6.2 \
-    --hash=sha256:2a58ea55c5c7b5b19d995bd36e297f78446edab46b155ceda5d470dd36a5b5f8 \
-    --hash=sha256:adbc4a7e46fb8502b05a3bbea03b0551879f89c977487734b7c3b26b2e1341dc
-    # via
-    #   openbb
-    #   openbb-federal-reserve
-    #   openbb-imf
-openbb-equity==1.6.2 \
-    --hash=sha256:143bfcc2766227af14e804312645e3e77762b2954d0750ead0a1c7f8ec2e64dc \
-    --hash=sha256:4985c3184d3b23e2eb232d925f2bbd6fbd404e1e00158bcb0703ba93617b4277
-    # via openbb
-openbb-etf==1.6.2 \
-    --hash=sha256:8eff3c7b4e8f7a25195b3229e90bca53abba179e325221262e50a5faf61314a8 \
-    --hash=sha256:d6bed2d7922db3bccb5ae8a9b1929812d2732e98dfc8c6deec978a5deac2c175
-    # via openbb
-openbb-federal-reserve==1.6.2 \
-    --hash=sha256:d4c15db089e04738162611eaa74f72388ebbcbc621b6eb152c5c4cead6843a01 \
-    --hash=sha256:d6bd86e4aa6af5944036bd54802f4c17cfd5de215352e46ceec007bbf69cdaae
-    # via openbb
-openbb-fixedincome==1.6.2 \
-    --hash=sha256:30026586db96cb88c5c2b46f0cd403655bd2262077dc0dd9d4b148df8243c6d4 \
-    --hash=sha256:d48f0e32b4850d2957f3a1e9309f14fca7c7505fb65efe96ba0bb4b2071c1928
-    # via
-    #   openbb
-    #   openbb-federal-reserve
-openbb-fmp==1.6.1 \
-    --hash=sha256:5f6f27af6283075912df42f373c45ed37bc6970097342ed73110fb6101be5517 \
-    --hash=sha256:b2d6f9b073a9593cde2c4836f2afc78a89301a42e32fb176495f06bfedc780ed
-    # via openbb
-openbb-fred==1.6.2 \
-    --hash=sha256:8f3b06cde5d00474d4ca0d6b0b2dab93a2aa4592d63a24daee8211ccfe5d6d2f \
-    --hash=sha256:be138788a9994c3640af5a9324eb8493d914a453b2dbc07648f2b29c788992b2
-    # via openbb
-openbb-government-us==1.6.1 \
-    --hash=sha256:257ff5fc244502a6bf3a502b6860cd45adf23641e0f70cdb3a9747ee748b8f15 \
-    --hash=sha256:c3b12656cc390b2b076b21cfb1ca9f290fc5f4de7957f90cdf074830ef24bea1
-    # via openbb
-openbb-imf==2.1.3 \
-    --hash=sha256:891ffbb940c49993944410fdb499757f127e8ffc940f33e4d4346a981787798f \
-    --hash=sha256:9fe312dc601b1cbb161c2ca417dab9d84f3a15ca2fb01a7a031c2181de347b11
-    # via openbb
-openbb-index==1.6.2 \
-    --hash=sha256:3756a33c1ab4513a21ec66cc85b15952b6e2047f072b90df8f56bee1fb468993 \
-    --hash=sha256:cecb498a8423c1c05bcb8f338b65d61acb06a730e7377f09da5f0e6621a8c768
-    # via openbb
-openbb-intrinio==1.6.1 \
-    --hash=sha256:0034d3af9c65e55450a4e194391eb828564adb7a40afb8e21bd0c0d601fca65b \
-    --hash=sha256:031755b93b0dc5c165a7541d8c4790ddb1c07700cd74a17ca83df5e0802c8c4c
-    # via openbb
-openbb-news==1.6.2 \
-    --hash=sha256:9fa7e6dfc7faa0a8e85cc55fd06e3b9cf9fd11a991cb28e0d3a7b99a4269b0ff \
-    --hash=sha256:b0eb35d6ec9ade25450cfaa5d1ebc01a67459e73136ad1ca0efd3cd3d7c255fe
-    # via openbb
-openbb-oecd==1.6.1 \
-    --hash=sha256:2cc208ca10e3bea033fb90cdfa08fd62835484e9087ed4ce5f6c66c17e9d43b9 \
-    --hash=sha256:8035383ee796b8ad8ebcaa2d741a454e04d3a7b023cc4410560e9d01347634c0
-    # via openbb
-openbb-platform-api==1.3.6 \
-    --hash=sha256:4a23a6ca542a1bbe309a1b9c1246d9e905ec03ab28c3da8e9a8f9a0db6ff8659 \
-    --hash=sha256:c749d33dfcd1a4679990629b10feda181930bfedd66ddbd402c2ae56c322cb86
-    # via
-    #   openbb
-    #   openbb-cftc
-    #   openbb-federal-reserve
-    #   openbb-imf
-openbb-regulators==1.6.2 \
-    --hash=sha256:39c9b08b391083d365591388c11bcdb9dde0aa5fc691eba49a20411b5da80357 \
-    --hash=sha256:f22574d535c22a5a945e6e8d4d56c1014a60532483bb594cbed2cf318c50a0f9
-    # via openbb
-openbb-sec==1.6.7 \
-    --hash=sha256:8b50c350272be949d8591de79b53cde9ef3b55645bf5ac73e7fedf4ec43585b2 \
-    --hash=sha256:d21fec9b53347fa9dfa8bda40d24dbfc6ef57a75826972a6a242aa07ef611afd
-    # via openbb
-openbb-tiingo==1.6.1 \
-    --hash=sha256:ade7a4067cb4acbb9d849f87af9f177610dff95260d1ac09ee8b3475d19c72ee \
-    --hash=sha256:ed0947bdb2f3ffe310e9b93e8572054c69a80222cc67cde075673d8f4ddbdeba
-    # via openbb
-openbb-tradingeconomics==1.6.1 \
-    --hash=sha256:7c4991a0a2586001061cfe9e32ab6c40a50e5a041ff5b07998a55ec70e96dc2c \
-    --hash=sha256:96f1d5ea4c7020c60f6ac47ea57045a854e64ce28886015e09a7a60cf77a0d8c
-    # via openbb
-openbb-us-eia==1.3.1 \
-    --hash=sha256:56411716eed3f694c77d4c0ad7c7b4c5462aa9fd1f127c7016c9e88e2e408d8f \
-    --hash=sha256:e22944c10fd846ba97524f9f8a5b6c0cbee080d98fcefdadcb14244ec5fc96cf
-    # via openbb
-openbb-yfinance==1.6.3 \
-    --hash=sha256:45c1cb61ddeb748cfe3b2d03bd5c4dd949e35119f346f018bcd4f48510199ea1 \
-    --hash=sha256:b25bc0fe17552f2331c771f9f91ab66c138e7bb54b07af282381dec2c273bd5b
-    # via openbb
-openpyxl==3.1.5 \
-    --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2 \
-    --hash=sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050
-    # via
-    #   openbb-federal-reserve
-    #   openbb-us-eia
-orderly-set==5.5.0 \
-    --hash=sha256:46f0b801948e98f427b412fcabb831677194c05c3b699b80de260374baa0b1e7 \
-    --hash=sha256:e87185c8e4d8afa64e7f8160ee2c542a475b738bc891dc3f58102e654125e6ce
-    # via deepdiff
+    #   openbb-finra
+openbb-equity==2.0.0 \
+    --hash=sha256:7e24a3833521dbbb4c5e3c48b88fca0d8503a7106870bc6b0fb56abfdde91e2b \
+    --hash=sha256:98b7591d22399a40e437d3a195525c3621290bb9c7db100024c661d4f9d4eb3a
+    # via -r ./requirements.txt
+openbb-finra==2.0.0 \
+    --hash=sha256:61f6224b4f182f13801d5cab25c513135f0e98ef0f7c709bddf6e4f7e27c36f5 \
+    --hash=sha256:d766f932c4fec30f7d5709e1dd9417c81c0e9b4ef3a68554ae13213b7470ed6d
+    # via -r ./requirements.txt
 pandas==3.0.6 \
     --hash=sha256:0704044b676496b8350e023b09f174a26772456c974a2b11c36bebb558c9490d \
     --hash=sha256:085e3786ae6b2e82b406266bce36690f72b9dc1421903ba9296b2981a9fcf586 \
@@ -1506,6 +1179,7 @@ pandas==3.0.6 \
     --hash=sha256:ff51a4459ed036e93d1eb1bb5e6e7b28685d3cb6b7c12b91c05b31024e234729
     # via
     #   -r ./requirements.txt
+    #   exchange-calendars
     #   openbb-core
     #   yfinance
 peewee==4.5.1 \
@@ -1515,9 +1189,7 @@ peewee==4.5.1 \
 platformdirs==4.11.11 \
     --hash=sha256:972ea6b2b387155a536226a0750e46923d731d459a387c4a255c583ed2f64547 \
     --hash=sha256:b0befe8a90759e4a9a8b9820d434ae226a6549063210b596da0038a7a05aede4
-    # via
-    #   requests-cache
-    #   yfinance
+    # via yfinance
 propcache==0.5.4 \
     --hash=sha256:004e685b315646c410771836e72a44f143bbe624f29653a42687815069a303d5 \
     --hash=sha256:02c0a34f16889cf800f10f0247a564d8ce6eeab6ffcd7c87198f769067eb8432 \
@@ -1826,21 +1498,12 @@ pytz==2026.3.post1 \
     --hash=sha256:2211d3fcf9a797d3405cac96ac7f61d80e6a644f72a3309607282fe8a2010c5d \
     --hash=sha256:dd95840dd199baea12d9cc096a1d452caa6596a1c1e4b5f3dbd1541855d5e815
     # via yfinance
-random-user-agent==1.0.1 \
-    --hash=sha256:535636a55fb63fe3d74fd0260d854c241d9f2946447026464e578e68eac17dac \
-    --hash=sha256:8f8ca26ec8cb1d24ad1758d8b8f700d154064d641dbe9a255cfec42960fbd012
-    # via openbb-government-us
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via
     #   openbb-core
-    #   requests-cache
     #   yfinance
-requests-cache==1.2.1 \
-    --hash=sha256:1285151cddf5331067baa82598afe2d47c7495a1334bfe7a7d329b43e9fd3603 \
-    --hash=sha256:68abc986fdc5b8d0911318fbb5f7c80eebcd4d01bfacc6685ecf8876052511d1
-    # via openbb-intrinio
 ruff==0.15.22 \
     --hash=sha256:11c1c715af53a09f714e011106bffc419751ec8232fcb5da42173284ea3fec6f \
     --hash=sha256:1877d63b9d24ed278744f1523fd11b85540566d54641f97c566d7d9dc5ca5296 \
@@ -1972,10 +1635,7 @@ scipy==1.18.1 \
 six==1.17.0 \
     --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
     --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
-    # via
-    #   html5lib
-    #   python-dateutil
-    #   url-normalize
+    # via python-dateutil
 slack-bolt==1.30.0 \
     --hash=sha256:81f5bc46e79516d23d5e2a31dded6304dd1b8b6b72c0083f2f31d5d801e262c4 \
     --hash=sha256:af38258d41f801ad9c74503090e0f39accd66c49f667f7e55c97fcdb0e51b886
@@ -2063,10 +1723,8 @@ typing-extensions==4.16.0 \
     # via
     #   aiohttp
     #   aiosignal
-    #   aiosqlite
     #   anyio
     #   beautifulsoup4
-    #   cattrs
     #   fastapi
     #   pydantic
     #   pydantic-core
@@ -2081,31 +1739,21 @@ typing-inspection==0.4.4 \
 tzdata==2026.4 \
     --hash=sha256:c2169a8b0a7a5e9674da5a135ccdfb2b3e671b333ed9fed17b41f73c34476e81 \
     --hash=sha256:f1b8bd365d8d210c55353f4d7f8d6d8561c0ba50d704b700d195a9424bba0d79
-    # via pandas
-url-normalize==1.4.3 \
-    --hash=sha256:d23d3a070ac52a67b83a1c59a0e68f8608d1cd538783b401bc9de2c0fac999b2 \
-    --hash=sha256:ec3c301f04e5bb676d333a7fa162fa977ad2ca04b7e652bfc9fac4e405728eed
     # via
-    #   aiohttp-client-cache
-    #   requests-cache
+    #   exchange-calendars
+    #   pandas
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63
-    # via
-    #   requests
-    #   requests-cache
+    # via requests
 uuid7==0.1.0 \
     --hash=sha256:5e259bb63c8cb4aded5927ff41b444a80d0c7124e8a0ced7cf44efa1f5cccf61 \
     --hash=sha256:8c57aa32ee7456d3cc68c95c4530bc571646defac01895cfc73545449894a63c
     # via openbb-core
-uvicorn==0.40.0 \
-    --hash=sha256:839676675e87e73694518b5574fd0f24c9d97b46bea16df7b8c05ea1a51071ea \
-    --hash=sha256:c6c8f55bc8bf13eb6fa9ff87ad62308bbbc33d0b67f84293151efe87e0d5f2ee
+uvicorn==0.48.0 \
+    --hash=sha256:48097851328b87ec36117d3d575234519eb58c2b22d79666e9bbc6c49a761dad \
+    --hash=sha256:a5504207195d08c2511bf9125ede5ac4a4b71725d519e758d01dcf0bc2d31c37
     # via openbb-core
-webencodings==0.6.1 \
-    --hash=sha256:565f9ad031c702dae404e27a099e3e09186a3ab1b9520f06d215502b651fd910 \
-    --hash=sha256:7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b
-    # via html5lib
 websockets==17.1 \
     --hash=sha256:0014eaff8ad5b3b43feda2279f9d34bf2eaae040720b9fbbb55944b10f40b14d \
     --hash=sha256:00679b7468b4c2b12b0757118174e8eabac56bb2f579a928a104d9554a56e098 \
@@ -2258,14 +1906,6 @@ websockets==17.1 \
     # via
     #   openbb-core
     #   yfinance
-xlrd==2.0.2 \
-    --hash=sha256:08b5e25de58f21ce71dc7db3b3b8106c1fa776f3024c54e45b45b374e89234c9 \
-    --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9
-    # via openbb-us-eia
-xmltodict==0.13.0 \
-    --hash=sha256:341595a488e3e01a85a9d8911d8912fd922ede5fecc4dce437eb4b6c8d037e56 \
-    --hash=sha256:aa89e8fd76320154a40d19a0df04a4695fb9dc5ba977cbb68ab3e4eb225e7852
-    # via openbb-sec
 yarl==1.25.1 \
     --hash=sha256:0136d640dfa9b0523853e411430a99f8a91eca85774c6420285a33b755bc6de3 \
     --hash=sha256:03dd38de09bc213e9a8b29761eec33ee1d5318dac0e49d8af36e4d27830e23a7 \
@@ -2409,9 +2049,7 @@ yarl==1.25.1 \
 yfinance==1.7.0 \
     --hash=sha256:442f780d13d3e52fefa6c721c2c9bfee321078c1987d6585ec193b5c24382f8a \
     --hash=sha256:91281ecd1f71069a37155ff8653aff2d3085f3492bd8721f18b70955da62911a
-    # via
-    #   -r ./requirements.txt
-    #   openbb-yfinance
+    # via -r ./requirements.txt
 zipp==4.1.0 \
     --hash=sha256:25ad4e16390cd314347dd8f1de67a2ac538ae658ed4ab9db16029c07c188e97f \
     --hash=sha256:4cb57381f544315db7688e976e922a2b18cdb513d21cc194eb42232ba2a3e602

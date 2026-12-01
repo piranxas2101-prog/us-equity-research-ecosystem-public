@@ -616,3 +616,21 @@ with the same code (`holding_shadow.hold`: entry at the open, 5 sessions / the s
 morning proposals list them apart (`watch_rows`); the measurement reports them apart (`watch` in
 `output/sokratis/evaluation_latest.json`, a line in Jarvis's report), never mixed with the candidates'. The traders'
 own test stays on the candidates only - the watch ideas are not what they open; using them there is the owner's call.
+
+**Owner's decision 2026-12-01: OpenBB 5 goes live inside P1 (takes effect 2026-12-01, before the afternoon
+session).** OpenBB the company wound down and the code moved to the OpenBQ foundation; the ecosystem now uses
+`openbb-core` 2.0.1 with `openbb-equity` and `openbb-finra` 2.0.0 only (no `openbb-sec`: diskcache CVE-2025-69872 with
+no fix; no `openbb-yfinance`: ~60 packages, MCP/GUI stack, AGPL). No release-manifest file changed; the data that
+reaches Giannis, Petros and the short squeeze gate through Babis's shortlist enrichment (`openbb_adapter`) changes:
+- share statistics (float, short interest, `short_percent_of_float`, days to cover, ownership) are read straight
+  from yfinance with the fields OpenBB 4.7.2's provider read: a parity check of 30 shortlist names right after the
+  2026-12-01 nightly found them identical (0 missing, 0 changed, 0 unit changes);
+- Form 4 open-market buys/sells now come from our SEC insider index (`insider_transactions.py`, filings counted
+  once per insider and day, a restating 4/A within 7 days counted once), and the FINRA weekly OTC ("dark pool")
+  ratio from `openbb-finra`. **Both had failed for every shortlist name since at least 2026-09-02** (4.7.2's SEC
+  provider raised `UnboundLocalError`; `openbb-finra` was never installed), so Giannis's and Petros's smart-money
+  terms saw no insider or dark-pool signal until now. From 2026-12-01 they do: the owner accepted that these terms
+  change scores inside P1. Measurements that depend on smart-money scores (and the short-float rules) are split
+  before / after 2026-12-01; a missing or stale insider index stays unknown, never zero.
+Library versions are now recorded by `release_guard` and a change inside a period is a Jarvis problem line (the
+same day's separate work), so this upgrade also shows there.

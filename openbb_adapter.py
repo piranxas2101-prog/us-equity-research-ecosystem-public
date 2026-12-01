@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import threading
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pandas as pd
 
 
-OPENBB_UNSUPPORTED_PROVIDERS = {"polygon"}
+# OpenBB 5.0 (owner 2026-12-01): only openbb-core, -equity and -finra are installed, so no price-history provider.
+OPENBB_UNSUPPORTED_PROVIDERS = {"polygon", "yfinance", "fmp", "intrinio", "tiingo"}
 
 
 def _to_float(value: Any) -> float | None:
@@ -27,23 +30,6 @@ def _to_int(value: Any) -> int | None:
     if numeric is None:
         return None
     return int(numeric)
-
-
-def _clean_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _parse_timestamp(value: Any) -> datetime | None:
-    text = _clean_text(value)
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def _normalize_history(frame: pd.DataFrame) -> pd.DataFrame:
@@ -111,18 +97,24 @@ def _set_session_credentials() -> None:
     for env_name, target in mappings.items():
         value = os.getenv(env_name, "").strip()
         if value:
-            setattr(obb.user.credentials, target, value)
+            try:
+                setattr(obb.user.credentials, target, value)
+            except (AttributeError, TypeError, ValueError):
+                continue  # no installed provider uses this key
 
 
 def fetch_equity_history(symbol: str, lookback_days: int, market_cfg: dict[str, Any], provider: str | None = None) -> pd.DataFrame:
-    from openbb import obb
-
-    _set_session_credentials()
     openbb_provider = str(provider or market_cfg.get("openbb_provider", "yfinance")).strip().lower()
     if not openbb_provider:
         openbb_provider = "yfinance"
     if openbb_provider in OPENBB_UNSUPPORTED_PROVIDERS:
-        raise ValueError(f"OpenBB provider '{openbb_provider}' is not supported in current OpenBB releases.")
+        raise ValueError(
+            f"OpenBB provider '{openbb_provider}' is not installed with OpenBB 5 here; use the direct "
+            f"'{openbb_provider}' market-data provider instead."
+        )
+    from openbb import obb
+
+    _set_session_credentials()
 
     end_dt = pd.Timestamp.utcnow().date()
     start_dt = end_dt - timedelta(days=max(lookback_days * 2, 365))
@@ -138,124 +130,171 @@ def fetch_equity_history(symbol: str, lookback_days: int, market_cfg: dict[str, 
     return _normalize_history(result.to_dataframe())
 
 
+# The fields OpenBB 4.7.2's yfinance share-statistics provider read (openbb_yfinance.models.share_statistics), read
+# here straight from yfinance since the 5.0 upgrade (owner 2026-12-01: no openbb-yfinance). Fractions stay fractions.
+SHARE_STATISTICS_FIELDS = {
+    "outstanding_shares": "sharesOutstanding",
+    "float_shares": "floatShares",
+    "short_interest": "sharesShort",
+    "short_percent_of_float": "shortPercentOfFloat",
+    "days_to_cover": "shortRatio",
+    "insider_ownership": "heldPercentInsiders",
+    "institution_ownership": "heldPercentInstitutions",
+    "institution_float_ownership": "institutionsFloatPercentHeld",
+}
+
+
 def _fetch_share_statistics(symbol: str, provider: str = "yfinance") -> tuple[dict[str, Any], str | None]:
-    from openbb import obb
+    if str(provider or "").strip().lower() != "yfinance":
+        return {}, f"Share-statistics provider '{provider}' is not available (only yfinance since OpenBB 5)."
+    from yfinance import Ticker
 
-    result = obb.equity.ownership.share_statistics(symbol=symbol, provider=provider)
-    frame = result.to_dataframe()
-    if frame.empty:
-        return {}, "No OpenBB share-statistics rows returned."
-    row = frame.reset_index().iloc[0].to_dict()
+    ticker = Ticker(symbol)
+    info = dict(ticker.get_info() or {})
+    try:
+        holders = (ticker.get_major_holders(as_dict=True) or {}).get("Value") or {}
+    except Exception:  # noqa: BLE001 - the holders table is optional; its fields stay unknown
+        holders = {}
+    info.update(holders)
+    if info.get("sharesOutstanding") is None:
+        return {}, "No yfinance share-statistics rows returned."
+    stamp = _to_float(info.get("dateShortInterest"))
+    out: dict[str, Any] = {
+        "date": "" if not stamp else datetime.fromtimestamp(stamp, timezone.utc).date().isoformat(),
+    }
+    for name, field in SHARE_STATISTICS_FIELDS.items():
+        out[name] = _to_float(info.get(field))
+    out["institutions_count"] = _to_int(info.get("institutionsCount"))
+    out["provider"] = "yfinance"
+    return out, None
+
+
+_INSIDER_LOCK = threading.Lock()
+_INSIDER_CACHE: tuple[tuple[Any, ...], Any, dict[str, str]] | None = None
+# Overrides for tools that read another checkout's cache (tools/openbb_parity.py --data-root); None = defaults.
+INSIDER_INDEX_PATH: Path | None = None
+TICKERS_PATH: Path | None = None
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _insider_inputs(index_path: Path | None = None, tickers_path: Path | None = None) -> tuple[Any, dict[str, str]]:
+    """Our SEC insider index and ticker -> CIK map (local files, no network).
+
+    Read once and kept while the index, its daily folder and the ticker map are unchanged (their modification
+    times), so a long process sees a rebuilt index and parallel threads unpack it only once.
+    """
+    global _INSIDER_CACHE  # noqa: PLW0603
+    import insider_transactions
+    import periodic_filing
+
+    index_path = Path(index_path or INSIDER_INDEX_PATH or insider_transactions.INDEX)
+    tickers_path = Path(tickers_path or TICKERS_PATH or periodic_filing.DEFAULT_TICKERS)
+    key = (str(index_path), _mtime(index_path), _mtime(index_path.parent / "daily"),
+           str(tickers_path), _mtime(tickers_path))
+    with _INSIDER_LOCK:
+        if _INSIDER_CACHE is None or _INSIDER_CACHE[0] != key:
+            source = insider_transactions.InsiderSource(index_path)
+            mapping = periodic_filing.ticker_to_cik(tickers_path)
+            _INSIDER_CACHE = (key, source, mapping)
+        return _INSIDER_CACHE[1], _INSIDER_CACHE[2]
+
+
+def _lookup_cik(mapping: dict[str, str], symbol: str) -> str | None:
+    """The SEC map writes share classes with a dash (BRK-B); our symbols often use a dot (BRK.B)."""
+    text = str(symbol or "").strip().upper()
+    for candidate in (text, text.replace(".", "-"), text.replace("-", ".")):
+        if mapping.get(candidate):
+            return mapping[candidate]
+    return None
+
+
+# A restating Form 4/A comes days after the original; the code-review session measured the real index (2026-12-01):
+# repeats of one (insider, code, dollars) cluster in the first week, later ones are mostly genuine round amounts.
+AMENDMENT_GAP_DAYS = 7
+
+
+def _open_market_rows(rows: list[list[Any]]) -> list[list[Any]]:
+    """Drop the lines an amendment (Form 4/A, filed a few days later) restates.
+
+    Our index keeps no form type per line, so a line whose (owner, code, dollars) was kept on an earlier filing
+    day at most ``AMENDMENT_GAP_DAYS`` before is read as a restatement and counted once; a later repeat is a new
+    trade. Identical lines of one filing (same day) all stay. ``insider_transactions.factors`` has the same
+    double count; fixing both needs the form type in the index (separate work).
+    """
+    anchor: dict[tuple[str, str, float], date] = {}
+    out = []
+    for row in sorted(rows, key=lambda r: str(r[0])):
+        key = (str(row[1]), str(row[2]), round(float(row[3]), 2))
+        day = date.fromisoformat(str(row[0])[:10])
+        first = anchor.get(key)
+        if first is not None and first < day <= first + timedelta(days=AMENDMENT_GAP_DAYS):
+            continue  # restated by an amendment
+        if first is None or day != first:
+            anchor[key] = day
+        out.append(row)
+    return out
+
+
+def _fetch_insider_activity(
+    symbol: str,
+    limit: int = 80,
+    lookback_days: int = 180,
+    *,
+    source: Any = None,
+    mapping: dict[str, str] | None = None,
+    today: date | None = None,
+) -> tuple[dict[str, Any], str | None]:
+    """Form 4 open-market trades (codes P/S) from our SEC insider index (owner 2026-12-01: no openbb-sec).
+
+    The window is the ``lookback_days`` before the index's last covered day. A missing or stale index, a window
+    that starts before the index's coverage, or a symbol without a CIK is unknown (an error), never zeros; inside
+    covered days no filing means no trade, a known zero. Counts are filings, dollars every line,
+    ``recent_row_count`` the lines. ``limit`` is kept for the config and unused.
+    """
+    import insider_transactions
+
+    if source is None or mapping is None:
+        default_source, default_mapping = _insider_inputs()
+        source = default_source if source is None else source
+        mapping = default_mapping if mapping is None else mapping
+    today = today or date.today()
+    if not source.coverage:
+        return {}, "SEC insider index missing (insider_transactions.py build)."
+    first, last = date.fromisoformat(source.coverage[0]), date.fromisoformat(source.coverage[1])
+    if (today - last).days > insider_transactions.LIVE_STALE_DAYS:
+        return {}, f"SEC insider index stale: last covered day {last.isoformat()}."
+    window_start = last - timedelta(days=max(30, lookback_days))
+    if window_start < first:
+        return {}, f"SEC insider index coverage starts {first.isoformat()}, after the window start."
+    cik = _lookup_cik(mapping, symbol)
+    if not cik:
+        return {}, f"No SEC CIK for {symbol}."
+
+    start_text, last_text = window_start.isoformat(), last.isoformat()
+    rows = _open_market_rows([t for t in source.trades(cik) if start_text < str(t[0]) <= last_text])
+    buys = [t for t in rows if t[2] == "P"]
+    sells = [t for t in rows if t[2] == "S"]
+    buy_value = sum(float(t[3]) for t in buys)  # dollars: every line
+    sell_value = sum(float(t[3]) for t in sells)
     return {
-        "date": str(row.get("date") or ""),
-        "float_shares": _to_float(row.get("float_shares")),
-        "outstanding_shares": _to_float(row.get("outstanding_shares")),
-        "short_interest": _to_float(row.get("short_interest")),
-        "short_percent_of_float": _to_float(row.get("short_percent_of_float")),
-        "days_to_cover": _to_float(row.get("days_to_cover")),
-        "insider_ownership": _to_float(row.get("insider_ownership")),
-        "institution_ownership": _to_float(row.get("institution_ownership")),
-        "institution_float_ownership": _to_float(row.get("institution_float_ownership")),
-        "institutions_count": _to_int(row.get("institutions_count")),
-        "provider": provider,
-    }, None
-
-
-def _is_open_market_purchase(tx_type: str, footnote: str) -> bool:
-    compact = tx_type.lower()
-    note = footnote.lower()
-    if "purchase" in compact:
-        return True
-    if any(term in compact for term in ["exercise", "conversion", "vest", "withhold", "award", "gift", "trust", "tax liability"]):
-        return False
-    if "no shares were sold" in note:
-        return False
-    return False
-
-
-def _is_open_market_sale(tx_type: str, footnote: str) -> bool:
-    compact = tx_type.lower()
-    note = footnote.lower()
-    if "sale" in compact and "no shares were sold" not in note:
-        return True
-    if any(term in compact for term in ["exercise", "conversion", "vest", "withhold", "award", "gift", "trust", "tax liability"]):
-        return False
-    if "no shares were sold" in note:
-        return False
-    return False
-
-
-def _fetch_insider_activity(symbol: str, limit: int = 80, lookback_days: int = 180) -> tuple[dict[str, Any], str | None]:
-    from openbb import obb
-
-    result = obb.equity.ownership.insider_trading(symbol=symbol, provider="sec", limit=limit)
-    frame = result.to_dataframe()
-    if frame.empty:
-        return {}, "No OpenBB insider-trading rows returned."
-
-    cutoff = datetime.now(timezone.utc) - timedelta(days=max(30, lookback_days))
-    recent_rows: list[dict[str, Any]] = []
-    for item in frame.reset_index(drop=True).to_dict(orient="records"):
-        filing_date = _parse_timestamp(item.get("filing_date"))
-        transaction_date = _parse_timestamp(item.get("transaction_date"))
-        effective_date = filing_date or transaction_date
-        if effective_date and effective_date < cutoff:
-            continue
-        recent_rows.append(item)
-
-    if not recent_rows:
-        return {
-            "provider": "sec",
-            "recent_row_count": 0,
-            "open_market_buy_count": 0,
-            "open_market_sell_count": 0,
-            "open_market_buy_value": 0.0,
-            "open_market_sell_value": 0.0,
-            "net_open_market_value": 0.0,
-            "latest_filing_date": None,
-            "latest_transaction_date": None,
-            "recent_owner_names": [],
-        }, None
-
-    buy_count = 0
-    sell_count = 0
-    buy_value = 0.0
-    sell_value = 0.0
-    owner_names: list[str] = []
-    latest_filing: datetime | None = None
-    latest_tx: datetime | None = None
-    for item in recent_rows:
-        tx_type = _clean_text(item.get("transaction_type"))
-        footnote = _clean_text(item.get("footnote"))
-        price = _to_float(item.get("transaction_price")) or 0.0
-        shares = _to_float(item.get("securities_transacted")) or 0.0
-        owner_name = _clean_text(item.get("owner_name"))
-        if owner_name and owner_name not in owner_names:
-            owner_names.append(owner_name)
-        filing_date = _parse_timestamp(item.get("filing_date"))
-        transaction_date = _parse_timestamp(item.get("transaction_date"))
-        if filing_date and (latest_filing is None or filing_date > latest_filing):
-            latest_filing = filing_date
-        if transaction_date and (latest_tx is None or transaction_date > latest_tx):
-            latest_tx = transaction_date
-        if _is_open_market_purchase(tx_type, footnote):
-            buy_count += 1
-            buy_value += shares * price
-        elif _is_open_market_sale(tx_type, footnote):
-            sell_count += 1
-            sell_value += shares * price
-
-    return {
-        "provider": "sec",
-        "recent_row_count": len(recent_rows),
-        "open_market_buy_count": buy_count,
-        "open_market_sell_count": sell_count,
+        "provider": "sec_insider_index",
+        "as_of": last_text,
+        "recent_row_count": len(rows),
+        # counts: filings, one per (insider, filing day), as insider_transactions.factors counts them
+        "open_market_buy_count": len({(str(t[1]), str(t[0])) for t in buys}),
+        "open_market_sell_count": len({(str(t[1]), str(t[0])) for t in sells}),
         "open_market_buy_value": round(buy_value, 2),
         "open_market_sell_value": round(sell_value, 2),
         "net_open_market_value": round(buy_value - sell_value, 2),
-        "latest_filing_date": None if latest_filing is None else latest_filing.date().isoformat(),
-        "latest_transaction_date": None if latest_tx is None else latest_tx.date().isoformat(),
-        "recent_owner_names": owner_names[:5],
+        "latest_filing_date": max((str(t[0]) for t in rows), default=None),
+        "latest_transaction_date": None,  # the index keeps filing dates only
+        "recent_owner_names": [],  # the index keeps owner CIKs, not names
     }, None
 
 
@@ -304,11 +343,12 @@ def _build_smart_money_summary(
     institutions_count = _to_int(share_stats.get("institutions_count"))
     short_percent_of_float = _to_float(share_stats.get("short_percent_of_float"))
     days_to_cover = _to_float(share_stats.get("days_to_cover"))
-    buy_count = _to_int(insider.get("open_market_buy_count")) or 0
-    sell_count = _to_int(insider.get("open_market_sell_count")) or 0
-    buy_value = _to_float(insider.get("open_market_buy_value")) or 0.0
-    sell_value = _to_float(insider.get("open_market_sell_value")) or 0.0
-    net_value = _to_float(insider.get("net_open_market_value")) or 0.0
+    # Unknown stays unknown: without an insider dataset these stay None, not zeros (a known zero comes from it).
+    buy_count = _to_int(insider.get("open_market_buy_count"))
+    sell_count = _to_int(insider.get("open_market_sell_count"))
+    buy_value = _to_float(insider.get("open_market_buy_value"))
+    sell_value = _to_float(insider.get("open_market_sell_value"))
+    net_value = _to_float(insider.get("net_open_market_value"))
     darkpool_ratio = _to_float(darkpool.get("activity_ratio"))
 
     if institution_ownership is not None:
@@ -321,10 +361,11 @@ def _build_smart_money_summary(
     if institutions_count is not None and institutions_count >= 150:
         score += 0.15
         notes.append("Institutional holder count is broad.")
-    if buy_count > 0 and buy_value > sell_value:
+    insider_known = None not in (buy_count, sell_count, buy_value, sell_value)
+    if insider_known and buy_count > 0 and buy_value > sell_value:
         score += 0.45
         notes.append("Recent insider open-market buying outweighs selling.")
-    elif sell_count > 0 and sell_value > buy_value:
+    elif insider_known and sell_count > 0 and sell_value > buy_value:
         score -= 0.35
         notes.append("Recent insider open-market selling outweighs buying.")
     if short_percent_of_float is not None and days_to_cover is not None:
@@ -356,9 +397,9 @@ def _build_smart_money_summary(
         "days_to_cover": days_to_cover,
         "open_market_buy_count": buy_count,
         "open_market_sell_count": sell_count,
-        "open_market_buy_value": round(buy_value, 2),
-        "open_market_sell_value": round(sell_value, 2),
-        "net_open_market_value": round(net_value, 2),
+        "open_market_buy_value": None if buy_value is None else round(buy_value, 2),
+        "open_market_sell_value": None if sell_value is None else round(sell_value, 2),
+        "net_open_market_value": None if net_value is None else round(net_value, 2),
         "darkpool_activity_ratio": darkpool_ratio,
         "darkpool_last_week_shares": _to_float(darkpool.get("latest_week_shares")),
         "darkpool_last_week_date": darkpool.get("latest_week_date"),

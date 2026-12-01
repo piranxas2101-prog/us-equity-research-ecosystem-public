@@ -185,6 +185,27 @@ class AnnotateAndNightlyTests(unittest.TestCase):
         self.assertEqual(result["status"], "nothing_due")
         self.assertEqual(calls, [])
 
+    def test_a_failed_symbol_does_not_make_every_night_due(self):
+        store = fsi.ShortStore({"symbols": {
+            "MSFT": {"fetched_at": "2026-11-26T03:00:00+00:00", "rows": [_row("2026-11-13", 5.0)]},
+            "BAD": {"fetched_at": "2026-11-10T03:00:00+00:00", "failed_at": "2026-11-26T03:00:00+00:00",
+                    "rows": [_row("2026-10-30", 5.0)]}}})
+        self.assertFalse(fsi.report_due(store, date(2026, 12, 1)))
+
+    def test_nightly_reports_provider_down(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "data" / "price_history").mkdir(parents=True)
+        for name in ("AAA", "BBB"):
+            (root / "data" / "price_history" / f"{name}.csv.gz").write_bytes(b"")
+
+        def down(symbols):
+            raise ConnectionError("FINRA unreachable")
+        result = fsi.sync_nightly(date(2026, 12, 1), fetch=down, root=root, store=fsi.ShortStore(),
+                                  store_path=root / "s.json.gz")
+        self.assertEqual(result["status"], "provider_down")
+
     def test_next_settlement_dates(self):
         self.assertEqual(fsi.next_settlement(date(2026, 11, 13)), date(2026, 11, 30))
         self.assertEqual(fsi.next_settlement(date(2026, 11, 30)), date(2026, 12, 15))

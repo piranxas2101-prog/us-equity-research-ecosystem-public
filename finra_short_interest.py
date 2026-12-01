@@ -399,7 +399,10 @@ def report_due(store: ShortStore, today: date) -> bool:
         return True
     if today >= available_on(next_settlement(date.fromisoformat(store.newest_settlement))):
         return True
-    return any(store.fetched_at(symbol) is not None and store.pending(symbol) for symbol in store.symbols)
+    # a symbol whose last request failed is retried in the next due pass, not a reason for a pass every night
+    return any(store.fetched_at(symbol) is not None and store.pending(symbol)
+               and (store.failed_at(symbol) or "") <= (store.fetched_at(symbol) or "")
+               for symbol in store.symbols)
 
 
 def priority_symbols(root: Path = ROOT, store: ShortStore | None = None) -> list[str]:
@@ -432,7 +435,8 @@ def sync_nightly(today: date, fetch: Fetch | None = None, root: Path = ROOT, sto
     else:
         return {"status": "nothing_due", "newest_settlement": store.newest_settlement}
     result = sync(fetch or default_fetch(), symbols, store_path, budget_seconds=NIGHTLY_BUDGET_SECONDS)
-    return {"status": "ok", **result, "failed": len(result["failed"]),
+    return {"status": "provider_down" if result["provider_down"] else "ok", **result,
+            "failed": len(result["failed"]),
             "newest_settlement": load(store_path).newest_settlement}
 
 

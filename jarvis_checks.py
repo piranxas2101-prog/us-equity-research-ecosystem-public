@@ -23,6 +23,8 @@ PRODUCERS: dict[str, list[str]] = {
     # shock_exits_lab (RULES_REVIEW section 7) was judged "no clear difference" and closed on 2026-11-18 (section 14)
     # owner 2026-11-18 (ADR-002, RULES_REVIEW section 14): the period's five pre-registered experiments, read-only
     "period_experiments": ["period_experiments.py"],
+    # owner 2026-12-02 (F4 yes, his note): buying back after a held position's stop, in shadow (read-only lab)
+    "reentry_shadow": ["reentry_shadow.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

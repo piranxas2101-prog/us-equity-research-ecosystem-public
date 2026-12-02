@@ -499,6 +499,15 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
             traders.setdefault(name, {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
                 "waiting_lessons", []).append({k: item.get(k) for k in (
                     "lesson_id", "task_id", "target_agent", "proposed_change", "waiting_since")})
+    # buying back after a held position's stop (owner 2026-12-02, F4 note "Sokratis could help"): each trader is taught
+    # his own re-entries as a shadow measurement - the rule, his record, the verdict; nothing is switched on
+    reentry = evaluation.get("reentry_shadow") or {}
+    if reentry:
+        for name in TRADERS:
+            traders.setdefault(name, {"live_trades": {}, "signals": {}, "findings": []})["reentry"] = {
+                "rule": reentry.get("rule"), "measured": (reentry.get("by_agent") or {}).get(name) or {"known": 0},
+                "verdict": reentry.get("verdict"),
+                "authority": "shadow measurement: no re-entry order, the live stop and the playbook unchanged"}
     # whether each swing long's hold should change (owner 2026-11-05), as the ecosystem judged it
     for review in evaluation.get("swing_hold_review") or []:
         traders.setdefault(review["agent"], {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
@@ -800,6 +809,12 @@ def render_markdown(payload: dict[str, Any]) -> str:
             for item in view.get("waiting_lessons", []):
                 lines.append(f"- {trader} | waiting lesson (not measured yet, changes nothing) | "
                              f"{item.get('proposed_change')} | since {item.get('waiting_since')}")
+            reentry = view.get("reentry")
+            if reentry:
+                measured = reentry.get("measured") or {}
+                lines.append(f"- {trader} | re-entry after stop (shadow, changes nothing) | {reentry.get('rule')} | "
+                             f"his re-entries {measured.get('known')}, excess {fmt(measured.get('mean_excess_pct'))}, "
+                             f"stopped again {measured.get('stopped_again')} | {reentry.get('verdict')}")
     results = payload.get("results_lesson") or {}
     lines.extend(["", "## Results Lesson", ""])
     if results.get("status") != "ok":

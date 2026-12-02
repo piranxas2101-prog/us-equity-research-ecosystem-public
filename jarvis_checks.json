@@ -94,6 +94,25 @@
       "change": "Ετυμηγορία (section 14: κρίση μία φορά, στις 60 θέσεις ή στις 29/12): αν το stop της κλάσης βγαίνει καλύτερο, απόφαση για το stop των κρατούμενων θέσεων· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση"
     },
     {
+      "id": "reentry_after_stop",
+      "title": "Επαναγορά μετά το stop των κρατούμενων θέσεων (shadow)",
+      "rules_review": "section 16",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "reentry_shadow",
+      "timeout_seconds": 600,
+      "output": "output/paper_learning/reentry_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "re-entry would have helped"
+      ],
+      "change": "Η επαναγορά πέρασε το τεστ της ενότητας 8 (κρίση μία φορά): συζήτηση για επαναγορά μέσω Koulis και Miltos μετά το stop· η ενεργοποίηση είναι απόφαση του ιδιοκτήτη"
+    },
+    {
       "id": "period_experiments_p1",
       "title": "Τα 5 πειράματα της περιόδου μέτρησης P1",
       "rules_review": "section 14",

@@ -39,6 +39,7 @@ import flip_shadow as fs
 import gap_conflict_shadow as gc
 import news_watch as nw
 import preopen_recheck as pr
+import reentry_shadow as rs
 import stop_shadow as ss
 import paper_trade_ledger as ledger
 import strategy_tiers
@@ -967,6 +968,14 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
             lines.append(f"- Έξοδος {reason}: {cell['positions']} θέσεις · ολοκληρωμένα {cell['mature']} · αν κρατούσε "
                          f"μείον πραγματικό {_v(cell['held_on_minus_real_pct'], '%')} · συμπέρασμα: "
                          f"{ss.EXIT_VERDICT_GR.get(cell['verdict'], cell['verdict'])}.")
+    reentry = evaluation.get("reentry_shadow") or {}
+    if reentry:
+        registered = reentry.get("registered") or {}
+        lines += ["", "## Επαναγορά μετά το stop (χωρίς εντολές)", "",
+                  f"- {reentry.get('rule')} Ώριμες επαναγορές {registered.get('known')} · υπέρβαση SPY "
+                  f"{_v(registered.get('mean_excess_pct'), '%')} · συμπέρασμα: "
+                  f"{rs.VERDICT_GR.get(reentry.get('verdict'), reentry.get('verdict'))}. "
+                  "Ανάλυση: `output/paper_learning/reentry_shadow_latest.md`."]
     lines += ["", "## Σκιώδη κρατήματα πολλών ημερών (χωρίς εντολές)", "",
               "Κάθε εγγραφή κρατημένη από το άνοιγμα της συνεδρίας της για ημέρα / εβδομάδα / μήνα / τρίμηνο: fixed (ως το "
               "τέλος), atr_bracket (τα δικά της stop/take-profit) και thesis (όσο ισχύει ο λόγος, για εβδομάδα/μήνα/τρίμηνο). Μια διάρκεια μετρά μόλις υπάρχει η τελευταία της "
@@ -1041,6 +1050,8 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
     gaps = gc.closed_result(root)
     # owner 2026-11-15: the held positions' stop, the live widening one against the class-wide one (measured only)
     stops = ss.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons)
+    # owner 2026-12-02 (F4 yes, his note): buying back after a held position's stop (measured only; Sokratis teaches it)
+    reentry = rs.run(root, frames, metrics, MARGIN_PCT, fills=fills, write=write_lessons)
     lab_dir = root / "output" / "strategy_lab"
     lab = json.loads((lab_dir / "strategy_lab_latest.json").read_text(encoding="utf-8")) \
         if (lab_dir / "strategy_lab_latest.json").is_file() else {}
@@ -1065,8 +1076,10 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
         for name in ("favourable_gap", "both_directions") if isinstance(gaps.get(name), dict)}
     evaluation["stop_shadow"] = {k: stops[k] for k in ("positions", "unknown", "mature", "mature_days", "running",
                                                        "judged", "running_view", "verdict", "exits")}
+    evaluation["reentry_shadow"] = {**{k: reentry[k] for k in ("rule", "counts", "judged", "by_agent", "verdict")},
+                                    "registered": reentry["summary"][reentry["registered"]]}
     found = (proposals(evaluation) + pr.proposal(recheck) + fs.proposal(flip) + nw.proposal(news)
-             + ss.proposal(stops))
+             + ss.proposal(stops) + rs.proposal(reentry))
     lessons = record_lessons(root / "data" / "market_intel.db", found) if write_lessons else []
     evaluation["lesson_candidates"] = lessons
     evaluation["shadow_lessons"] = shadow_lessons(root / "data" / "market_intel.db", records)

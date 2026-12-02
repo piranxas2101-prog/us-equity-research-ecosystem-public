@@ -41,6 +41,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe tier_beta_check.py                       # Giannis tiers: SPY vs beta-adjusted outcomes (output/strategy_lab/giannis_tier_beta_latest.md, read-only, ~5 min)
 .\.venv-next\Scripts\python.exe insider_transactions.py sync|build|daily|status   # Form 4 open-market trades: SEC quarterly data sets + daily filings (cache/sec_insider; needs SEC_USER_AGENT; nightly in the universe preparation); fundamental_lab + Giannis shadow tag
 .\.venv-next\Scripts\python.exe flip_shadow.py                            # the opposite position after a direction flip, in shadow (output/paper_learning/flip_shadow_latest.md)
+.\.venv-next\Scripts\python.exe reentry_shadow.py                         # buying back after a held position's stop, in shadow (owner 2026-12-02; output/paper_learning/reentry_shadow_latest.md, RULES_REVIEW s.16)
 .\.venv-next\Scripts\python.exe news_watch.py --label manual           # headlines for held positions + candidates (Yahoo feed, read-only; output/news_watch_latest.md; nightly + pre-open)
 .\.venv-next\Scripts\python.exe market_state.py [--rebuild]                 # the state of the market: reading, Greek paragraph, evidence Koulis uses (owner 2026-11-04)
 .\.venv-next\Scripts\python.exe jarvis.py after-nightly|after-session [--today YYYY-MM-DD]  # Jarvis pass (run by the launchers at their end): output/jarvis/report_<day>.md, Control Center -> Jarvis

@@ -3,6 +3,79 @@
   "note": "What Jarvis's chat may read, per topic (owner 2026-11-16: Jarvis is told about everything in its work). Read-only. Files only under output/ or listed docs; keywords are matched without accents, in lower case.",
   "topics": [
     {
+      "id": "coder",
+      "title": "Πιλότος κώδικα: ο Jarvis γράφει, το Claude ελέγχει",
+      "files": [
+        "output/jarvis/coder_latest.md",
+        "docs/JARVIS_HOW_IT_WORKS.md"
+      ],
+      "keywords": [
+        "κωδικ",
+        "πιλοτ",
+        "branch",
+        "coder",
+        "συγχων",
+        "merge"
+      ]
+    },
+    {
+      "id": "suggestions",
+      "title": "Οι προτάσεις του Σωκράτη",
+      "files": [
+        "output/sokratis/suggestions_latest.md",
+        "docs/JARVIS_HOW_IT_WORKS.md"
+      ],
+      "keywords": [
+        "προτειν",
+        "σωκρατ",
+        "suggestion",
+        "watch"
+      ]
+    },
+    {
+      "id": "trader_decisions",
+      "title": "Οι αποφάσεις των traders με τις προτάσεις",
+      "files": [
+        "output/trader_advice/decisions_latest.md",
+        "docs/JARVIS_HOW_IT_WORKS.md"
+      ],
+      "keywords": [
+        "αποφασ",
+        "χαρακτηρ",
+        "προβα",
+        "ακολουθ",
+        "trader"
+      ]
+    },
+    {
+      "id": "reentry",
+      "title": "Επαναγορά μετά το stop (shadow)",
+      "files": [
+        "output/paper_learning/reentry_shadow_latest.md",
+        "docs/JARVIS_HOW_IT_WORKS.md"
+      ],
+      "keywords": [
+        "επαναγορ",
+        "ξαναγορ",
+        "αγορασαμε ξανα",
+        "reentry",
+        "re-entry"
+      ]
+    },
+    {
+      "id": "jarvis_role",
+      "title": "Πώς δουλεύει ο Jarvis",
+      "files": [
+        "docs/JARVIS_HOW_IT_WORKS.md"
+      ],
+      "keywords": [
+        "jarvis",
+        "ρολο",
+        "δουλευ",
+        "τι κανεις"
+      ]
+    },
+    {
       "id": "session",
       "title": "Συνεδρία paper trading",
       "files": [

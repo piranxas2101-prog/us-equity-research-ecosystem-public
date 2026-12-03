@@ -346,3 +346,32 @@ class ModelByHourTests(unittest.TestCase):
     def test_shipped_config_uses_the_7b_with_a_short_keep_alive(self):
         config = json.loads((Path(__file__).resolve().parents[1] / "jarvis_config.json").read_text(encoding="utf-8"))
         self.assertEqual((config["model"], config["session_model"], config["keep_alive"]), ("qwen2.5:7b", "qwen2.5:3b", "5m"))
+
+
+class NewWorkKnowledgeTests(unittest.TestCase):
+    """Owner 2026-12-03: Jarvis is told about the new additions and the new way it works - the coder pilot, Sokratis's
+    proposals, the traders' own decisions and the re-entry after a stop - so its chat finds the right files."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def first_files(self, question):
+        import jarvis_chat
+        return [p.relative_to(self.ROOT).as_posix() for p in jarvis_chat._topic_files(question, self.ROOT)][:2]
+
+    def test_questions_reach_the_new_files(self):
+        cases = {
+            "Πώς πάει ο πιλότος κώδικα;": "output/jarvis/coder_latest.md",
+            "Τι προτείνει ο Σωκράτης σήμερα;": "output/sokratis/suggestions_latest.md",
+            "Ποια απόφαση πήρε ο trader με τις προτάσεις;": "output/trader_advice/decisions_latest.md",
+            "Γιατί δεν κάναμε επαναγορά μετά το stop;": "output/paper_learning/reentry_shadow_latest.md",
+        }
+        for question, path in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(self.first_files(question)[0], path)
+
+    def test_the_way_jarvis_works_is_written_where_its_chat_can_read_it(self):
+        self.assertIn("docs/JARVIS_HOW_IT_WORKS.md", self.first_files("Πώς δουλεύεις τώρα, Jarvis;"))
+        text = (self.ROOT / "docs" / "JARVIS_HOW_IT_WORKS.md").read_text(encoding="utf-8")
+        for fact in ("δεν συγχωνεύει", "δεν ξεκινά το Ollama", "21/12", "ζωντανό stop δεν άλλαξε",
+                     "δεν αποφασίζει"):
+            self.assertIn(fact, text)

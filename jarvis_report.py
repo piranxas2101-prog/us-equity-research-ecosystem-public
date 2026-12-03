@@ -216,6 +216,27 @@ def _handoff_lines(section: dict[str, Any] | None) -> list[str]:
     return [f"- Αρχεία έρευνας για τη συνεδρία: άγνωστο για {', '.join(section.get('unknown') or []) or 'όλα'}."]
 
 
+CODER_VERDICT_GR = {"collecting": "μαζεύει δείγμα", "may_take_more": "μπορεί να πάρει περισσότερα (απόφαση δική σου)",
+                    "stopped": "σταμάτησε μόνος του"}
+
+
+def _coder_lines(section: dict[str, Any] | None) -> list[str]:
+    """Owner 2026-12-03: the pilot where Jarvis writes code with a local model and Claude reviews it."""
+    if not section:
+        return []
+    if section.get("error"):
+        return [f"- Κώδικας από τον Jarvis (πιλότος): άγνωστο ({section['error']})"]
+    lines = [f"- Κώδικας από τον Jarvis (πιλότος): {section.get('attempts')} προσπάθειες · πέρασαν τους ελέγχους "
+             f"{section.get('checks_passed')} · ελέγχθηκαν από το Claude {section.get('reviewed')} · καθαρές "
+             f"{section.get('clean')} · {CODER_VERDICT_GR.get(section.get('verdict'), section.get('verdict'))}."]
+    if section.get("waiting_review"):
+        lines.append("  - περιμένει έλεγχο από το Claude: " + ", ".join(section["waiting_review"]))
+    latest = section.get("latest") or {}
+    if latest:
+        lines.append(f"  - τελευταία: {latest.get('task_id')} με {latest.get('model')}: {latest.get('status')}")
+    return lines
+
+
 def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     sections = record.get("sections") or {}
     problems = _problems(sections)
@@ -245,6 +266,7 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 + (f" ({r['detail']})" if r.get("detail") else "") for r in results] or ["- Κανένας έλεγχος δεν ήταν σε προθεσμία."]
     out += ["", f"## {SECTIONS[5]}", *_ecosystem_lines(sections.get("ecosystem")), *_release_lines(sections.get("release")),
             *_handoff_lines(sections.get("handoff")), *_sokratis_lines(sections.get("sokratis")),
+            *_coder_lines(sections.get("coder")),
             ""]
     out += [f"## {SECTIONS[6]}", *_learning_lines(sections.get("learning")), ""]
     tuning = sections.get("tuning") or {}

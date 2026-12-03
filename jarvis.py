@@ -242,6 +242,8 @@ def _withdrawals(root: Path, sections: dict[str, Any],
         out.append(("paper_learning", seen, ready.get("paper_learning", set())))
     if "steps" in (sections.get("nightly") or {}):
         out.append(("run", None, ready.get("run", set())))
+    if "attempts" in (sections.get("coder") or {}):  # a merged, declined or rejected attempt leaves the page
+        out.append(("coder", None, ready.get("coder", set())))
     return out
 
 
@@ -304,6 +306,18 @@ def run_debate_morning(root: Path, day: date) -> None:
         print(f"DEBATE failed: {type(exc).__name__}")
 
 
+def run_coder_morning(root: Path) -> None:
+    """The coder pilot (owner 2026-12-03): one small task in its own branch, only if Ollama already runs and before
+    its stop time; its own failure stays its own."""
+    import jarvis_coder
+
+    try:
+        result = jarvis_coder.run_morning(root)
+        print(f"CODER {result.get('status') or result.get('skipped')}")
+    except Exception as exc:  # noqa: BLE001 - the Jarvis pass is already written
+        print(f"CODER failed: {type(exc).__name__}")
+
+
 def _chat_budget() -> int:
     try:
         return int(json.loads((ROOT / "jarvis_config.json").read_text(encoding="utf-8-sig"))["max_total_chars"])
@@ -350,6 +364,7 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     sections["release"] = _guard(lambda: release_section(root, kind))
     sections["handoff"] = _guard(lambda: __import__("run_handoff_check").check(root))  # owner 2026-11-18 (ADR-002)
     sections["sokratis"] = _guard(lambda: sokratis_section(root, kind))  # owner 2026-11-30: proposals only
+    sections["coder"] = _guard(lambda: __import__("jarvis_coder").summary(root))  # owner 2026-12-03: pilot
     expected = expected_nightly_day(kind, day)
     sections["nightly"] = _guard(lambda: {"steps": [s.as_dict() for s in
                                                     jarvis_health.nightly_health(root, expected_day=expected)]})
@@ -373,6 +388,8 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     proposals += paper_learning_proposals(root)
     proposals += _guard_list(lambda: jarvis_decisions.period_proposals(root))
     proposals += _guard_list(lambda: jarvis_decisions.conflict_proposals(root))
+    # owner 2026-12-03: code Jarvis wrote, only once Claude reviewed it (REVIEW: the owner says yes or no)
+    proposals += _guard_list(lambda: __import__("jarvis_coder").proposals(root))
     withdrawals = _withdrawals(root, sections, proposals)
 
     def store() -> dict[str, Any]:
@@ -430,6 +447,7 @@ def main(argv: list[str] | None = None) -> int:
             session_day = morning_session_day()
             if session_day.weekday() < 5:  # a session is coming today
                 run_debate_morning(root, session_day)
+            run_coder_morning(root)  # owner 2026-12-03: the coder pilot, after the debate, only if Ollama runs
     except Exception as exc:  # noqa: BLE001 - never stop the launcher's rest step
         print(f"JARVIS failed: {type(exc).__name__}")
         return 0

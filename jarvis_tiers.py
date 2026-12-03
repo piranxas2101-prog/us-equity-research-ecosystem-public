@@ -20,7 +20,8 @@ import statistics
 from typing import Any
 
 TIER_TABLE = {"chat_setting": "AUTO"}
-NEVER_AUTO = ("score", "limit", "threshold", "risk", "strategy", "playbook", "lesson", "order", "position", "veto")
+NEVER_AUTO = ("score", "limit", "threshold", "risk", "strategy", "playbook", "lesson", "order", "position", "veto",
+              "coder")  # owner 2026-12-03: code Jarvis wrote is always reviewed (Claude, then the owner)
 BOUNDS = {"max_total_chars": (800, 2400)}
 SETTINGS = Path("data") / "jarvis" / "settings.json"
 CHAT_DB = Path("data") / "jarvis" / "chat.sqlite3"

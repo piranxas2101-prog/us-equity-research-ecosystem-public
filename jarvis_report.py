@@ -233,7 +233,10 @@ def _coder_lines(section: dict[str, Any] | None) -> list[str]:
         lines.append("  - περιμένει έλεγχο από το Claude: " + ", ".join(section["waiting_review"]))
     latest = section.get("latest") or {}
     if latest:
-        lines.append(f"  - τελευταία: {latest.get('task_id')} με {latest.get('model')}: {latest.get('status')}")
+        speed = latest.get("speed") or {}
+        pace = (f" ({latest.get('seconds')} s, γράψιμο {speed.get('written_tokens')} tokens με "
+                f"{speed.get('written_tps')}/s)") if speed.get("written_tokens") else ""
+        lines.append(f"  - τελευταία: {latest.get('task_id')} με {latest.get('model')}: {latest.get('status')}{pace}")
     return lines
 
 

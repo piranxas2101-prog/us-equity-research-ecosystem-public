@@ -82,9 +82,11 @@ One attempt per morning. Before it, models still loaded are asked to unload (kee
 ### One attempt
 
 1. `git worktree add cache/jarvis_coder/wt-<attempt> -b jarvis-coder/<task>-<attempt>` from the checkout's `HEAD`.
-2. One model call (temperature 0, `num_ctx` 8192, `num_predict` 3000, timeout until `stop_at`). The answer must be
-   file blocks (`FILE: path` + fenced whole content, for new files) or SEARCH/REPLACE blocks (for existing ones).
-3. Apply only blocks whose path is in `allowed_paths`; a SEARCH text that is not found exactly fails the attempt
+2. One model call, streamed (temperature 0, `num_ctx` 8192, `num_predict` 1500; it must answer `checks_minutes` (25)
+   before `stop_at` so the suite has its time). A prompt estimated larger than the window is not sent
+   (`context_too_large`). The answer must be file blocks (`FILE: path` + fenced whole content, for new files) or
+   SEARCH/REPLACE blocks (for existing ones).
+3. Apply only blocks whose path is in `allowed_paths`; a SEARCH text that is not found exactly once fails the attempt
    (`edit_failed`). Nothing is fixed up by guesswork.
 4. **Path guard** on `git status`: every changed path must be in `allowed_paths` and none may match the hard
    forbidden list - every `release_manifest.json` file, `alpaca_*`, `koulis_*`, `thymios_*`, `*.ps1`, `*.cmd`,
@@ -139,3 +141,31 @@ locked runtime from the main checkout); the seed tasks. The code-review session 
 - `ollama pull qwen2.5-coder:7b` (a 4.7 GB download) - until then the pilot uses `qwen2.5:7b`.
 - Whether to keep the 3-of-10 bar.
 - Whether to try Aider later (a download, his yes).
+
+## Changes after the code review (2026-12-03, code-review session)
+
+The owner asked the code-review session to review the pilot and change what it wanted. Changed:
+
+- **The model call.** The first real attempt (qwen2.5:7b, `num_ctx` 12288, `num_predict` 3000, all of
+  `stop_shadow.py`, ~5000 prompt tokens) ran out of its 30 minutes. Now: window 8192 and 1500 written tokens; tasks
+  show excerpts (`context_paths`: `file#name` for a function, class, constant or `Class.method`, or `file:first-last`;
+  an allowed file is shown whole unless an excerpt of it is listed), so the seed tasks send ~700 and ~1250 tokens;
+  the task comes last in the prompt; the call streams and records Ollama's own timings (tokens and tokens/s read and
+  written, load time, why it stopped), also when it stops at the deadline. A prompt that would not fit the window is
+  never sent: Ollama would drop its start silently. The model must answer 25 minutes before `stop_at` (the suite's
+  time).
+- **The model's code runs in the checks, so:** a change may not add to a Python file an import or call its version at
+  `base` did not have - network, processes, deleting files, `eval`/`exec`, the protected modules, any `.env` string
+  (`forbidden`, before anything runs); the checks run with only the system variables (no credentials); after the
+  checks the vetted files must be unchanged and no other tracked file changed, and only those files are committed.
+  More files are forbidden: the tests of the protected modules, and whatever changes how Python, ruff or the tests
+  start (`pyproject.toml`, `ruff.toml`, `setup.cfg`, `conftest.py`, `sitecustomize.py`, `*.pth`, `__init__.py`,
+  `.git*`).
+- **Review and merge follow the commit.** `review --verdict pass` refuses when the branch moved after the model's
+  commit (that is `fixed`); `merge` merges the reviewed commit and refuses when the branch moved after the review -
+  the owner said yes to that commit.
+- **Measurement.** Judged on the first 10 attempts that count, in the order tried, and only once all ten are final (an
+  attempt waiting for review no longer lets a later one take its place). Not judged: `model_failed`,
+  `context_too_large`, `task_error` (a task excerpt that does not exist). Every attempt still counts towards its task's
+  2 tries, so a broken task or a model that never answers stops by itself.
+- **Not changed:** when it runs, the forbidden list's core, the three steps, the 3-of-10 bar, shipped off.

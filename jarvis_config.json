@@ -11,7 +11,7 @@
   "timeout_seconds": 300,
   "max_total_chars": 1800,
   "coder": {
-    "note": "Owner 2026-12-03: the coder pilot (jarvis_coder.py). Off until the code-review session has reviewed it; then on. Runs after the morning debate, only if Ollama already runs, starts before start_before and stops by stop_at (Athens). The first installed of models is used (qwen2.5-coder:7b needs 'ollama pull', a 4.7 GB download - the owner's step).",
+    "note": "Owner 2026-12-03: the coder pilot (jarvis_coder.py). Off until the code-review session has reviewed it; then on. Runs after the morning debate, only if Ollama already runs, starts before start_before and stops by stop_at (Athens). The first installed of models is used (qwen2.5-coder:7b needs 'ollama pull', a 4.7 GB download - the owner's step). Review 2026-12-03: window 8192 and 1500 written tokens (the first real attempt, 12288/3000 with a whole 15k-character file, ran out of 30 minutes); the model must answer checks_minutes before stop_at so the suite has its time.",
     "enabled": false,
     "models": [
       "qwen2.5-coder:7b",
@@ -19,9 +19,10 @@
     ],
     "start_before": "12:30",
     "stop_at": "14:00",
+    "checks_minutes": 25,
     "ollama_host": "http://127.0.0.1:11434",
-    "num_ctx": 12288,
-    "num_predict": 3000,
+    "num_ctx": 8192,
+    "num_predict": 1500,
     "num_thread": 8
   }
 }

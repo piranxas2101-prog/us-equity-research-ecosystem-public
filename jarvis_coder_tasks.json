@@ -1,6 +1,6 @@
 {
   "schema": "ecosystem.jarvis_coder_tasks.v1",
-  "note": "Owner 2026-12-03: the coder pilot's tasks, written with Claude and the owner - small, with a clear pattern. Jarvis takes the oldest open one (at most 2 attempts each). allowed_paths are the only files it may write; jarvis_coder.FORBIDDEN_PATTERNS and the release manifest win over any list here.",
+  "note": "Owner 2026-12-03: the coder pilot's tasks, written with Claude and the owner - small, with a clear pattern. Jarvis takes the oldest open one (at most 2 attempts each). allowed_paths are the only files it may write; jarvis_coder.FORBIDDEN_PATTERNS and the release manifest win over any list here. context_paths: 'file', 'file#name' (a function, class, constant or Class.method) or 'file:first-last'; an allowed file is shown whole unless an excerpt of it is listed. Keep the prompt inside the model's window (the shipped-tasks test checks it).",
   "tasks": [
     {
       "id": "test_stop_shadow_real_result",
@@ -12,7 +12,8 @@
         "tests/test_stop_shadow_real_result.py"
       ],
       "context_paths": [
-        "stop_shadow.py"
+        "stop_shadow.py#_float",
+        "stop_shadow.py#real_result"
       ],
       "test_modules": [
         "tests.test_stop_shadow_real_result"
@@ -27,7 +28,10 @@
       "allowed_paths": [
         "flip_shadow.py"
       ],
-      "context_paths": [],
+      "context_paths": [
+        "flip_shadow.py#DEADLINE",
+        "flip_shadow.py#render"
+      ],
       "test_modules": [
         "tests.test_flip_shadow"
       ]

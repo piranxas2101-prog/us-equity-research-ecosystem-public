@@ -379,7 +379,7 @@ class StreamingTests(unittest.TestCase):
 
 
 class ShippedTasksTests(unittest.TestCase):
-    def test_the_seed_tasks_name_only_allowed_files_and_the_pilot_ships_off(self) -> None:
+    def test_the_seed_tasks_name_only_allowed_files_and_the_pilot_is_on(self) -> None:
         root = Path(__file__).resolve().parents[1]
         tasks = jc.load_tasks(root)
         self.assertTrue(tasks)
@@ -387,7 +387,7 @@ class ShippedTasksTests(unittest.TestCase):
         self.assertTrue(manifest)
         for task in tasks:
             self.assertEqual([p for p in task["allowed_paths"] if jc.forbidden(p, manifest)], [], task["id"])
-        self.assertFalse(jc.load_config(root)["enabled"])  # on only after the code-review session's review
+        self.assertTrue(jc.load_config(root)["enabled"])  # owner 2026-12-03: on after the review
 
     def test_every_seed_task_resolves_and_fits_the_model_window(self) -> None:
         root = Path(__file__).resolve().parents[1]

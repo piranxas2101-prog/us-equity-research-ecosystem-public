@@ -116,6 +116,7 @@ class JarvisMorningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch("jarvis.run_pass", return_value={"open_proposals": 0, "problems": 0}), \
                 mock.patch("jarvis.keep_awake"), \
+                mock.patch("jarvis.run_coder_morning"), \
                 mock.patch("jarvis.run_debate_morning", side_effect=lambda root, day: calls.append(day)):
             with mock.patch("jarvis.morning_session_day", return_value=date(2026, 11, 18)):
                 jarvis.main(["after-nightly", "--root", tmp, "--today", "2026-11-17"])

@@ -168,4 +168,8 @@ The owner asked the code-review session to review the pilot and change what it w
   attempt waiting for review no longer lets a later one take its place). Not judged: `model_failed`,
   `context_too_large`, `task_error` (a task excerpt that does not exist). Every attempt still counts towards its task's
   2 tries, so a broken task or a model that never answers stops by itself.
-- **Not changed:** when it runs, the forbidden list's core, the three steps, the 3-of-10 bar, shipped off.
+- **Not changed:** when it runs, the forbidden list's core, the three steps, the 3-of-10 bar.
+
+**Turned on 2026-12-03** by the owner's yes after this review (`coder.enabled` true); first attempt the next
+morning after the debate, with `qwen2.5-coder:7b` (installed 2026-12-03 with his yes; Aider installed too, outside
+the repository, not wired in: the first measurement uses one engine).

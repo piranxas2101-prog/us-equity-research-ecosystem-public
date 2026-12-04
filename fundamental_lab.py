@@ -176,6 +176,11 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         finra = finra_short_interest.factors(finra_rows, day, filed_shares)
         finra = {name: finra[name] for name in finra_short_interest.FACTOR_NAMES}
         market_cap = closes[k] * shares if shares else None
+        level, flags, known = babis_risk(values.get("debt_to_equity"), values.get("current_ratio"),
+                                         giannis.get("ocf_ttm"), giannis.get("fcf_ttm"), giannis.get("real_price"))
+        giannis["babis_risk_level"], giannis["babis_risk_known"] = level, known
+        for flag in BABIS_FLAGS:
+            giannis[f"babis_flag_{flag}"] = None if level is None else flag in flags
         giannis["petros_dcf_upside"] = dcf_upside(giannis.get("fcf_ttm"), giannis.get("cash_raw"),
                                                   giannis.get("debt_raw"), market_cap)
         out.append({"ticker": ticker, "date": text, "values": values,
@@ -715,7 +720,7 @@ def giannis_pieces(raw: dict[str, Any], day: date, close: float, days_since_repo
             "liquidity_net_cash": None if cash is None or debt is None else cash - debt > 0,
             "liquidity_fcf": None if fcf is None else fcf > 0, "liquidity_ocf": None if ocf is None else ocf > 0,
             "liquidity_cash": None if cash is None else cash > 0, "real_price": price,
-            "fcf_ttm": fcf, "cash_raw": cash, "debt_raw": debt}
+            "fcf_ttm": fcf, "cash_raw": cash, "debt_raw": debt, "ocf_ttm": ocf}
 
 
 def add_giannis(rows: list[dict[str, Any]]) -> None:
@@ -763,6 +768,97 @@ def _quintiles(rows: list[dict[str, Any]], names: Any) -> None:
 def _price_below(row: dict[str, Any], level: float) -> bool | None:
     price = (row.get("factors") or {}).get("real_price")
     return None if price is None else price < level  # unknown price: in neither group
+
+
+# Babis (owner 2026-12-04, after Petros): he keeps the shortlist by membership (enter at a stage-1 rule score of 70,
+# stay until below 55, docs/SHORTLIST_MEMBERSHIP.md) and sets the risk level that bars Core and Petros's gate
+# (monitor_core.evaluate_risk_level: debt/equity > 150, current ratio < 1, OCF < 0, FCF < 0, price < $1; three or more
+# flags High, one or two Medium). Both are rebuilt here; as live, an unknown input raises no flag.
+BABIS_FLAGS = ("high_debt_to_equity", "weak_current_ratio", "negative_ocf", "negative_fcf", "sub_1usd_price")
+BABIS_ENTRY, BABIS_EXIT = 70.0, 55.0
+
+
+def babis_risk(dte: float | None, current_ratio: float | None, ocf: float | None, fcf: float | None,
+               price: float | None) -> tuple[str | None, list[str], int]:
+    """(level, flags, inputs known): the live rule; None when no input is known at all."""
+    checks = {"high_debt_to_equity": None if dte is None else dte > 150,
+              "weak_current_ratio": None if current_ratio is None else current_ratio < 1.0,
+              "negative_ocf": None if ocf is None else ocf < 0, "negative_fcf": None if fcf is None else fcf < 0,
+              "sub_1usd_price": None if price is None else price < 1.0}
+    known = sum(v is not None for v in checks.values())
+    flags = [name for name in BABIS_FLAGS if checks[name]]
+    if not known:
+        return None, [], 0
+    return ("High" if len(flags) >= 3 else "Medium" if flags else "Low"), flags, known
+
+
+def analyse_babis(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    def level(r):
+        return (r.get("factors") or {}).get("babis_risk_level")
+
+    def score(r):
+        return r.get("score")
+
+    def flag(name, value):
+        return lambda r: (r.get("factors") or {}).get(f"babis_flag_{name}") is value
+
+    levels = (("Low", "Low"), ("Medium", "Medium"), ("High", "High"))
+    return {
+        "risk_levels": {str(h): [{"bucket": label, "n": len(v), "mean_excess_pct": round(_mean(v) * 100, 2) if v else None}
+                                 for label, wanted in levels
+                                 for v in [[r["excess"][h] for r in rows if level(r) == wanted
+                                            and r["excess"].get(h) is not None]]] for h in HORIZONS},
+        "low_vs_high": {str(h): spread(rows, lambda r: level(r) == "Low", lambda r: level(r) == "High", h)
+                        for h in HORIZONS},
+        "low_vs_medium": {str(h): spread(rows, lambda r: level(r) == "Low", lambda r: level(r) == "Medium", h)
+                          for h in HORIZONS},
+        "flags": {name: {str(h): spread(rows, flag(name, False), flag(name, True), h) for h in HORIZONS}
+                  for name in BABIS_FLAGS},
+        "membership": {
+            "member_vs_band": {str(h): spread(rows, lambda r: (score(r) or -1) >= BABIS_ENTRY,
+                                              lambda r: score(r) is not None and 40 <= score(r) < BABIS_ENTRY, h)
+                               for h in HORIZONS},
+            "member_vs_below_40": {str(h): spread(rows, lambda r: (score(r) or -1) >= BABIS_ENTRY,
+                                                  lambda r: score(r) is not None and score(r) < 40, h)
+                                   for h in HORIZONS},
+            "band_vs_below_55": {str(h): spread(rows, lambda r: score(r) is not None and BABIS_EXIT <= score(r) < BABIS_ENTRY,
+                                                lambda r: score(r) is not None and score(r) < BABIS_EXIT, h)
+                                 for h in HORIZONS}},
+    }
+
+
+def render_babis(payload: dict[str, Any]) -> str:
+    b = payload["babis"]
+
+    def cell(s):
+        return "—" if s.get("spread_pct") is None else \
+            f"{s['spread_pct']:+.2f}% [{s['ci95_pct'][0]}, {s['ci95_pct'][1]}] {s['years_positive']}"
+
+    lines = [f"# Ο Babis στα πέντε χρόνια: επίπεδο ρίσκου και μέλη της λίστας ({str(payload['generated_at'])[:10]})", "",
+             f"{payload['companies']} εταιρείες, {payload['observations']} παρατηρήσεις αρχής μήνα, {payload['first_date']} "
+             f"έως {payload['last_date']}. Μόνο ό,τι είχε κατατεθεί στην SEC ως εκείνη τη μέρα. Υπέρβαση = απόδοση μείον "
+             "τη διάμεσο όλων των εταιρειών της ίδιας μέρας. Μόνο έρευνα: τίποτα δεν αλλάζει.", "",
+             "Επίπεδο ρίσκου όπως το ζωντανό (monitor_core.evaluate_risk_level): χρέος/ίδια > 150, current ratio < 1, "
+             "λειτουργική ροή < 0, ελεύθερη ροή < 0, τιμή < $1· 3+ σημάδια High, 1-2 Medium. Άγνωστο στοιχείο δεν δίνει "
+             "σημάδι (όπως ζωντανά).", "", "## Επίπεδο ρίσκου, μέση υπέρβαση %", "",
+             "| επίπεδο | " + " | ".join(f"{h} συν." for h in HORIZONS) + " |", "|---|" + "---|" * len(HORIZONS)]
+    for k, bucket in enumerate(b["risk_levels"][str(HORIZONS[0])]):
+        lines.append(f"| {bucket['bucket']} | " + " | ".join(
+            "—" if (x := b["risk_levels"][str(h)][k])["mean_excess_pct"] is None else f"{x['mean_excess_pct']:+.2f} (n {x['n']})"
+            for h in HORIZONS) + " |")
+    m = str(MAIN_HORIZON)
+    lines += ["", f"- Low έναντι High ({m} συν.): {cell(b['low_vs_high'][m])}",
+              f"- Low έναντι Medium ({m} συν.): {cell(b['low_vs_medium'][m])}", "",
+              f"## Κάθε σημάδι: χωρίς έναντι με ({m} συν.)", ""]
+    lines += [f"- {name}: {cell(by_h[m])} (χωρίς {by_h[m].get('n_pass')}, με {by_h[m].get('n_fail')})"
+              for name, by_h in b["flags"].items()]
+    mem = b["membership"]
+    lines += ["", f"## Η λίστα: είσοδος στο {BABIS_ENTRY:g}, έξοδος κάτω από {BABIS_EXIT:g} ({m} συν.)", "",
+              f"- Μέλη (≥ {BABIS_ENTRY:g}) έναντι 40-{BABIS_ENTRY:g}: {cell(mem['member_vs_band'][m])}",
+              f"- Μέλη έναντι < 40: {cell(mem['member_vs_below_40'][m])}",
+              f"- Ζώνη παραμονής ({BABIS_EXIT:g}-{BABIS_ENTRY:g}) έναντι < {BABIS_EXIT:g}: {cell(mem['band_vs_below_55'][m])}",
+              "", "Survivorship: μόνο οι σημερινές εταιρείες. Η ταξινόμηση (κλάδοι, τύποι) δεν κρίνεται εδώ."]
+    return "\n".join(lines) + "\n"
 
 
 def analyse_petros(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1015,11 +1111,13 @@ def main(argv: list[str] | None = None) -> int:
     add_giannis(rows)  # owner 2026-12-04: Giannis's score piece by piece, and v2 (after the composites)
     add_v2(rows)
     payload["giannis"] = analyse_giannis(rows)
+    payload["babis"] = analyse_babis(rows)  # owner 2026-12-04: Babis's risk level and membership band
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "fundamental_rules_latest.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     (OUT / "fundamental_rules_latest.md").write_text(render(payload), encoding="utf-8")
     (OUT / "fundamental_factors_latest.md").write_text(render_factors(payload), encoding="utf-8")
     (OUT / "giannis_components_latest.md").write_text(render_giannis(payload), encoding="utf-8")
+    (OUT / "babis_components_latest.md").write_text(render_babis(payload), encoding="utf-8")
     print(render(payload))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the Greek report on a cp1253 console

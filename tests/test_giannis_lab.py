@@ -161,5 +161,36 @@ class PetrosPiecesTests(unittest.TestCase):
         self.assertEqual([r["factors"]["petros_gate"] for r in rows], [True, False, None])
 
 
+class BabisPiecesTests(unittest.TestCase):
+    """Owner 2026-12-04 (then Babis): his risk level and his membership band, rebuilt the same way."""
+
+    def test_risk_level_mirrors_the_live_rule(self):
+        self.assertEqual(fl.babis_risk(dte=200.0, current_ratio=0.8, ocf=-1.0, fcf=-2.0, price=5.0)[0], "High")
+        self.assertEqual(fl.babis_risk(dte=50.0, current_ratio=0.8, ocf=1.0, fcf=2.0, price=5.0)[0], "Medium")
+        self.assertEqual(fl.babis_risk(dte=50.0, current_ratio=1.5, ocf=1.0, fcf=2.0, price=5.0)[:2], ("Low", []))
+        level, flags, known = fl.babis_risk(dte=None, current_ratio=None, ocf=None, fcf=None, price=0.5)
+        self.assertEqual((level, flags, known), ("Medium", ["sub_1usd_price"], 1))  # live: an unknown input raises no flag
+        self.assertIsNone(fl.babis_risk(dte=None, current_ratio=None, ocf=None, fcf=None, price=None)[0])
+
+    def test_the_babis_report_has_risk_levels_flags_and_the_band(self):
+        rows = []
+        for month in range(1, 13):
+            day = f"2024-{month:02d}-01"
+            for k in range(60):
+                level = ("Low", "Medium", "High")[k % 3]
+                rows.append(row(f"T{k}", day, float(k * 1.6), {"babis_risk_level": level,
+                                                               "babis_flag_negative_ocf": k % 3 == 2},
+                                forward=0.001 * (2 - k % 3)))
+        fl.add_excess(rows)
+        report = fl.analyse_babis(rows)
+        self.assertEqual([b["bucket"] for b in report["risk_levels"]["60"]], ["Low", "Medium", "High"])
+        self.assertGreater(report["low_vs_high"]["60"]["spread_pct"], 0)
+        self.assertIn("negative_ocf", report["flags"])
+        self.assertEqual(set(report["membership"]), {"member_vs_band", "member_vs_below_40", "band_vs_below_55"})
+        text = fl.render_babis({"generated_at": "2026-12-04", "companies": 60, "observations": len(rows),
+                                "first_date": "2024-01-01", "last_date": "2024-12-01", "babis": report})
+        self.assertIn("Babis", text)
+
+
 if __name__ == "__main__":
     unittest.main()

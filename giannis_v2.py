@@ -169,31 +169,41 @@ def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, An
                             lambda row: {"v2": (row.get("giannis_v2") or {}).get("score"), "live": row.get("score_final")})
 
 
-def archived_entries(runs_dir: Path, frames: Frames, artifact: str, carries: Callable[[dict[str, Any]], bool],
-                     item: Callable[[dict[str, Any]], dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Per entry session (the first session that opens after the run started, the latest such run), every row of
-    ``artifact`` in runs where some row ``carries`` the shadow: ``item(row)`` plus its ``HORIZON``-session excess over
-    SPY (open to close). A row without bars for the whole window has no excess (unknown, left out). Shared by the
-    shadows that rank the archived runs (giannis_v2, petros_gate_v2)."""
-    import pandas as pd
-
-    spy = frames("SPY")
-    if spy is None or not len(spy):
-        return []
-    sessions = list(spy.index.date)
+def session_runs(runs_dir: Path, sessions: list[date], artifact: str) -> dict[date, Path]:
+    """Entry session -> the ``artifact`` of the latest run before it: the first session that opens after the run
+    started (review 2026-12-04: a run started after a session's open never enters that session at a price it did not
+    know). Shared by the shadows and the weekend reviews that read the archived runs."""
     latest: dict[date, Path] = {}
     for folder in sorted(p for p in runs_dir.iterdir() if p.is_dir()) if runs_dir.is_dir() else []:
         match = RUN_NAME.match(folder.name)
         path = folder / "artifacts" / artifact
         if not match or not path.is_file():
             continue
-        # review 2026-12-04: the entry is the first session that opens after the run started, so a run started
-        # after a session's open (a manual afternoon run) never enters that session at a price it did not know
         started = datetime.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S").replace(tzinfo=ATHENS)
         started = started.astimezone(NEW_YORK)
         after = [s for s in sessions if s > started.date() or (s == started.date() and started.time() < NY_OPEN)]
         if after:
             latest[after[0]] = path  # sorted by name: the latest run of the session wins
+    return latest
+
+
+def archived_entries(runs_dir: Path, frames: Frames, artifact: str, carries: Callable[[dict[str, Any]], bool],
+                     item: Callable[[dict[str, Any]], dict[str, Any]],
+                     last: int | None = None) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Per entry session (``session_runs``), every row of ``artifact`` in runs where some row ``carries`` the shadow:
+    ``item(row)`` plus its ``HORIZON``-session excess over SPY (open to close). A row without bars for the whole window
+    has no excess (unknown, left out). ``last``: only the latest sessions whose window is stored. Shared by the shadows
+    that rank the archived runs (giannis_v2, petros_gate_v2) and the weekend reviews."""
+    import pandas as pd
+
+    spy = frames("SPY")
+    if spy is None or not len(spy):
+        return []
+    sessions = list(spy.index.date)
+    latest = session_runs(runs_dir, sessions, artifact)
+    stored = [s for s in sorted(latest) if sessions.index(s) + HORIZON - 1 < len(sessions)]
+    if last is not None:
+        latest = {s: latest[s] for s in stored[-last:]}
     out = []
     for session, path in sorted(latest.items()):
         try:

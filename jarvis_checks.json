@@ -178,6 +178,25 @@
       "change": "Ετυμηγορία της πύλης του Petros από το v2 απέναντι στη σημερινή (κρίση μία φορά): αν διάλεξε καλύτερα, συζήτηση για να γίνει η πραγματική πύλη (με tests, μετά την περίοδο μέτρησης· ο φάκελος της θεμελιώδους έρευνας είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "babis_weekly_review",
+      "title": "Η εβδομαδιαία αυτοκριτική του Babis: η λίστα του, το επίπεδο ρίσκου και η κατηγοριοποίηση",
+      "rules_review": "section 20",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "babis_review",
+      "timeout_seconds": 1200,
+      "output": "output/babis/weekly_review_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "learning"
+      ],
+      "ready_values": [
+        "would adopt a proven shadow"
+      ],
+      "change": "Ο Babis θα έπαιρνε ένα shadow που πέρασε το τεστ του (πρόβα): συζήτηση με το Claude μετά την περίοδο μέτρησης· η απόφαση είναι του ιδιοκτήτη"
+    },
+    {
       "id": "petros_weekly_review",
       "title": "Η εβδομαδιαία αυτοκριτική του Petros: οι ετυμηγορίες του, η πύλη του και τα shadow του",
       "rules_review": "section 19",

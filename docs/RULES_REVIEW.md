@@ -819,3 +819,20 @@ First read (dry run, 2026-12-04): at 20 sessions the gate passed +0.48% against 
   - price < $1 reversed (-6.3%), but only survivors are in the price store, so unreliable.
 
 Reading: Babis's membership is sound, live and over five years. His risk level is carried by cash flow and liquidity. The debt/equity flag points the wrong way and should not raise risk. Candidates after P1, the owner's call with tests: drop the debt/equity flag, and re-weigh Medium in Giannis/Petros, since over five years it is worse than Low (keep the penalty) but this autumn it was not (watch it). Classification quality is not judged by returns; the review desk had 61 open items on 2026-11-19.
+
+**Babis's weekend self-review (owner 2026-12-04: «φτιάξε και την εβδομαδιαία αυτοκριτική του Babis»; `babis_review.py`, Jarvis check `babis_weekly_review`, Saturday's nightly, `output/babis/weekly_review_<date>.md`).** As Giannis's and Petros's, it covers:
+- the membership bookkeeping (active members, shortlist names outside the membership, the week's additions and removals, weekends without an addition);
+- the membership record: members against the eligible companies left out, over the last 20 entry sessions with whole 10-session windows;
+- the risk-level record on the shortlist;
+- the classification desk's open items and their change;
+- the five-year band and flags, with plain-sentence self-critique and "to propose" for flags the lab finds reversed.
+
+Babis has no pre-registered shadow yet, so he adopts nothing. The run-to-session mapping is shared as `giannis_v2.session_runs`.
+
+**Found while building it (not changed, needs its own look): the membership file records no additions.** Every nightly since the seed of 2026-10-01 logs "0 added". 285 names entered the shortlist since then, and 309 of the 1,229 on 2026-12-04 are not active members. For them the entry threshold (70) applies every night instead of the 55-70 stay band - the flipping the membership was built to stop. Removals are recorded. The shortlist that reaches Giannis must be assembled from more than `stage1_payload["results"]`, the list `shortlist_membership.update` receives (`us_equity_monitor.py`).
+
+First read (dry run, 2026-12-04):
+- members +1.6 points over the left-out companies (20 sessions to 2026-11-19);
+- risk medians Low +1.16%, Medium +1.08%, High -1.71%;
+- debt/equity flag reversed over five years;
+- desk 62 open.

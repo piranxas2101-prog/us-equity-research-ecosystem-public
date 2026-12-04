@@ -1586,6 +1586,18 @@ def forward_pe_from(info: dict[str, Any]) -> float | None:
     return round(price / eps, 4) if eps and eps > 0 and price and price > 0 else None
 
 
+def membership_tickers(rows: list[dict[str, Any]]) -> list[str]:
+    """Tonight's shortlist for ``shortlist_membership.update``. Stage-1 rows carry ``symbol`` (``build_scan_row``);
+    the update read ``ticker`` and so received an empty list every night from 2026-10-01 to 2026-12-04 - no addition
+    was recorded and new names faced the entry threshold every night instead of the stay band (bug fix 2026-12-04)."""
+    out = []
+    for row in rows:
+        value = row.get("ticker") or row.get("symbol")
+        if value:
+            out.append(str(value))
+    return out
+
+
 def build_scan_row(snapshot: dict[str, Any]) -> dict[str, Any]:
     source_base = snapshot.get("source_base", {})
     smart_money = ((snapshot.get("openbb_research") or {}).get("summary") or {})
@@ -3440,7 +3452,7 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
     if membership_enabled and membership_state is not None:
         membership_events = shortlist_membership.update(
             membership_state,
-            [str(row.get("ticker")) for row in stage1_payload["results"] if row.get("ticker")],
+            membership_tickers(stage1_payload["results"]),
             dict(stage1_payload.get("excluded_tickers") or {}),
             now_athens().isoformat(),
         )

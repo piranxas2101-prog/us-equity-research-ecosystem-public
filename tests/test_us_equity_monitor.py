@@ -143,3 +143,20 @@ class ParseIsoDateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MembershipTickersTests(unittest.TestCase):
+    """2026-12-04 bug: stage-1 rows carry ``symbol`` (build_scan_row), the membership update read ``ticker``, so it
+    received an empty shortlist every night - no addition was ever recorded after the 2026-10-01 seed and 309 of
+    1,229 shortlist names faced the entry threshold every night instead of the stay band."""
+
+    def test_stage1_rows_give_their_symbols(self):
+        rows = [m.build_scan_row({"symbol": "AJG", "source_base": {}}), {"ticker": "OLD"}, {"symbol": None}, {}]
+        self.assertEqual(m.membership_tickers(rows), ["AJG", "OLD"])
+
+    def test_the_pipeline_passes_them_to_the_membership(self):
+        from pathlib import Path
+
+        source = Path(m.__file__).read_text(encoding="utf-8")
+        self.assertIn('membership_tickers(stage1_payload["results"])', source)
+        self.assertNotIn('row.get("ticker")) for row in stage1_payload["results"]', source)

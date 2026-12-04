@@ -743,6 +743,7 @@ The owner turned to the fundamental agents, starting with Giannis ("ναι, απ
 - Rule base: rank IC +0.105 (t 8.9) at 60 sessions.
 - Liquidity points: +0.142 (t 9.1). Driven by operating cash flow > 0 (+6.0% [2.5, 8.5], 6/6 years) and free cash flow > 0 (+4.2%). Net cash > 0, worth 1.5 points, has no edge (-1.6% [-3.2, 0.6], 2/6).
 - Low-price penalty: no edge. Stocks under $2 even did better (+6.1%), but survivorship (today's companies only) makes that unreliable.
+  - Code review 2026-12-04: this reading used a day price that compared the day's share count with today's in one step, so years of dilution (the penny stocks that dilute, then reverse-split) read as a split and priced those stocks too high - too few of them counted as under $2. Fixed in 08b1ae1 (`split_factor`: only filing-to-filing jumps beyond the split ratio). The low-price line must be re-read when the lab runs again; until then "no evidence" here is not evidence of no effect.
 - Stale report: small (IC +0.017).
 - Partial score: +0.138 (t 9.1). In the live tier limits Avoid < Speculative < Selective, but Core (>= 7.5, ~1,100 observations) sits below Selective (+3.6% against +4.2% at 60 sessions): a small hump at the top even over five years.
 - Piotroski share: +0.144 (t 7.6).

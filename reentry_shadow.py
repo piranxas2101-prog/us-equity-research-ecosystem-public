@@ -237,10 +237,11 @@ def _judged_prefix(items: list[dict[str, Any]], mature: list[dict[str, Any]]) ->
     family, variant, _ = REGISTERED
     ordered = sorted(mature, key=lambda r: r["session_date"])
     for n in range(JUDGE_AT, len(ordered) + 1):
-        prefix = ordered[:n]
+        last = ordered[n - 1]["session_date"]
+        # whole entry sessions (review 2026-12-04): the cut never splits a day, so the input order cannot pick
+        prefix = [r for r in ordered if r["session_date"] <= last]
         if len({r["session_date"] for r in prefix}) < MIN_DAYS:
             continue
-        last = prefix[-1]["session_date"]
         waiting = [r for r in items if r.get("family") == family
                    and ((r.get("variants") or {}).get(variant) or {}).get("status") == "pending"
                    and (((r["variants"][variant].get("entry_date")) or r["stop_date"]) <= last)]

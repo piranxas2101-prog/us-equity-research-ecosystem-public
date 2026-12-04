@@ -122,6 +122,16 @@ class EvaluateTests(unittest.TestCase):
                          "re-entry would have helped")
         self.assertFalse(result["active_decisions_changed"])
 
+    def test_the_judged_sample_takes_whole_entry_sessions(self) -> None:
+        # review 2026-12-04: 29 on ten days, then three on the eleventh - the cut at 30 would split that day by the
+        # input order; now the whole day is judged, whatever the order
+        days = sessions(11)
+        rows = [made(days[i % 10], 1.0 + (i % 3) / 10) for i in range(29)] + [made(days[10], x) for x in (9.0, -9.0, 0.0)]
+        forward = rs.evaluate(rows, metrics, 0.5, today=date(2026, 12, 3))["judged"]
+        backward = rs.evaluate(rows[::-1], metrics, 0.5, today=date(2026, 12, 3))["judged"]
+        self.assertEqual((forward["known"], forward["through"]), (32, days[10]))
+        self.assertEqual(forward, backward)
+
     def test_collecting_until_the_sample_then_the_deadline_says_so(self) -> None:
         rows = [made(d, 1.0) for d in sessions(10)] * 2
         self.assertEqual(rs.evaluate(rows, metrics, 0.5, today=date(2026, 12, 3))["verdict"], "collecting")

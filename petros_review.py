@@ -36,8 +36,12 @@ READY = "would adopt a proven shadow"
 
 
 def _weighted(cells: dict[str, Any], labels: tuple[str, ...]) -> float | None:
-    known = [(c["median_excess_pct"], c.get("sample_count") or 0) for label in labels
-             if (c := cells.get(label)) and c.get("median_excess_pct") is not None and (c.get("sample_count") or 0) > 0]
+    known = []
+    for label in labels:
+        cell = cells.get(label) or {}
+        median, count = cell.get("median_excess_pct"), cell.get("sample_count")
+        if median is not None and isinstance(count, int) and count > 0:  # an unknown count leaves the cell out
+            known.append((median, count))
     total = sum(n for _, n in known)
     return round(sum(m * n for m, n in known) / total, 3) if total else None
 

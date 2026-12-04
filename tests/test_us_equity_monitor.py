@@ -141,10 +141,6 @@ class ParseIsoDateTests(unittest.TestCase):
         self.assertIsNone(m.parse_iso_date(None))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MembershipTickersTests(unittest.TestCase):
     """2026-12-04 bug: stage-1 rows carry ``symbol`` (build_scan_row), the membership update read ``ticker``, so it
     received an empty shortlist every night - no addition was ever recorded after the 2026-10-01 seed and 309 of
@@ -160,3 +156,7 @@ class MembershipTickersTests(unittest.TestCase):
         source = Path(m.__file__).read_text(encoding="utf-8")
         self.assertIn('membership_tickers(stage1_payload["results"])', source)
         self.assertNotIn('row.get("ticker")) for row in stage1_payload["results"]', source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -35,10 +35,23 @@ class LivePiecesTests(unittest.TestCase):
         self.assertIsNone(fl.stale_penalty(None, None))
 
     def test_the_price_of_the_day_undoes_a_later_split(self):
+        def shares(*points):
+            return {"facts": {"dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+                {"val": v, "filed": f, "end": f} for f, v in points]}}}}}
+        day = date(2024, 1, 2)
         # 1:20 reverse split later: the adjusted close shows 10.0, the real price that day was 0.5
-        self.assertAlmostEqual(fl.real_price(10.0, shares_now=5e6, shares_filed=1e8), 0.5)
-        self.assertEqual(fl.real_price(10.0, shares_now=1.05e8, shares_filed=1e8), 10.0)  # no split
-        self.assertEqual(fl.real_price(10.0, shares_now=None, shares_filed=1e8), 10.0)
+        reverse = shares(("2023-11-01", 1e8), ("2024-05-01", 1.05e8), ("2024-08-01", 5.25e6))
+        self.assertAlmostEqual(fl.real_price(10.0, fl.split_factor(reverse, day)), 0.5)
+        self.assertEqual(fl.split_factor(shares(("2023-11-01", 1e8), ("2024-05-01", 1.05e8)), day), 1.0)  # no split
+        self.assertEqual(fl.split_factor(shares(("2024-05-01", 1e8)), day), 1.0)  # nothing known by the day
+        # review 2026-12-04: five-fold dilution in steps, no split - the adjusted close is the real price; one-step
+        # comparison of the counts would have called it a split and priced the stock five times too high
+        diluted = shares(*((f"202{3 + q // 4}-{(q % 4) * 3 + 2:02d}-01", 1e8 * 1.5 ** q) for q in range(5)))
+        self.assertGreater(1.5 ** 4, fl.SPLIT_RATIO)
+        self.assertEqual(fl.split_factor(diluted, date(2023, 2, 15)), 1.0)
+        # dilution, then a 1:10 reverse split: only the split is undone
+        both = shares(("2023-11-01", 1e8), ("2024-02-01", 1.5e8), ("2024-05-01", 2.2e8), ("2024-08-01", 2.2e7))
+        self.assertAlmostEqual(fl.split_factor(both, day), 0.1)
 
     def test_inputs_use_only_the_facts_filed_by_the_day(self):
         facts = raw(

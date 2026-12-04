@@ -98,6 +98,20 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual((item["v2"], item["live"]), (55.0, 6.0))
         self.assertAlmostEqual(item["excess"], 10.0)
 
+    def test_a_run_started_after_the_open_enters_the_next_session(self):
+        # review 2026-12-04: 18:00 Athens on 12/07 is 11:00 in New York, after that session's open
+        days = pd.bdate_range("2026-12-07", periods=gv.HORIZON + 3)
+        spy = pd.DataFrame({"Open": 100.0, "Close": 100.0}, index=days)
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            for name in ("full_research_20261207_010000", "full_research_20261207_180000"):
+                (runs / name / "artifacts").mkdir(parents=True)
+                (runs / name / "artifacts" / "giannis_rule_based_latest.json").write_text(json.dumps(
+                    {"results": [{"ticker": "AAA", "score_final": 6.0, "giannis_v2": {"score": 55.0}}]}),
+                    encoding="utf-8")
+            found = gv.entries(runs, lambda t: spy)
+        self.assertEqual([session for session, _ in found], ["2026-12-07", "2026-12-08"])
+
 
 class LockTests(unittest.TestCase):
     def test_the_first_final_verdict_is_kept(self):

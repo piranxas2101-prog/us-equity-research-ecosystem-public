@@ -65,6 +65,17 @@ class ReviewTests(unittest.TestCase):
         review = gr.build(EVALUATION, v2=None, lab=None, history=history, today=date(2026, 12, 5))
         self.assertEqual(review["own_tiers"]["20"]["weeks_top_tier_worst"], 3)
 
+    def test_core_alone_or_unknown_is_not_the_worst_of_all(self):
+        # review 2026-12-04: with nothing else known Core cannot be "the worst of all"; without Core it is unknown
+        alone = {"results": [{"agent_id": "giannis", "horizon_days": 20, "label_order": TIERS, "ordering": "mixed",
+                              "cells": cells(TIERS[:1], [-0.7])}]}
+        own = gr.build(alone, v2=None, lab=None, history=[], today=date(2026, 12, 5))["own_tiers"]["20"]
+        self.assertEqual((own["top_tier_worst_of_all"], own["weeks_top_tier_worst"]), (None, 0))
+        missing = {"results": [{"agent_id": "giannis", "horizon_days": 20, "label_order": TIERS, "ordering": "mixed",
+                                "cells": cells(TIERS[1:], [1.7, 3.7, 1.6])}]}
+        own = gr.build(missing, v2=None, lab=None, history=[], today=date(2026, 12, 5))["own_tiers"]["20"]
+        self.assertIsNone(own["top_tier_worst_of_all"])
+
     def test_unknown_stays_unknown(self):
         review = gr.build({"results": []}, v2=None, lab=None, history=[], today=date(2026, 12, 5))
         self.assertIsNone(review["own_tiers"]["20"]["best_minus_worst"])

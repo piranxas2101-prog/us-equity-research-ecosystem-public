@@ -168,8 +168,8 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         report, report_form = _last_report_with_form(raw, day)
         forward = {h: (closes[k + h] / closes[k] - 1.0) if k + h < len(closes) else None for h in HORIZONS}
         factors = fundamental_factors.compute(raw, day)
-        giannis = giannis_pieces(raw, day, closes[k], shares_now, filed_shares,
-                                 (day - report).days if report else None, report_form, piotroski_cache)
+        giannis = giannis_pieces(raw, day, closes[k], (day - report).days if report else None, report_form,
+                                 piotroski_cache)
         # Form 4 open-market trades (insider_transactions.py): unknown when the index does not cover the day
         insider = insider_transactions.factors(insider_trades, day, insider_coverage)
         # FINRA short interest (finra_short_interest.py): only reports published by the day; unknown otherwise
@@ -583,12 +583,36 @@ def stale_penalty(days_since_report: int | None, form: str | None) -> float | No
     return 1.2 if days_since_report > periodic_filing.freshness_limit(form) else 0.0
 
 
-def real_price(close: float, shares_now: float | None, shares_filed: float | None) -> float:
-    """The day's traded price: the store's closes are split-adjusted, so a later split is undone with the share
-    counts (filed that day against today's) when they differ by more than a split's ratio."""
-    if shares_now and shares_filed and not (1 / SPLIT_RATIO < shares_now / shares_filed < SPLIT_RATIO):
-        return close * shares_now / shares_filed
-    return close
+def split_factor(raw: dict[str, Any], day: date) -> float:
+    """How much the share count was multiplied by splits filed after ``day``: the product of the jumps between
+    consecutive cover-page share counts that exceed a split's ratio (review 2026-12-04). Comparing the day's count with
+    today's in one step would read years of dilution as a split - exactly the penny stocks that dilute and then
+    reverse-split - so the steps are taken one filing at a time; gradual dilution never crosses the ratio."""
+    by_filing: dict[str, float] = {}
+    for concept in SHARES:
+        for rows in (((raw.get("facts") or {}).get("dei") or {}).get(concept) or {}).get("units", {}).values():
+            for fact in rows or []:
+                filed = str(fact.get("filed") or "")[:10]
+                if isinstance(fact.get("val"), (int, float)) and fact["val"] > 0 and filed:
+                    by_filing[filed] = max(by_filing.get(filed, 0.0), float(fact["val"]))  # as _shares: the largest
+    ordered = sorted(by_filing.items())
+    before = [value for filed, value in ordered if filed <= day.isoformat()]
+    if not before:
+        return 1.0
+    factor, previous = 1.0, before[-1]
+    for filed, value in ordered:
+        if filed <= day.isoformat():
+            continue
+        ratio = value / previous
+        if not 1 / SPLIT_RATIO < ratio < SPLIT_RATIO:
+            factor *= ratio
+        previous = value
+    return factor
+
+
+def real_price(close: float, factor: float) -> float:
+    """The day's traded price: the store's closes are split-adjusted, so the splits filed later are undone."""
+    return close * factor
 
 
 def giannis_inputs(raw: dict[str, Any], day: date) -> dict[str, float | None]:
@@ -656,12 +680,11 @@ def piotroski_share(raw: dict[str, Any], day: date, min_known: int = MIN_PIOTROS
     return result
 
 
-def giannis_pieces(raw: dict[str, Any], day: date, close: float, shares_now: float | None,
-                   shares_filed: float | None, days_since_report: int | None, report_form: str | None,
-                   cache: dict[str, float | None] | None = None) -> dict[str, Any]:
+def giannis_pieces(raw: dict[str, Any], day: date, close: float, days_since_report: int | None,
+                   report_form: str | None, cache: dict[str, float | None] | None = None) -> dict[str, Any]:
     """The rebuildable pieces of the live score for one company on one day (the rule base is added later)."""
     inputs = giannis_inputs(raw, day)
-    price = real_price(close, shares_now, shares_filed)
+    price = real_price(close, split_factor(raw, day))
     cash, debt, ocf, fcf = (inputs[k] for k in ("cash", "debt", "ocf", "fcf"))
     return {"giannis_liquidity_raw": liquidity_points(cash, debt, ocf, fcf),
             "giannis_price_penalty_raw": price_penalty(price),

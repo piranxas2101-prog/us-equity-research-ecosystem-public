@@ -57,7 +57,10 @@ def _own(evaluation: dict[str, Any] | None, history: list[dict[str, Any]]) -> di
         medians = {label: (r.get("cells") or {}).get(label, {}).get("median_excess_pct") for label in order}
         known = {label: m for label, m in medians.items() if m is not None}
         best, worst = (order[0], order[-1]) if order else (None, None)
-        top_worst = bool(known) and best in known and known[best] == min(known.values()) if order else None
+        # review 2026-12-04: unknown when the top tier's median is unknown or nothing else is known to compare with -
+        # alone it is not "the worst of all", and missing it is not "not the worst"
+        top_worst = (None if not order or best not in known or len(known) < 2
+                     else known[best] == min(known.values()))
         streak = 0
         if top_worst:
             streak = 1

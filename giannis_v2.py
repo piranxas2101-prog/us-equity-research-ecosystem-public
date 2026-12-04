@@ -25,7 +25,7 @@ score stays the owner's decision, with tests.
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+from datetime import date, datetime, time
 import json
 from pathlib import Path
 import random
@@ -48,7 +48,9 @@ JUDGE_AT = 40
 MARGIN = 0.5
 BOOTSTRAP = 2000
 DEADLINE = date(2027, 4, 30)
-RUN_NAME = re.compile(r"^full_research_(\d{8})_\d{6}$")
+RUN_NAME = re.compile(r"^full_research_(\d{8})_(\d{6})$")
+ATHENS = ZoneInfo("Europe/Athens")  # the run folders are named by their start, Athens time
+NY_OPEN = time(9, 30)
 PASSED = "v2 ordered better"
 VERDICT_GR = {"collecting": f"μαζεύει δείγμα (κρίση μία φορά, στις {JUDGE_AT} συνεδρίες εισόδου με ολόκληρο παράθυρο "
                             f"{HORIZON} συνεδριών, ή στις {DEADLINE.isoformat()})",
@@ -134,7 +136,7 @@ def _block_ci(values: list[float], seed: int = 5) -> list[float] | None:
         sample: list[float] = []
         while len(sample) < len(values):
             start = rng.randrange(len(values))
-            sample += values[start:start + HORIZON]
+            sample += (values + values)[start:start + HORIZON]  # circular: the last sessions weigh as the others
         boots.append(statistics.fmean(sample[:len(values)]))
     boots.sort()
     return [round(boots[int(0.025 * BOOTSTRAP)], 3), round(boots[int(0.975 * BOOTSTRAP)], 3)]
@@ -161,8 +163,8 @@ def judge(spreads: list[dict[str, Any]], today: date | None = None) -> dict[str,
 
 
 def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Every archived Giannis run that carries v2: per entry session (the first session on or after the run day, the
-    latest run of that session), each row's v2, live score and ``HORIZON``-session excess over SPY (open to close).
+    """Every archived Giannis run that carries v2: per entry session (the first session that opens after the run
+    started, the latest such run), each row's v2, live score and ``HORIZON``-session excess over SPY (open to close).
     A row without bars for the whole window has no excess (unknown, left out)."""
     import pandas as pd
 
@@ -176,8 +178,11 @@ def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, An
         path = folder / "artifacts" / "giannis_rule_based_latest.json"
         if not match or not path.is_file():
             continue
-        day = datetime.strptime(match.group(1), "%Y%m%d").date()
-        after = [s for s in sessions if s >= day]
+        # review 2026-12-04: the entry is the first session that opens after the run started, so a run started
+        # after a session's open (a manual afternoon run) never enters that session at a price it did not know
+        started = datetime.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S").replace(tzinfo=ATHENS)
+        started = started.astimezone(NEW_YORK)
+        after = [s for s in sessions if s > started.date() or (s == started.date() and started.time() < NY_OPEN)]
         if after:
             latest[after[0]] = path  # sorted by name: the latest run of the session wins
     out = []

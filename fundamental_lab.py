@@ -168,6 +168,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         report, report_form = _last_report_with_form(raw, day)
         forward = {h: (closes[k + h] / closes[k] - 1.0) if k + h < len(closes) else None for h in HORIZONS}
         factors = fundamental_factors.compute(raw, day)
+        kpis = sector_kpis(raw, day)  # owner 2026-12-04: the sector agents' numeric KPIs
         giannis = giannis_pieces(raw, day, closes[k], (day - report).days if report else None, report_form,
                                  piotroski_cache)
         # Form 4 open-market trades (insider_transactions.py): unknown when the index does not cover the day
@@ -187,7 +188,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
                                                   giannis.get("debt_raw"), market_cap)
         out.append({"ticker": ticker, "date": text, "values": values,
                     "days_since_report": (day - report).days if report else None, "forward": forward,
-                    "factors": {**factors["values"], **insider, **finra, **giannis},
+                    "factors": {**factors["values"], **insider, **finra, **giannis, **kpis},
                     "factor_partial": sorted(factors["partial"]),
                     "market_cap": closes[k] * shares if shares else None})
     return out
@@ -869,6 +870,132 @@ def render_babis(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# The sector agents (owner 2026-12-04, after Babis): their packets are filled for most of the shortlist but nothing
+# downstream reads them. Their numeric KPIs are tested here, point in time, in the direction the literature gives
+# (fixed before the first run): less stock-based pay per unit of revenue, a longer cash runway for a company burning
+# cash, inventory growing no faster than sales (Thomas-Zhang), growing remaining performance obligations and premiums.
+# Each also within its Babis subcategory (sector.subcategory of today's route; a ranked comparison of like with like).
+ROUTES = ROOT / "output" / "all_listed_universe_routes_latest.json"
+SECTOR_KPI_SIGNS = {"sbc_to_revenue": -1, "cash_runway_years": 1, "inventory_vs_sales": -1, "rpo_growth": 1,
+                    "premium_growth": 1}
+SBC = ("ShareBasedCompensation", "AllocatedShareBasedCompensationExpense")
+INVENTORY = ("InventoryNet",)
+RPO = ("RevenueRemainingPerformanceObligation",)
+PREMIUMS = ("PremiumsEarnedNet",)
+MIN_SUB_ROWS = 20
+
+
+def sector_kpis(raw: dict[str, Any], day: date) -> dict[str, float | None]:
+    """The five KPIs with only the facts filed by ``day``; a statement older than a period allows is unknown."""
+    import sec_fundamental_ratios as sfr
+
+    def fresh(end: date | None) -> bool:
+        return end is not None and (day - end).days <= sfr.MAX_PERIOD_AGE_DAYS
+
+    def flow(concepts):
+        built = sfr.flow(sfr._facts(raw, concepts, day))
+        return built if built and fresh(built["end"]) else None
+
+    def yoy(concepts):
+        facts = sfr._facts(raw, concepts, day)
+        now = sfr.instant(facts)
+        if not now or not fresh(now["end"]):
+            return None, None
+        before = fundamental_factors._instant_at(facts, sfr._years_back(now["end"]))
+        return now, (now["val"] / before - 1.0 if before and before > 0 else None)
+
+    out: dict[str, float | None] = {name: None for name in SECTOR_KPI_SIGNS}
+    revenue = flow(sfr.CONCEPTS["revenue"])
+    sbc = flow(SBC)
+    if revenue and sbc and revenue["ttm"] and revenue["ttm"] > 0 and sfr._near(sbc["end"], revenue["end"]):
+        out["sbc_to_revenue"] = sbc["ttm"] / revenue["ttm"]
+    cash = sfr.instant(sfr._facts(raw, GIANNIS_CASH, day))
+    ocf = flow(GIANNIS_OCF)
+    if cash and fresh(cash["end"]) and ocf and ocf["ttm"] is not None and ocf["ttm"] < 0:
+        out["cash_runway_years"] = cash["val"] / -ocf["ttm"]
+    _, inventory_growth = yoy(INVENTORY)
+    if inventory_growth is not None and revenue and revenue.get("growth") is not None:
+        out["inventory_vs_sales"] = inventory_growth - revenue["growth"]
+    out["rpo_growth"] = yoy(RPO)[1]
+    premiums = flow(PREMIUMS)
+    out["premium_growth"] = premiums.get("growth") if premiums else None
+    return out
+
+
+def _subcategory(row: dict[str, Any]) -> str | None:
+    parts = str(row.get("node") or "").split(".")
+    return ".".join(parts[:2]) if len(parts) >= 2 and parts[0] else None
+
+
+def add_sector_ranks(rows: list[dict[str, Any]]) -> None:
+    """Per date and subcategory: each KPI's percentile among like companies (``<kpi>_in_sub``)."""
+    groups: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        groups[(row["date"], _subcategory(row))].append(row)
+    for (_, subcategory), group in groups.items():
+        for name in SECTOR_KPI_SIGNS:
+            ranks = ([None] * len(group) if subcategory is None
+                     else fundamental_factors.percentiles([(r.get("factors") or {}).get(name) for r in group]))
+            for row, rank in zip(group, ranks):
+                row.setdefault("factors", {})[f"{name}_in_sub"] = rank
+
+
+def analyse_sector_kpis(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    signs = {**SECTOR_KPI_SIGNS, **{f"{k}_in_sub": s for k, s in SECTOR_KPI_SIGNS.items()}}
+    _quintiles(rows, signs)
+    factors = {}
+    for name in signs:
+        report = {str(h): factor_report(rows, name, h, signs) for h in HORIZONS}
+        report["verdict"] = verdict(report)
+        factors[name] = report
+    by_sub: dict[str, dict[str, Any]] = {}
+    for name in SECTOR_KPI_SIGNS:
+        cells: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            if (row.get("factors") or {}).get(name) is not None and _subcategory(row):
+                cells[_subcategory(row)].append(row)
+        by_sub[name] = {sub_name: {"rows": len(members), **rank_ic(members, name, MAIN_HORIZON, SECTOR_KPI_SIGNS)}
+                        for sub_name, members in sorted(cells.items()) if len(members) >= MIN_SUB_ROWS * 6}
+    return {"factors": factors, "by_subcategory": by_sub}
+
+
+def render_sector_kpis(payload: dict[str, Any]) -> str:
+    s = payload["sector_kpis"]
+    names = {"sbc_to_revenue": "πληρωμές με μετοχές / έσοδα (λιγότερο = καλύτερο)",
+             "cash_runway_years": "χρόνια μετρητών όσων καίνε ταμείο (περισσότερα = καλύτερα)",
+             "inventory_vs_sales": "αύξηση αποθεμάτων μείον αύξηση πωλήσεων (λιγότερο = καλύτερο)",
+             "rpo_growth": "αύξηση ανεκτέλεστων συμβολαίων (RPO)", "premium_growth": "αύξηση ασφαλίστρων"}
+
+    def cell(x):
+        return "—" if x.get("spread_pct") is None else \
+            f"{x['spread_pct']:+.2f}% [{x['ci95_pct'][0]}, {x['ci95_pct'][1]}] {x['years_positive']}"
+
+    def ic_text(ic):
+        return "—" if ic.get("ic") is None else f"{ic['ic']:+.3f} ({ic['t']})"
+
+    lines = [f"# Τα KPIs των agents των κλάδων στα πέντε χρόνια ({str(payload['generated_at'])[:10]})", "",
+             f"{payload['companies']} εταιρείες, {payload['observations']} παρατηρήσεις αρχής μήνα, {payload['first_date']} "
+             f"έως {payload['last_date']}. Μόνο ό,τι είχε κατατεθεί στην SEC ως εκείνη τη μέρα. Υπέρβαση = απόδοση μείον "
+             "τη διάμεσο όλων των εταιρειών της ίδιας μέρας. Κατεύθυνση από τη βιβλιογραφία, ορισμένη πριν το πρώτο τρέξιμο. "
+             "«μέσα στην υποκατηγορία» = σειρά ανάμεσα σε όμοιες εταιρείες (σημερινή κατηγοριοποίηση του Babis). "
+             "Μόνο έρευνα: τίποτα δεν αλλάζει.", "",
+             f"## {MAIN_HORIZON} συνεδριάσεις", "",
+             "| KPI | κάλυψη | rank IC (t) | καλύτερο − χειρότερο 20% | μεγάλες | απόφαση | μέσα στην υποκατηγορία: IC (t) | απόφαση |",
+             "|---|---|---|---|---|---|---|---|"]
+    for name in SECTOR_KPI_SIGNS:
+        r, w = s["factors"][name], s["factors"][f"{name}_in_sub"]
+        m, mw = r[str(MAIN_HORIZON)], w[str(MAIN_HORIZON)]
+        lines.append(f"| {names[name]} | {m['coverage']:.0%} | {ic_text(m['rank_ic'])} | {cell(m['best_vs_worst'])} | "
+                     f"{cell(m['large_caps'])} | **{r['verdict']}** | {ic_text(mw['rank_ic'])} | **{w['verdict']}** |")
+    lines += ["", f"## Ανά υποκατηγορία (rank IC {MAIN_HORIZON} συν., t)", ""]
+    for name, cells in s["by_subcategory"].items():
+        shown = [f"{sub_name} {ic_text(c)}" for sub_name, c in cells.items() if c.get("ic") is not None]
+        lines.append(f"- {names[name]}: " + ("; ".join(shown) if shown else "κανένα αρκετό δείγμα"))
+    lines += ["", "Survivorship: μόνο οι σημερινές εταιρείες και η σημερινή κατηγοριοποίηση. Τα ποιοτικά πεδία των πακέτων "
+                  "(μοντέλο, κίνδυνοι, catalysts) δεν μετριούνται με αποδόσεις."]
+    return "\n".join(lines) + "\n"
+
+
 def analyse_petros(rows: list[dict[str, Any]]) -> dict[str, Any]:
     _quintiles(rows, PETROS_SIGNS)
     dcf = {str(h): factor_report(rows, "petros_dcf_upside", h, PETROS_SIGNS) for h in HORIZONS}
@@ -1120,12 +1247,23 @@ def main(argv: list[str] | None = None) -> int:
     add_v2(rows)
     payload["giannis"] = analyse_giannis(rows)
     payload["babis"] = analyse_babis(rows)  # owner 2026-12-04: Babis's risk level and membership band
+    nodes = {}  # owner 2026-12-04: the sector agents' KPIs, also within today's subcategory
+    try:
+        nodes = {str(r.get("ticker") or "").upper(): r.get("node_id")
+                 for r in json.loads(ROUTES.read_text(encoding="utf-8")).get("routes") or [] if isinstance(r, dict)}
+    except (OSError, ValueError):
+        pass
+    for r in rows:
+        r["node"] = nodes.get(str(r["ticker"]).upper())
+    add_sector_ranks(rows)
+    payload["sector_kpis"] = analyse_sector_kpis(rows)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "fundamental_rules_latest.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     (OUT / "fundamental_rules_latest.md").write_text(render(payload), encoding="utf-8")
     (OUT / "fundamental_factors_latest.md").write_text(render_factors(payload), encoding="utf-8")
     (OUT / "giannis_components_latest.md").write_text(render_giannis(payload), encoding="utf-8")
     (OUT / "babis_components_latest.md").write_text(render_babis(payload), encoding="utf-8")
+    (OUT / "sector_kpis_latest.md").write_text(render_sector_kpis(payload), encoding="utf-8")
     print(render(payload))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the Greek report on a cp1253 console

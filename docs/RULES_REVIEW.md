@@ -839,3 +839,32 @@ First read (dry run, 2026-12-04):
 - risk medians Low +1.16%, Medium +1.08%, High -1.71%;
 - debt/equity flag reversed over five years;
 - desk 62 open.
+
+## 21. Owner's request, 2026-12-04: the sector agents, the same way
+
+("ωραία, ξεκίνα με τους agents των κλάδων"; then "ναι, δοκίμασέ τα".)
+
+**What they do and who reads it.** For each shortlist company the sector agents publish a Sector Context Packet with the business model, risks and catalysts (verbatim 10-K sentences), sector KPIs from SEC XBRL and a same-SIC peer group. On the 2026-12-04 nightly 1,170 packets were published and 49 companies were unroutable. Evidence tiers: 7 complete, 891 adequate, 181 partial, 91 insufficient. 945 companies had SEC KPIs and 1,005 had a peer group. In September every field was empty.
+
+Nothing downstream reads them for a decision: not Giannis's score, Petros's verdict, the readiness gate or the traders. Giannis keeps only the packet id, and its KPI reconciliation is "pending"; Petros takes his DCF peers from Giannis's own sector rows. Their work had no job and no measurement.
+
+**Five years (`fundamental_lab.py`, `output/strategy_lab/sector_kpis_latest.md`).** Five numeric KPIs, point in time, each in the literature's direction, fixed before the first run. Each is measured overall and within today's Babis subcategory (ranked among like companies).
+
+| KPI | coverage | rank IC (t), 60 sessions | best - worst fifth | within subcategory | verdict |
+|---|---|---|---|---|---|
+| Stock-based pay / revenue (less is better) | 55% | +0.112 (5.0) | +4.8% [0.9, 7.6] 6/6; large caps +6.5% | +0.088 (5.6) | passes |
+| Cash runway of companies burning cash (more is better) | 32% | +0.114 (15.2) | +8.7% [7.3, 10.3] 6/6; large caps +13.4% | +0.103 (13.3) | passes |
+| Inventory growth minus sales growth (less is better) | 35% | -0.002 | +0.8% [-0.3, 1.9] 3/6 | -0.004 | no edge |
+| Growth of remaining performance obligations | 12% | +0.037 (2.2) | +2.2% [0.2, 4.5] 3/6 | +0.039 (3.0) | passes, weakly |
+| Premium growth (insurers) | 2% | +0.011 | +2.0% [-0.6, 4.8] | -0.004 | no edge |
+
+Notes:
+- Stock-based pay holds in most subcategories (for example capital goods +0.156, consumer staples products +0.195, healthcare care +0.157).
+- The runway holds in every subcategory measured except resources: software +0.192, banking/credit +0.194, therapeutics +0.085 (t 9.5).
+- Both overlap with the cash-profitability factors already in Giannis v2 (a burning company is low on cfo_to_assets). Whether they add to v2 is not tested yet.
+- Survivorship applies (today's companies, today's classification).
+- Looks: 5 KPIs x 2 (overall and within subcategory) judged; the per-subcategory ICs are description.
+
+Reading: two sector KPIs carry real five-year information - how much of revenue goes to stock pay, and how long the cash lasts for a company burning it. Inventory and premium growth do not. The qualitative fields cannot be judged by returns.
+
+Proposed next, the owner's call: the two KPIs in shadow next to Giannis (tags like the v2 parts, ranked within subcategory), and a test of whether they add to v2. If they do, a v2 variant with a pre-registered test. Nothing changes in the score.

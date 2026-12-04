@@ -196,5 +196,56 @@ class BabisPiecesTests(unittest.TestCase):
         self.assertIn("Babis", text)
 
 
+class SectorKpiTests(unittest.TestCase):
+    """Owner 2026-12-04 (then the sector agents): their numeric KPIs, five years, point in time."""
+
+    def test_kpis_from_the_facts_filed_by_the_day(self):
+        year = {"start": "2023-01-01", "form": "10-K"}
+        prior = {"start": "2022-01-01", "form": "10-K"}
+        facts = raw(
+            Revenues=[{**fact(100.0, "2023-12-31", "2024-02-20"), **year},
+                      {**fact(80.0, "2022-12-31", "2023-02-20"), **prior}],
+            ShareBasedCompensation=[{**fact(10.0, "2023-12-31", "2024-02-20"), **year}],
+            InventoryNet=[fact(30.0, "2023-12-31", "2024-02-20", form="10-K"),
+                          fact(20.0, "2022-12-31", "2023-02-20", form="10-K")],
+            CashAndCashEquivalentsAtCarryingValue=[fact(50.0, "2023-12-31", "2024-02-20", form="10-K")],
+            NetCashProvidedByUsedInOperatingActivities=[{**fact(-25.0, "2023-12-31", "2024-02-20"), **year}],
+            RevenueRemainingPerformanceObligation=[fact(120.0, "2023-12-31", "2024-02-20", form="10-K"),
+                                                   fact(100.0, "2022-12-31", "2023-02-20", form="10-K")])
+        k = fl.sector_kpis(facts, date(2024, 3, 1))
+        self.assertAlmostEqual(k["sbc_to_revenue"], 0.10)
+        self.assertAlmostEqual(k["cash_runway_years"], 2.0)          # 50 cash / 25 burnt a year
+        self.assertAlmostEqual(k["inventory_vs_sales"], 0.50 - 0.25)  # inventory +50%, revenue +25%
+        self.assertAlmostEqual(k["rpo_growth"], 0.20)
+        self.assertIsNone(k["premium_growth"])                        # not reported: unknown, never 0
+        self.assertIsNone(fl.sector_kpis(facts, date(2024, 1, 2))["sbc_to_revenue"])  # nothing filed yet
+
+    def test_runway_only_for_companies_burning_cash(self):
+        year = {"start": "2023-01-01", "form": "10-K"}
+        facts = raw(CashAndCashEquivalentsAtCarryingValue=[fact(50.0, "2023-12-31", "2024-02-20", form="10-K")],
+                    NetCashProvidedByUsedInOperatingActivities=[{**fact(25.0, "2023-12-31", "2024-02-20"), **year}])
+        self.assertIsNone(fl.sector_kpis(facts, date(2024, 3, 1))["cash_runway_years"])
+
+    def test_within_subcategory_ranks_and_the_report(self):
+        rows = []
+        for month in range(1, 13):
+            day = f"2024-{month:02d}-01"
+            for k in range(60):
+                node = "technology.software.applications" if k % 2 else "healthcare.therapeutics.biotech"
+                rows.append({**row(f"T{k}", day, 50.0, {"sbc_to_revenue": float(k), "cash_runway_years": float(k),
+                                                        "inventory_vs_sales": None, "rpo_growth": None,
+                                                        "premium_growth": None}, forward=-0.001 * k),
+                             "node": node})
+        fl.add_excess(rows)
+        fl.add_sector_ranks(rows)
+        self.assertIsNotNone(rows[0]["factors"]["sbc_to_revenue_in_sub"])
+        report = fl.analyse_sector_kpis(rows)
+        self.assertGreater(report["factors"]["sbc_to_revenue"]["60"]["rank_ic"]["ic"], 0)  # less SBC did better
+        self.assertIn("technology.software", report["by_subcategory"]["sbc_to_revenue"])
+        text = fl.render_sector_kpis({"generated_at": "2026-12-04", "companies": 60, "observations": len(rows),
+                                      "first_date": "2024-01-01", "last_date": "2024-12-01", "sector_kpis": report})
+        self.assertIn("κλάδων", text)
+
+
 if __name__ == "__main__":
     unittest.main()

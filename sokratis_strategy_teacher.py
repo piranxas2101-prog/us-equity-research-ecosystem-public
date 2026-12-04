@@ -508,6 +508,14 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
                 "rule": reentry.get("rule"), "measured": (reentry.get("by_agent") or {}).get(name) or {"known": 0},
                 "verdict": reentry.get("verdict"),
                 "authority": "shadow measurement: no re-entry order, the live stop and the playbook unchanged"}
+    # the direction change as a second guard of a held position's profit (owner 2026-12-04): taught as a measurement
+    profit_lock = evaluation.get("profit_lock_shadow") or {}
+    if profit_lock:
+        for name in TRADERS:
+            traders.setdefault(name, {"live_trades": {}, "signals": {}, "findings": []})["profit_lock"] = {
+                "rule": profit_lock.get("rule"), "measured": (profit_lock.get("by_agent") or {}).get(name) or {},
+                "verdict": profit_lock.get("verdict"),
+                "authority": "shadow measurement: no exit order, the monitor and its exits unchanged"}
     # whether each swing long's hold should change (owner 2026-11-05), as the ecosystem judged it
     for review in evaluation.get("swing_hold_review") or []:
         traders.setdefault(review["agent"], {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
@@ -815,6 +823,12 @@ def render_markdown(payload: dict[str, Any]) -> str:
                 lines.append(f"- {trader} | re-entry after stop (shadow, changes nothing) | {reentry.get('rule')} | "
                              f"his re-entries {measured.get('known')}, excess {fmt(measured.get('mean_excess_pct'))}, "
                              f"stopped again {measured.get('stopped_again')} | {reentry.get('verdict')}")
+            profit_lock = view.get("profit_lock")
+            if profit_lock:
+                measured = "; ".join(f"{arm} {cell.get('n')} whole windows, exit minus held {fmt(cell.get('mean_pct'))}"
+                                     for arm, cell in (profit_lock.get("measured") or {}).items()) or "none mature yet"
+                lines.append(f"- {trader} | profit lock on a direction flip (shadow, changes nothing) | "
+                             f"{profit_lock.get('rule')} | {measured} | {profit_lock.get('verdict')}")
     results = payload.get("results_lesson") or {}
     lines.extend(["", "## Results Lesson", ""])
     if results.get("status") != "ok":

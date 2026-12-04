@@ -113,6 +113,25 @@
       "change": "Η επαναγορά πέρασε το τεστ της ενότητας 8 (κρίση μία φορά): συζήτηση για επαναγορά μέσω Koulis και Miltos μετά το stop· η ενεργοποίηση είναι απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "profit_lock_flip",
+      "title": "Αλλαγή κατεύθυνσης ως φύλακας του κέρδους στις θέσεις τριμήνου (shadow)",
+      "rules_review": "section 17",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "profit_lock_shadow",
+      "timeout_seconds": 600,
+      "output": "output/paper_learning/profit_lock_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "the exit locked in more"
+      ],
+      "change": "Η έξοδος με αλλαγή κατεύθυνσης σε θέση τριμήνου που είναι σε κέρδος ≥ 1 ATR πέρασε το τεστ (κρίση μία φορά): συζήτηση για να μπει στο monitor· η ενεργοποίηση είναι απόφαση του ιδιοκτήτη, με tests"
+    },
+    {
       "id": "period_experiments_p1",
       "title": "Τα 5 πειράματα της περιόδου μέτρησης P1",
       "rules_review": "section 14",

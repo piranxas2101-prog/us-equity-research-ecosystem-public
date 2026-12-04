@@ -39,6 +39,7 @@ import flip_shadow as fs
 import gap_conflict_shadow as gc
 import news_watch as nw
 import preopen_recheck as pr
+import profit_lock_shadow as pls
 import reentry_shadow as rs
 import stop_shadow as ss
 import paper_trade_ledger as ledger
@@ -976,6 +977,15 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
                   f"{_v(registered.get('mean_excess_pct'), '%')} · συμπέρασμα: "
                   f"{rs.VERDICT_GR.get(reentry.get('verdict'), reentry.get('verdict'))}. "
                   "Ανάλυση: `output/paper_learning/reentry_shadow_latest.md`."]
+    profit_lock = evaluation.get("profit_lock_shadow") or {}
+    if profit_lock:
+        lines += ["", "## Αλλαγή κατεύθυνσης ως φύλακας του κέρδους (χωρίς εντολές)", ""]
+        for arm, cell in (profit_lock.get("arms") or {}).items():
+            mature = cell.get("all_mature") or {}
+            lines.append(f"- {pls.ARM_GR.get(arm, arm)}: γεγονότα {cell.get('events')} · ώριμα {mature.get('n')} · "
+                         f"έξοδος μείον κράτημα {_v(mature.get('mean_pct'), '%')} · συμπέρασμα: "
+                         f"{pls.VERDICT_GR.get(cell.get('verdict'), cell.get('verdict'))}.")
+        lines.append("- Ανάλυση: `output/paper_learning/profit_lock_shadow_latest.md`.")
     lines += ["", "## Σκιώδη κρατήματα πολλών ημερών (χωρίς εντολές)", "",
               "Κάθε εγγραφή κρατημένη από το άνοιγμα της συνεδρίας της για ημέρα / εβδομάδα / μήνα / τρίμηνο: fixed (ως το "
               "τέλος), atr_bracket (τα δικά της stop/take-profit) και thesis (όσο ισχύει ο λόγος, για εβδομάδα/μήνα/τρίμηνο). Μια διάρκεια μετρά μόλις υπάρχει η τελευταία της "
@@ -1052,6 +1062,8 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
     stops = ss.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons)
     # owner 2026-12-02 (F4 yes, his note): buying back after a held position's stop (measured only; Sokratis teaches it)
     reentry = rs.run(root, frames, metrics, MARGIN_PCT, fills=fills, write=write_lessons)
+    # owner 2026-12-04: the direction change as a second guard of a held position's profit (measured only)
+    profit_lock = pls.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons)
     lab_dir = root / "output" / "strategy_lab"
     lab = json.loads((lab_dir / "strategy_lab_latest.json").read_text(encoding="utf-8")) \
         if (lab_dir / "strategy_lab_latest.json").is_file() else {}
@@ -1078,8 +1090,9 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
                                                        "judged", "running_view", "verdict", "exits")}
     evaluation["reentry_shadow"] = {**{k: reentry[k] for k in ("rule", "counts", "judged", "by_agent", "verdict")},
                                     "registered": reentry["summary"][reentry["registered"]]}
+    evaluation["profit_lock_shadow"] = pls.summary(profit_lock)
     found = (proposals(evaluation) + pr.proposal(recheck) + fs.proposal(flip) + nw.proposal(news)
-             + ss.proposal(stops) + rs.proposal(reentry))
+             + ss.proposal(stops) + rs.proposal(reentry) + pls.proposal(profit_lock))
     lessons = record_lessons(root / "data" / "market_intel.db", found) if write_lessons else []
     evaluation["lesson_candidates"] = lessons
     evaluation["shadow_lessons"] = shadow_lessons(root / "data" / "market_intel.db", records)

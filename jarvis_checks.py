@@ -25,6 +25,8 @@ PRODUCERS: dict[str, list[str]] = {
     "period_experiments": ["period_experiments.py"],
     # owner 2026-12-02 (F4 yes, his note): buying back after a held position's stop, in shadow (read-only lab)
     "reentry_shadow": ["reentry_shadow.py"],
+    # owner 2026-12-04: the direction change as a second guard of a held position's profit, in shadow (read-only lab)
+    "profit_lock_shadow": ["profit_lock_shadow.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

@@ -189,6 +189,7 @@
         "output/multi_day_monitor_latest.md",
         "output/paper_learning/stop_shadow_latest.md",
         "output/paper_learning/reentry_shadow_latest.md",
+        "output/paper_learning/profit_lock_shadow_latest.md",
         "output/paper_learning/shock_exits_latest.md"
       ],
       "keywords": [

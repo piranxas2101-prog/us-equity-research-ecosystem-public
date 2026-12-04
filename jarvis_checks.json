@@ -178,6 +178,25 @@
       "change": "Ετυμηγορία της πύλης του Petros από το v2 απέναντι στη σημερινή (κρίση μία φορά): αν διάλεξε καλύτερα, συζήτηση για να γίνει η πραγματική πύλη (με tests, μετά την περίοδο μέτρησης· ο φάκελος της θεμελιώδους έρευνας είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "petros_weekly_review",
+      "title": "Η εβδομαδιαία αυτοκριτική του Petros: οι ετυμηγορίες του, η πύλη του και τα shadow του",
+      "rules_review": "section 19",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "petros_review",
+      "timeout_seconds": 300,
+      "output": "output/petros/weekly_review_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "learning"
+      ],
+      "ready_values": [
+        "would adopt a proven shadow"
+      ],
+      "change": "Ένα shadow του Petros πέρασε το δικό του τεστ και ο Petros θα το έπαιρνε (πρόβα): συζήτηση για να μπει στην πραγματική πύλη με το Claude, μετά την περίοδο μέτρησης· η απόφαση και τα όριά της είναι του ιδιοκτήτη"
+    },
+    {
       "id": "giannis_weekly_review",
       "title": "Η εβδομαδιαία αυτοκριτική του Giannis: η κατάταξή του και τα shadow του",
       "rules_review": "section 18",

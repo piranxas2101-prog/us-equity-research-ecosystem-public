@@ -792,4 +792,10 @@ A shadow counts as proven only when its own one-time pre-registered test passes 
 - Test: from 2026-12-05, per entry session (the first session that opens after the run started; the same mapping as `giannis_v2`, now shared as `giannis_v2.archived_entries`), the mean 10-session excess over SPY of three groups: what the v2 gate passes, what today's gate passes, and what the v2 gate blocks. A session counts with at least 30 names in each group. Judged once at 40 sessions: v2 gate minus today's gate >= 0.5 points with its 95% circular-block interval above 0, and the v2 gate's passes above its blocked names. Deadline 2027-04-30.
 - The verdict is locked. Jarvis check `petros_gate_v2_shadow` raises every final verdict. Making it the real gate is the owner's decision, with tests and after P1 (the packet is a release-manifest file).
 
-Next, the owner's call: Petros's own weekend review, as Giannis's.
+**Petros's weekend self-review (owner 2026-12-04: «ναι, φτιάξε και την εβδομαδιαία αυτοκριτική του Petros»; `petros_review.py`, Jarvis check `petros_weekly_review`, Saturday's nightly, `output/petros/weekly_review_<date>.md`).** As Giannis's, it covers:
+- his four verdicts per horizon, manual_review included (the outcome check's order leaves it out: `outcome_evaluator.LABEL_ORDER["petros"]` is candidate, watch, reject - noted, not changed);
+- his gate: the count-weighted median of what passes (candidate, manual_review) against what is blocked (watch, reject), whether it passed worse names, and for how many weekends in a row (unknown when either side is unknown);
+- his shadows: the v2 gate's test, the fundamental-only model's walk-forward AUC against the pre-registered 0.60, and the five-year gate and DCF;
+- plain-sentence self-critique, and "would take" only on a passed pre-registered test (the v2 gate) - a rehearsal that nothing reads.
+
+First read (dry run, 2026-12-04): at 20 sessions the gate passed +0.48% against +2.54% for the blocked names; manual_review is his worst verdict; the model's AUC is 0.586, below 0.60; the v2 gate is collecting.

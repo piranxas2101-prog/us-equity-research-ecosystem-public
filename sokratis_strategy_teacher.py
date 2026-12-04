@@ -537,6 +537,47 @@ def build_results_lesson(journal: dict[str, Any]) -> dict[str, Any]:
             "authority": "advisory_only: the trader's own playbook still decides; nothing is switched on or off"}
 
 
+# Sections fixed in code since the teacher was written (2026-04-30): the same every night, no trader response recorded
+STATIC_SINCE = "2026-04-30"
+
+
+def build_key_lessons(backdrop: dict[str, Any], paper: dict[str, Any], advice: dict[str, Any]) -> dict[str, Any]:
+    """The few lessons that stand out for each trader, above the long lists (owner 2026-12-04, Sokratis analysis):
+    a proposal proven on his own ideas (trader_advice's pre-registered test), a shadow lesson confirmed out of sample,
+    and today's market state where the five-year lab is clear for his strategies. The rest is counted, not repeated.
+    Advisory only; unknown stays unknown (no advice file: the proven list is unknown, not empty)."""
+    paper_traders = (paper or {}).get("traders") or {}
+    backdrop_traders = (backdrop or {}).get("traders") or {}
+    proven_ids = (advice or {}).get("proven")
+    out: dict[str, Any] = {}
+    for name in TRADERS:
+        view = paper_traders.get(name) or {}
+        texts = {item.get("lesson_id"): item.get("proposed_change")
+                 for key in ("waiting_lessons", "shadow_lessons") for item in view.get(key) or []}
+        if isinstance(proven_ids, dict):
+            proven = [{"lesson_id": lesson_id, "text": texts.get(lesson_id)} for lesson_id in proven_ids.get(name) or []]
+        else:
+            proven = None
+        shadow = view.get("shadow_lessons") or []
+        confirmed = [{"lesson_id": item.get("lesson_id"), "text": item.get("proposed_change"),
+                      "shadow_since": item.get("shadow_since"), "sessions_after": item.get("sessions_after")}
+                     for item in shadow if item.get("verdict") == "confirmed"]
+        market = [item for item in (backdrop_traders.get(name) or {}).get("strategies") or []
+                  if item.get("verdict") in ("works_in_state", "weak_in_state")]
+        out[name] = {
+            "proven_for_him": proven,
+            "confirmed_in_shadow": confirmed,
+            "market_state": market,
+            # no paper-learning view for him: the counts are unknown, not zero
+            "not_standing_out": {"waiting": len(view.get("waiting_lessons") or []),
+                                 "shadow_not_confirmed": len(shadow) - len(confirmed)} if view else None,
+        }
+    return {"status": "ok", "advice_session": (advice or {}).get("session_date"),
+            "advice_mode": (advice or {}).get("mode"), "market_state": (backdrop or {}).get("state"),
+            "traders": out,
+            "authority": "advisory_only: nothing reads this to trade; the trader's own playbook still decides"}
+
+
 def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = Path(args.manifest)
     backtest_path = Path(args.backtest)
@@ -570,9 +611,12 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     linked_decisions = decision_links("yankos_decisions", yankos_payload) + decision_links(
         "periklis_decisions", periklis_payload
     )
+    # the decisions are linked once, at the top (decision_links); a proposal names that list and its size instead of
+    # carrying its own copy (2026-12-04: the copies were ~14.7 of the file's 15.4 MB)
+    link_ref = {"decision_links_ref": "decision_links", "decision_link_count": len(linked_decisions)}
     for proposal in proposals:
         proposal["evidence_source_ids"] = ["strategy_manifest", "strategy_backtest"]
-        proposal["decision_links"] = linked_decisions
+        proposal.update(link_ref)
     trader_assignments = {
         "yankos": build_trader_assignment("yankos", yankos_summary, proposals, backtest_gate),
         "periklis": build_trader_assignment("periklis", periklis_summary, proposals, backtest_gate),
@@ -586,11 +630,14 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     paper_lesson = build_paper_trade_lesson(load_json(paper_path, default={}), load_json(jarvis_path, default={}))
     journal_path = Path(getattr(args, "earnings_journal", None) or "output/earnings_journal_latest.json")
     results_lesson = build_results_lesson(load_json(journal_path, default={}))
-    sources += [source_record(name, path) for name, path in (("strategy_lab", lab_path), ("macro_environment", macro_path))
+    advice_path = Path(getattr(args, "trader_advice", None) or "output/trader_advice/decisions_latest.json")
+    key_lessons = build_key_lessons(backdrop_lesson, paper_lesson, load_json(advice_path, default={}))
+    sources += [source_record(name, path) for name, path in (("strategy_lab", lab_path), ("macro_environment", macro_path),
+                                                             ("trader_advice", advice_path))
                 if path.is_file()]
     for proposal in change_proposals:
         proposal["evidence_source_ids"] = ["strategy_manifest", "strategy_backtest", "yankos_decisions", "periklis_decisions"]
-        proposal["decision_links"] = linked_decisions
+        proposal.update(link_ref)
     payload = {
         "generated_at": datetime.now(timezone.utc).astimezone().isoformat(),
         "agent_name": "sokratis",
@@ -642,6 +689,10 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "market_backdrop_lesson": backdrop_lesson,
         "paper_trade_lesson": paper_lesson,
         "results_lesson": results_lesson,
+        "key_lessons": key_lessons,
+        "static_sections": {"since": STATIC_SINCE, "sections": ["skill_proposals", "change_proposals",
+                                                                 "trader_assignments"],
+                            "note": "fixed in code, the same every night; no trader response has been recorded"},
     }
     return attach_run_context(
         payload,
@@ -659,6 +710,37 @@ def fmt(value: Any) -> str:
     return str(value)
 
 
+def render_key_lessons(key: dict[str, Any]) -> list[str]:
+    """The short section at the top of the report: what stands out for each trader (see build_key_lessons)."""
+    if key.get("status") != "ok":
+        return []
+    lines = ["## Key Lessons (what stands out; the long lists are below)", "",
+             f"- Market state: {fmt(key.get('market_state'))} · trader advice session: {fmt(key.get('advice_session'))} "
+             f"({fmt(key.get('advice_mode'))}) · {key.get('authority')}", ""]
+    for trader, view in (key.get("traders") or {}).items():
+        lines.append(f"### {trader}")
+        lines.append("")
+        proven = view.get("proven_for_him")
+        if proven is None:
+            lines.append("- Proven on his own ideas: unknown (no trader advice decisions)")
+        elif not proven:
+            lines.append("- Proven on his own ideas: none yet")
+        for item in proven or []:
+            lines.append(f"- Proven on his own ideas (trader advice test): {item.get('text') or item.get('lesson_id')}")
+        for item in view.get("confirmed_in_shadow") or []:
+            lines.append(f"- Confirmed in shadow after {fmt(item.get('sessions_after'))} sessions since "
+                         f"{item.get('shadow_since')}: {item.get('text')}")
+        for item in view.get("market_state") or []:
+            lines.append(f"- Market state: {item['strategy_side']} {item['verdict']} "
+                         f"(edge {fmt(item['edge_vs_random_pct_points'])} vs random, {item['signals']} lab signals)")
+        rest = view.get("not_standing_out")
+        lines.append("- Not standing out: unknown (no paper-learning lessons)" if rest is None else
+                     f"- Not standing out (listed below): {rest.get('waiting')} waiting, "
+                     f"{rest.get('shadow_not_confirmed')} in shadow not confirmed")
+        lines.append("")
+    return lines
+
+
 def render_markdown(payload: dict[str, Any]) -> str:
     lines = [
         "# Sokratis Strategy Teacher Report",
@@ -673,6 +755,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
         "## Workflow",
         "",
     ]
+    at = lines.index("## Workflow")  # the key lessons go right under the header, before the long sections
+    lines[at:at] = render_key_lessons(payload.get("key_lessons") or {})
     for item in payload.get("workflow", []):
         lines.append(f"- {item}")
 
@@ -723,7 +807,10 @@ def render_markdown(payload: dict[str, Any]) -> str:
     else:
         lines.append("- No Sokratis-owned strategy research notes found.")
 
-    lines.extend(["", "## Skill Proposals", ""])
+    static = payload.get("static_sections") or {}
+    static_note = (f"_Fixed in code since {static['since']}: the same every night; no trader response has been "
+                   "recorded._") if static.get("since") else None
+    lines.extend(["", "## Skill Proposals", ""] + ([static_note, ""] if static_note else []))
     for proposal in payload.get("skill_proposals", []):
         lines.append(f"### {proposal.get('skill_name')}")
         lines.append("")
@@ -733,7 +820,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         lines.append(f"- Math topics: {', '.join(proposal.get('math_topics', []))}")
         lines.append("- Blocked from broker actions: yes")
         lines.append("")
-    lines.extend(["", "## Change Proposals For Next-Day Review", ""])
+    lines.extend(["", "## Change Proposals For Next-Day Review", ""] + ([static_note, ""] if static_note else []))
     change_proposals = payload.get("change_proposals", [])
     if change_proposals:
         for item in change_proposals:
@@ -870,6 +957,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--paper-learning", default="output/paper_learning/evaluation_latest.json")
     build.add_argument("--jarvis-report", default="output/jarvis/report_latest.json")
     build.add_argument("--earnings-journal", default="output/earnings_journal_latest.json")
+    build.add_argument("--trader-advice", default="output/trader_advice/decisions_latest.json")
     build.add_argument("--out-prefix", default="output/sokratis_strategy_teacher")
     build.set_defaults(func=command_build)
     return parser

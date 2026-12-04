@@ -67,7 +67,16 @@ class SokratisRunIdentityTests(unittest.TestCase):
         self.assertEqual(payload["run_context"]["stage"], "sokratis_strategy_teacher")
         self.assertTrue(all(source["sha256"] for source in payload["source_manifest"]))
         self.assertEqual(payload["decision_links"][0]["decision_id"], "decision_1")
-        self.assertEqual(payload["skill_proposals"][0]["decision_links"][0]["ticker"], "ABC")
+        self.assertEqual(payload["decision_links"][0]["ticker"], "ABC")
+        # the decisions are linked once: a proposal names the list and its size, it carries no copy
+        for proposal in payload["skill_proposals"] + payload["change_proposals"]:
+            self.assertNotIn("decision_links", proposal)
+            self.assertEqual(proposal["decision_links_ref"], "decision_links")
+            self.assertEqual(proposal["decision_link_count"], 1)
+        for assignment in payload["trader_assignments"].values():
+            for lesson in assignment["assigned_skill_lessons"]:
+                self.assertNotIn("decision_links", lesson)
+        self.assertIn("key_lessons", payload)
 
 
 if __name__ == "__main__":

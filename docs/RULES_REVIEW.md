@@ -812,13 +812,14 @@ First read (dry run, 2026-12-04): at 20 sessions the gate passed +0.48% against 
 - Membership at 60 sessions: members (>= 70) against 40-70 +1.2% [0.5, 1.8], 6/6 years; against < 40 +4.2% [2.5, 5.6]; the stay band (55-70) against < 55 +2.8% [1.1, 4.1], 6/6. The entry and exit structure is supported.
 - Risk level at 60 sessions: Low +2.6%, Medium -0.7%, High +1.0%. Low against Medium +3.4% [1.5, 4.9], 6/6, so over five years Medium is worse; this autumn it was not. Low against High +2.4% [-1.8, 5.6], not settled; High recovers at 120 sessions (+4.3%).
 - Each flag, without against with, at 60 sessions:
-  - negative operating cash flow +5.4% [2.1, 7.8], 6/6 - the strongest;
-  - weak current ratio +2.3% [0.8, 3.9];
-  - negative free cash flow +2.3% [-0.4, 4.3];
-  - **high debt/equity reversed: -2.2% [-3.1, -1.0], 1/6** - companies over 150 did better, as in the rule lab (F-items: its rule weight is already 0);
+  - negative operating cash flow +6.0% [2.5, 8.5], 6/6 - the strongest;
+  - weak current ratio +2.2% [0.5, 4.1], 4/6;
+  - negative free cash flow +4.2% [1.1, 6.5], 5/6;
+  - **high debt/equity reversed: -1.0% [-1.8, -0.0], 2/6** - companies over 150 did slightly better, as in the rule lab (F-items: its rule weight is already 0);
+  - code review 2026-12-04: the first reading counted a flag whose own input was unknown as "without the flag" (D/E unknown for about half the rows: no SEC debt fact; FCF unknown without capex). Re-run with unknown = left out (`babis_checks`): the figures above. Debt/equity is still reversed but weaker (was -2.2% [-3.1, -1.0], 1/6) and only just clear of zero; negative FCF is now clear (was +2.3% [-0.4, 4.3]). The risk-level rows are unchanged (as live, an unknown input raises no flag);
   - price < $1 reversed (-6.3%), but only survivors are in the price store, so unreliable.
 
-Reading: Babis's membership is sound, live and over five years. His risk level is carried by cash flow and liquidity. The debt/equity flag points the wrong way and should not raise risk. Candidates after P1, the owner's call with tests: drop the debt/equity flag, and re-weigh Medium in Giannis/Petros, since over five years it is worse than Low (keep the penalty) but this autumn it was not (watch it). Classification quality is not judged by returns; the review desk had 61 open items on 2026-11-19.
+Reading: Babis's membership is sound, live and over five years. His risk level is carried by cash flow and liquidity. The debt/equity flag points the wrong way (weakly, after the review's re-run) and should not raise risk. Candidates after P1, the owner's call with tests: drop the debt/equity flag, and re-weigh Medium in Giannis/Petros, since over five years it is worse than Low (keep the penalty) but this autumn it was not (watch it). Classification quality is not judged by returns; the review desk had 61 open items on 2026-11-19.
 
 **Babis's weekend self-review (owner 2026-12-04: «φτιάξε και την εβδομαδιαία αυτοκριτική του Babis»; `babis_review.py`, Jarvis check `babis_weekly_review`, Saturday's nightly, `output/babis/weekly_review_<date>.md`).** As Giannis's and Petros's, it covers:
 - the membership bookkeeping (active members, shortlist names outside the membership, the week's additions and removals, weekends without an addition);

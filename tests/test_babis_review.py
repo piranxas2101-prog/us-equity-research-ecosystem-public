@@ -76,6 +76,18 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(review["weeks_without_additions"], 1)
         self.assertFalse(review["active_decisions_changed"])
         self.assertIn("Babis", br.render(review))
+        self.assertIn("στα πέντε χρόνια: άγνωστο", text)  # review 2026-12-04: no lab number, no five-year claim
+
+    def test_the_five_year_clause_is_read_from_the_lab(self):
+        risk = {"sessions": 20, "medians": {"Low": 0.8, "Medium": 0.7, "High": -3.5}}
+        book = {"added_7d": 1}
+
+        def critique(low_vs_medium):
+            lab = {"babis": {"low_vs_medium": {"60": low_vs_medium}}}
+            return " ".join(br.build(book=book, record=None, risk=risk, desk=None, lab=lab, history=[],
+                                     today=date(2026, 12, 5))["self_critique"])
+        self.assertIn("οι Low πήγαν καλύτερα (+3.40%", critique({"spread_pct": 3.4, "ci95_pct": [1.2, 5.6]}))
+        self.assertIn("ούτε στα πέντε χρόνια", critique({"spread_pct": 0.4, "ci95_pct": [-1.0, 1.8]}))
 
     def test_unknown_stays_unknown_and_history_counts_weeks(self):
         empty = br.build(book=br.bookkeeping(None, None, today=date(2026, 12, 5)), record=None, risk=None, desk=None,

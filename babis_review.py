@@ -152,8 +152,17 @@ def build(*, book: dict[str, Any], record: dict[str, Any] | None, risk: dict[str
                         f"{record['sessions']} συνεδρίες).")
     medians = (risk or {}).get("medians") or {}
     if medians.get("Low") is not None and medians.get("Medium") is not None             and medians["Medium"] >= medians["Low"] - SAME_POINTS:
+        # review 2026-12-04: the five-year clause is read from the lab, never written in advance
+        five = ((babis_lab.get("low_vs_medium") or {}).get("60") or {})
+        ci = five.get("ci95_pct")
+        if five.get("spread_pct") is None or not ci:
+            years = "στα πέντε χρόνια: άγνωστο"
+        elif ci[0] > 0:
+            years = f"στα πέντε χρόνια οι Low πήγαν καλύτερα ({five['spread_pct']:+.2f}% στις 60 συνεδρίες) - το παρακολουθώ"
+        else:
+            years = f"ούτε στα πέντε χρόνια υπάρχει σαφής διαφορά ({five['spread_pct']:+.2f}%, 95% {ci})"
         critique.append(f"Οι Medium μου πήγαν σχεδόν όσο οι Low αυτή την περίοδο ({medians['Medium']:+.2f} έναντι "
-                        f"{medians['Low']:+.2f}%)· στα πέντε χρόνια πήγαν χειρότερα - το παρακολουθώ.")
+                        f"{medians['Low']:+.2f}%)· {years}.")
     if medians.get("High") is not None and medians.get("Low") is not None and medians["High"] < medians["Low"]:
         critique.append(f"Οι High μου πήγαν χειρότερα από τις Low ({medians['High']:+.2f} έναντι "
                         f"{medians['Low']:+.2f}%): το High στέκει.")

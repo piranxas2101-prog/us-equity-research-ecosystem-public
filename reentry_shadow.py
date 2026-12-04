@@ -60,6 +60,7 @@ import pandas as pd
 
 import flip_shadow as fs
 import holding_shadow as hs
+import shadow_verdict_lock as vl
 import stop_shadow as ss
 import thesis_exit as te
 
@@ -289,6 +290,18 @@ def evaluate(items: list[dict[str, Any]], metrics: Callable[[list[dict[str, Any]
             "rows": items, "active_decisions_changed": False}
 
 
+FINAL = ("re-entry would have helped", "no clear gain", "deadline_insufficient")  # locked once reached
+
+
+def lock_verdict(root: Path, result: dict[str, Any], *, write: bool = True) -> dict[str, Any]:
+    """The first final verdict is kept for good (owner 2026-12-04, ``shadow_verdict_lock``); what today's data would
+    say stays beside it as ``verdict_today``."""
+    held = vl.apply(root, "reentry_shadow:" + ":".join(REGISTERED), result["verdict"], result["judged"], final=FINAL,
+                    deadline=DEADLINE.isoformat(), write=write)
+    return {**result, "verdict": held["verdict"], "judged": held["judged"], "verdict_today": held["today"],
+            "lock": held["lock"]}
+
+
 def proposal(result: dict[str, Any]) -> list[dict[str, Any]]:
     if result.get("verdict") != "re-entry would have helped":
         return []
@@ -318,6 +331,11 @@ def render(result: dict[str, Any]) -> str:
         lines += [f"Κρίθηκε σε {judged.get('known')} επαναγορές ως {judged.get('through')}: υπέρβαση "
                   f"{v(judged.get('mean_excess_pct'))}% · 95% διάστημα {v(judged.get('ci_95'))} · Wilson "
                   f"{v(judged.get('beat_spy_wilson_lower_pct'))}%.", ""]
+    if result.get("lock"):  # owner 2026-12-04: a final verdict is locked once reached
+        today = result.get("verdict_today")
+        lines += [f"Ετυμηγορία κλειδωμένη από {result['lock']['locked_at'][:10]}"
+                  + (f" (με τα σημερινά δεδομένα: {VERDICT_GR.get(today, today)})" if today != result["verdict"] else "")
+                  + ".", ""]
     lines += ["## Τα stop και τι έγινε μετά", "",
               "| stop | σύνολο | χωρίς γνωστά στοιχεία | φίλτρο | επαναγορά | καμία | άγνωστο | εκκρεμεί |",
               "|---|---|---|---|---|---|---|---|"]
@@ -402,6 +420,7 @@ def run(root: Path, frames: Frames, metrics: Callable[[list[dict[str, Any]]], di
     items = [reenter(e, frames(str(e.get("symbol") or "")), spy, shocks, board_for)
              for e in events(cases, frames, fills or {})]
     result = evaluate(items, metrics, margin_pct, today=datetime.now(NEW_YORK).date())
+    result = lock_verdict(root, result, write=write)
     if write:
         out = root / "output" / "paper_learning"
         out.mkdir(parents=True, exist_ok=True)

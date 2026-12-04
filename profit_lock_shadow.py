@@ -53,6 +53,7 @@ import pandas as pd
 
 import holding_shadow as hs
 import reentry_shadow as rs
+import shadow_verdict_lock as vl
 import stop_shadow as ss
 import thesis_exit as te
 
@@ -70,6 +71,7 @@ SINCE = date(2026, 12, 4)
 DEADLINE = date(2027, 4, 30)
 BUCKETS = (("<0", -math.inf, 0.0), ("0-1", 0.0, 1.0), ("1-2", 1.0, 2.0), (">=2", 2.0, math.inf))
 PASSED = "the exit locked in more"
+FINAL = (PASSED, "no clear gain", "deadline_insufficient")  # locked once reached (owner 2026-12-04)
 VERDICT_GR = {"collecting": f"μαζεύει δείγμα (κρίση μία φορά, στα πρώτα {JUDGE_AT} ώριμα γεγονότα από "
                             f"{SINCE.isoformat()} ή στις {DEADLINE.isoformat()})",
               "deadline_insufficient": "έφτασε η προθεσμία χωρίς αρκετό δείγμα (απόφαση του ιδιοκτήτη)",
@@ -316,6 +318,18 @@ def evaluate(events: list[dict[str, Any]], margin_pct: float, today: date | None
             "verdict": arms[REGISTERED]["verdict"], "rows": events, "active_decisions_changed": False}
 
 
+def lock_verdicts(root: Path, result: dict[str, Any], *, write: bool = True) -> dict[str, Any]:
+    """Each arm's first final verdict is kept for good (owner 2026-12-04, ``shadow_verdict_lock``); what today's data
+    would say stays beside it as ``verdict_today``."""
+    for arm in ARMS:
+        cell = result["arms"][arm]
+        held = vl.apply(root, f"profit_lock_shadow:{arm}", cell["verdict"], cell["judged"], final=FINAL,
+                        deadline=DEADLINE.isoformat(), write=write)
+        cell.update(verdict=held["verdict"], judged=held["judged"], verdict_today=held["today"], lock=held["lock"])
+    result["verdict"] = result["arms"][REGISTERED]["verdict"]
+    return result
+
+
 def summary(result: dict[str, Any]) -> dict[str, Any]:
     """What travels with the learning evaluation (no rows)."""
     return {k: result[k] for k in ("rule", "registered", "arms", "buckets", "by_agent", "verdict")}
@@ -347,8 +361,17 @@ def render(result: dict[str, Any]) -> str:
              f"Συμπέρασμα (νέος μηχανισμός, θέσεις τριμήνου): **{VERDICT_GR.get(result['verdict'], result['verdict'])}**."
              f" Κρίση μία φορά ανά σκέλος: μέση διαφορά ≥ 0.5, Wilson «η έξοδος καλύτερη» > 50% και διάστημα "
              f"{result['ci_level'] * 100:.1f}% (ολόκληρες μέρες εξόδου) πάνω από 0· μετρούν μόνο έξοδοι από "
-             f"{result['since']}.", "",
-             "## Τα τρία σκέλη", "",
+             f"{result['since']}.", ""]
+    for arm in ARMS:  # owner 2026-12-04: a final verdict is locked once reached
+        cell = result["arms"][arm]
+        if cell.get("lock"):
+            today = cell.get("verdict_today")
+            lines.append(f"- {ARM_GR[arm]}: ετυμηγορία κλειδωμένη από {cell['lock']['locked_at'][:10]}"
+                         + (f" (με τα σημερινά δεδομένα: {VERDICT_GR.get(today, today)})" if today != cell["verdict"]
+                            else "") + ".")
+    if any(result["arms"][arm].get("lock") for arm in ARMS):
+        lines.append("")
+    lines += ["## Τα τρία σκέλη", "",
              "| σκέλος | γεγονότα | πριν την καταγραφή | άγνωστα | σε εξέλιξη | ώριμα | μέρες | έξοδος % | κράτημα % | "
              "έξοδος μείον κράτημα (SPY) % | 95% διάστημα | συμπέρασμα |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for arm in ARMS:
@@ -399,6 +422,7 @@ def run(root: Path, frames: Frames, margin_pct: float, *, fills: dict[str, float
     quarter, counts = quarter_events(cases, frames, spy, board_for)
     result = evaluate(live_events(cases, frames, fills or {}, spy) + quarter, margin_pct,
                       today=datetime.now(NEW_YORK).date(), counts=counts)
+    result = lock_verdicts(root, result, write=write)
     if write:
         out = root / "output" / "paper_learning"
         out.mkdir(parents=True, exist_ok=True)

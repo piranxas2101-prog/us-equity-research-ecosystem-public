@@ -30,6 +30,11 @@ against micro caps and within the companies today's rules already score >= 60, w
 
     fundamental_lab.py                    # output/strategy_lab/fundamental_rules_latest.json/.md + fundamental_factors_latest.md
     fundamental_lab.py --paper-positions  # the closed paper positions by the composites they opened with (read-only)
+
+Giannis's score piece by piece (owner 2026-12-04, RULES_REVIEW section 18): the pieces of the live score that can be
+rebuilt from the facts filed by each month start (rule base, liquidity points, low-price and stale-report penalties,
+the partial score in the live tiers' limits) and Giannis v2 (``giannis_v2.py``), written to
+``output/strategy_lab/giannis_components_latest.md``.
 """
 from __future__ import annotations
 
@@ -46,6 +51,7 @@ from typing import Any
 
 import fundamental_factors
 import finra_short_interest
+import giannis_v2
 import insider_transactions
 
 ROOT = Path(__file__).resolve().parent
@@ -107,7 +113,11 @@ def _shares(raw: dict[str, Any], as_of: date | None) -> float | None:
 
 def _last_report(raw: dict[str, Any], as_of: date) -> date | None:
     """Date the last 10-Q/10-K (or foreign equivalent) was filed by ``as_of``, read from the facts' filings."""
-    latest = None
+    return _last_report_with_form(raw, as_of)[0]
+
+
+def _last_report_with_form(raw: dict[str, Any], as_of: date) -> tuple[date | None, str | None]:
+    latest, form = None, None
     for taxonomy in ("us-gaap", "ifrs-full"):
         for name in ("Assets", "Revenues", "NetIncomeLoss", "ProfitLoss"):
             for rows in (((raw.get("facts") or {}).get(taxonomy) or {}).get(name) or {}).get("units", {}).values():
@@ -115,8 +125,8 @@ def _last_report(raw: dict[str, Any], as_of: date) -> date | None:
                     filed = str(fact.get("filed") or "")[:10]
                     if fact.get("form") in REPORT_FORMS and filed and filed <= as_of.isoformat() and \
                             (latest is None or filed > latest):
-                        latest = filed
-    return date.fromisoformat(latest) if latest else None
+                        latest, form = filed, fact.get("form")
+    return (date.fromisoformat(latest) if latest else None), form
 
 
 def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
@@ -132,6 +142,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         return []
     index = {d: k for k, d in enumerate(days)}
     shares_now = _shares(raw, None)
+    piotroski_cache: dict[str, float | None] = {}
     out = []
     for text in starts:
         day = date.fromisoformat(text)
@@ -154,9 +165,11 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         if income and income["ttm"] and shares and income.get("end") and (day - income["end"]).days <= sfr.MAX_PERIOD_AGE_DAYS:
             pe = closes[k] * shares / income["ttm"]
         values["trailing_pe"] = pe
-        report = _last_report(raw, day)
+        report, report_form = _last_report_with_form(raw, day)
         forward = {h: (closes[k + h] / closes[k] - 1.0) if k + h < len(closes) else None for h in HORIZONS}
         factors = fundamental_factors.compute(raw, day)
+        giannis = giannis_pieces(raw, day, closes[k], shares_now, filed_shares,
+                                 (day - report).days if report else None, report_form, piotroski_cache)
         # Form 4 open-market trades (insider_transactions.py): unknown when the index does not cover the day
         insider = insider_transactions.factors(insider_trades, day, insider_coverage)
         # FINRA short interest (finra_short_interest.py): only reports published by the day; unknown otherwise
@@ -164,7 +177,8 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         finra = {name: finra[name] for name in finra_short_interest.FACTOR_NAMES}
         out.append({"ticker": ticker, "date": text, "values": values,
                     "days_since_report": (day - report).days if report else None, "forward": forward,
-                    "factors": {**factors["values"], **insider, **finra}, "factor_partial": sorted(factors["partial"]),
+                    "factors": {**factors["values"], **insider, **finra, **giannis},
+                    "factor_partial": sorted(factors["partial"]),
                     "market_cap": closes[k] * shares if shares else None})
     return out
 
@@ -390,7 +404,8 @@ def _block_interval(series: list[float], seed: int = 11) -> tuple[float, float, 
     return mean, boots[int(0.025 * BOOTSTRAP)], (boots[int(0.975 * BOOTSTRAP)]), (mean / se if se else 0.0)
 
 
-def rank_ic(rows: list[dict[str, Any]], name: str, horizon: int) -> dict[str, Any]:
+def rank_ic(rows: list[dict[str, Any]], name: str, horizon: int,
+            signs: dict[str, int] | None = None) -> dict[str, Any]:
     """Mean over dates of the Spearman correlation between the factor and the excess return, signed so that the
     literature's direction is positive; with a month-block interval and t (overlapping horizons are handled by the
     blocks, not by pretending months are independent)."""
@@ -409,16 +424,17 @@ def rank_ic(rows: list[dict[str, Any]], name: str, horizon: int) -> dict[str, An
         cov = sum((x - ma) * (y - mb) for x, y in zip(a, b))
         var = (sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) ** 0.5
         if var:
-            ics.append(FACTOR_SIGNS[name] * cov / var)
+            ics.append((signs or FACTOR_SIGNS)[name] * cov / var)
     if len(ics) < 6:
         return {"dates": len(ics), "ic": None}
     mean, low, high, t = _block_interval(ics)
     return {"dates": len(ics), "ic": round(mean, 4), "ci95": [round(low, 4), round(high, 4)], "t": round(t, 2)}
 
 
-def factor_report(rows: list[dict[str, Any]], name: str, horizon: int) -> dict[str, Any]:
+def factor_report(rows: list[dict[str, Any]], name: str, horizon: int,
+                  signs: dict[str, int] | None = None) -> dict[str, Any]:
     """Best quintile against worst (in the literature's direction), each leg against the rest, by size."""
-    good, bad = (5, 1) if FACTOR_SIGNS[name] > 0 else (1, 5)
+    good, bad = (5, 1) if (signs or FACTOR_SIGNS)[name] > 0 else (1, 5)
 
     def q(r):
         if name in EVENT_FACTORS:  # 5 = at least one event, 1 = none, None = unknown
@@ -439,7 +455,7 @@ def factor_report(rows: list[dict[str, Any]], name: str, horizon: int) -> dict[s
         "large_caps": spread(large, lambda r: q(r) == good, lambda r: q(r) == bad, horizon),
         "micro_caps": spread(small, lambda r: q(r) == good, lambda r: q(r) == bad, horizon),
         "within_rules_score_60": spread(scored, lambda r: q(r) == good, lambda r: q(r) == bad, horizon),
-        "rank_ic": rank_ic(rows, name, horizon),
+        "rank_ic": rank_ic(rows, name, horizon, signs),
     }
 
 
@@ -513,6 +529,273 @@ def render_factors(payload: dict[str, Any]) -> str:
     lines += ["", "Μερικές τιμές (χωρίς κάποιο προαιρετικό στοιχείο): " + ", ".join(
         f"{name} {report[str(MAIN_HORIZON)]['partial_share']:.0%}" for name, report in f.items()
         if report[str(MAIN_HORIZON)].get("partial_share") is not None)]
+    return "\n".join(lines) + "\n"
+
+
+# --- Giannis's score, piece by piece (owner 2026-12-04, RULES_REVIEW section 18) ---------------------------------
+# The live score (giannis_rule_based_from_shortlist.score_row) adds to the rule base (the only piece with five-year
+# evidence until now) liquidity points, a catalyst, smart money and penalties. The pieces that can be rebuilt from
+# the SEC facts filed by each month start are rebuilt the live way; the catalyst (8-K items), smart money and the
+# risk level cannot (no local history) and are left out, said so in the report. "Giannis v2" is the score from the
+# proven parts only, defined before this lab first ran (pre-registered 2026-12-04): the mean of the day's percentiles
+# of the rule score, long_quality, avoid (reversed) and the Piotroski share, with at least three of the four known.
+GIANNIS_CASH = ("CashAndCashEquivalentsAtCarryingValue",
+                "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash", "CashAndCashEquivalents")
+GIANNIS_CAPEX = ("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
+                 "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities")
+GIANNIS_OCF = ("NetCashProvidedByUsedInOperatingActivities",
+               "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+               "CashFlowsFromUsedInOperatingActivities")
+MIN_PIOTROSKI_KNOWN = giannis_v2.MIN_PIOTROSKI_KNOWN
+V2_PARTS = giannis_v2.PARTS
+GIANNIS_SIGNS = {"giannis_base": 1, "giannis_liquidity": 1, "giannis_price_penalty": -1, "giannis_stale_penalty": -1,
+                 "giannis_partial": 1, "piotroski_share": 1, "giannis_v2": 1}
+PARTIAL_TIERS = ((None, 4.5, "Avoid (< 4.5)"), (4.5, 6.0, "Speculative (4.5-6)"), (6.0, 7.5, "Selective (6-7.5)"),
+                 (7.5, None, "Core (>= 7.5)"))
+
+
+def liquidity_points(cash: float | None, debt: float | None, ocf: float | None, fcf: float | None) -> float | None:
+    """The live liquidity points (0-4): net cash 1.5, FCF 1, OCF 1, cash 0.5. As live, an unknown input gives no
+    points; with nothing known at all the points are unknown."""
+    if cash is None and debt is None and ocf is None and fcf is None:
+        return None
+    points = 0.0
+    if cash is not None and debt is not None and cash - debt > 0:
+        points += 1.5
+    points += 1.0 if fcf is not None and fcf > 0 else 0.0
+    points += 1.0 if ocf is not None and ocf > 0 else 0.0
+    points += 0.5 if cash is not None and cash > 0 else 0.0
+    return min(points, 4.0)
+
+
+def price_penalty(price: float | None) -> float | None:
+    if price is None:
+        return None
+    return 1.4 if price < 1.0 else 0.5 if price < 2.0 else 0.0
+
+
+def stale_penalty(days_since_report: int | None, form: str | None) -> float | None:
+    """The live 1.2 for a periodic report older than its form allows (``periodic_filing.freshness_limit``)."""
+    import periodic_filing
+
+    if days_since_report is None:
+        return None
+    return 1.2 if days_since_report > periodic_filing.freshness_limit(form) else 0.0
+
+
+def real_price(close: float, shares_now: float | None, shares_filed: float | None) -> float:
+    """The day's traded price: the store's closes are split-adjusted, so a later split is undone with the share
+    counts (filed that day against today's) when they differ by more than a split's ratio."""
+    if shares_now and shares_filed and not (1 / SPLIT_RATIO < shares_now / shares_filed < SPLIT_RATIO):
+        return close * shares_now / shares_filed
+    return close
+
+
+def giannis_inputs(raw: dict[str, Any], day: date) -> dict[str, float | None]:
+    """Cash, debt, operating and free cash flow (TTM) with only the facts filed by ``day``; older than a period
+    allows is unknown, never zero."""
+    import sec_fundamental_ratios as sfr
+
+    def fresh(end: date | None) -> bool:
+        return end is not None and (day - end).days <= sfr.MAX_PERIOD_AGE_DAYS
+
+    cash = sfr.instant(sfr._facts(raw, GIANNIS_CASH, day))
+    debt = sfr.instant(sfr._facts(raw, sfr.CONCEPTS["debt"], day))
+    ocf = sfr.flow(sfr._facts(raw, GIANNIS_OCF, day))
+    capex = sfr.flow(sfr._facts(raw, GIANNIS_CAPEX, day))
+    out: dict[str, float | None] = {
+        "cash": cash["val"] if cash and fresh(cash["end"]) else None,
+        "debt": debt["val"] if debt and fresh(debt["end"]) else None,
+        "ocf": ocf["ttm"] if ocf and ocf.get("ttm") is not None and fresh(ocf["end"]) else None,
+        "fcf": None}
+    if out["ocf"] is not None and capex and capex.get("ttm") is not None and sfr._near(capex["end"], ocf["end"]):
+        out["fcf"] = out["ocf"] - capex["ttm"]
+    return out
+
+
+def _filed_by(raw: dict[str, Any], day: date, concepts: set[str]) -> dict[str, Any]:
+    """The company's facts for ``concepts`` as they stood on ``day`` (filed by then)."""
+    limit = day.isoformat()
+    facts: dict[str, Any] = {}
+    for taxonomy in ("us-gaap", "ifrs-full"):
+        table = ((raw.get("facts") or {}).get(taxonomy) or {})
+        kept = {}
+        for concept in concepts & set(table):
+            units = {unit: [row for row in rows or [] if str(row.get("filed") or "")[:10] <= limit]
+                     for unit, rows in (table[concept].get("units") or {}).items()}
+            kept[concept] = {"units": units}
+        facts[taxonomy] = kept
+    return {"facts": facts}
+
+
+def piotroski_share(raw: dict[str, Any], day: date, min_known: int = MIN_PIOTROSKI_KNOWN,
+                    cache: dict[str, float | None] | None = None) -> float | None:
+    """Signals passed / signals known of Piotroski's F-score, from the annual reports filed by ``day``."""
+    import quality_factors
+
+    concepts = {name for names in quality_factors.CONCEPTS.values() for name in names}
+    annual = [str(row.get("filed") or "")[:10]
+              for taxonomy in ("us-gaap", "ifrs-full")
+              for concept in ("Assets", "NetIncomeLoss", "ProfitLoss")
+              for rows in ((((raw.get("facts") or {}).get(taxonomy) or {}).get(concept) or {}).get("units") or {}).values()
+              for row in rows or [] if row.get("form") in quality_factors.FORMS]
+    latest = max((f for f in annual if f and f <= day.isoformat()), default=None)
+    if latest is None:
+        return None
+    key = f"{latest}|{min_known}"
+    if cache is not None and key in cache:
+        result = cache[key]
+    else:
+        score = (quality_factors.compute(_filed_by(raw, day, concepts), today=day) or {}).get("piotroski") or {}
+        known, passed = score.get("known"), score.get("passed")
+        result = passed / known if known is not None and known >= min_known and passed is not None else None
+        if cache is not None:
+            cache[key] = result
+    if result is not None and (day - date.fromisoformat(latest)).days > quality_factors.MAX_AGE_DAYS:
+        return None
+    return result
+
+
+def giannis_pieces(raw: dict[str, Any], day: date, close: float, shares_now: float | None,
+                   shares_filed: float | None, days_since_report: int | None, report_form: str | None,
+                   cache: dict[str, float | None] | None = None) -> dict[str, Any]:
+    """The rebuildable pieces of the live score for one company on one day (the rule base is added later)."""
+    inputs = giannis_inputs(raw, day)
+    price = real_price(close, shares_now, shares_filed)
+    cash, debt, ocf, fcf = (inputs[k] for k in ("cash", "debt", "ocf", "fcf"))
+    return {"giannis_liquidity_raw": liquidity_points(cash, debt, ocf, fcf),
+            "giannis_price_penalty_raw": price_penalty(price),
+            "giannis_stale_penalty_raw": stale_penalty(days_since_report, report_form),
+            "piotroski_share": piotroski_share(raw, day, cache=cache),
+            "liquidity_net_cash": None if cash is None or debt is None else cash - debt > 0,
+            "liquidity_fcf": None if fcf is None else fcf > 0, "liquidity_ocf": None if ocf is None else ocf > 0,
+            "liquidity_cash": None if cash is None else cash > 0, "real_price": price}
+
+
+def add_giannis(rows: list[dict[str, Any]]) -> None:
+    """After ``analyse`` (the rule score): base points and the partial score, the live formulas."""
+    for row in rows:
+        f = row.setdefault("factors", {})
+        score = row.get("score")
+        base = None if score is None else min(max(score / 25.0, 0.0), 4.0)
+        f["giannis_base"] = base
+        f["giannis_liquidity"] = f.get("giannis_liquidity_raw")
+        f["giannis_price_penalty"] = f.get("giannis_price_penalty_raw")
+        f["giannis_stale_penalty"] = f.get("giannis_stale_penalty_raw")
+        parts = (base, f.get("giannis_liquidity_raw"), f.get("giannis_price_penalty_raw"),
+                 f.get("giannis_stale_penalty_raw"))
+        f["giannis_partial"] = None if None in parts else round(
+            min(max(parts[0] + parts[1] - parts[2] - parts[3], 0.0), 10.0), 3)
+        f["rules_score"] = score
+
+
+v2_scores = giannis_v2.v2_scores  # the same function the live shadow calls on a night's rows
+
+
+def add_v2(rows: list[dict[str, Any]]) -> None:
+    by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        by_date[row["date"]].append(row)
+    for day_rows in by_date.values():
+        items = [{**(r.get("factors") or {}), "rules_score": r.get("score")} for r in day_rows]
+        for row, value in zip(day_rows, v2_scores(items)):
+            row.setdefault("factors", {})["giannis_v2"] = value
+
+
+def _quintiles(rows: list[dict[str, Any]], names: Any) -> None:
+    by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        by_date[row["date"]].append(row)
+    for day_rows in by_date.values():
+        for name in names:
+            ranks = fundamental_factors.percentiles([(r.get("factors") or {}).get(name) for r in day_rows])
+            for row, rank in zip(day_rows, ranks):
+                row.setdefault("quintile", {})[name] = None if rank is None else min(5, int(rank * 5) + 1)
+
+
+def _price_below(row: dict[str, Any], level: float) -> bool | None:
+    price = (row.get("factors") or {}).get("real_price")
+    return None if price is None else price < level  # unknown price: in neither group
+
+
+def analyse_giannis(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    _quintiles(rows, GIANNIS_SIGNS)
+    pieces = {}
+    for name in GIANNIS_SIGNS:
+        report = {str(h): factor_report(rows, name, h, GIANNIS_SIGNS) for h in HORIZONS}
+        report["verdict"] = verdict(report)
+        pieces[name] = report
+
+    def condition(key):
+        return {str(h): spread(rows, lambda r: (r.get("factors") or {}).get(key) is True,
+                               lambda r: (r.get("factors") or {}).get(key) is False, h) for h in HORIZONS}
+
+    return {
+        "pieces": pieces,
+        "liquidity_conditions": {name: condition(f"liquidity_{name}") for name in ("net_cash", "fcf", "ocf", "cash")},
+        "price": {"under_2": {str(h): spread(rows, lambda r: _price_below(r, 2.0) is True,
+                                              lambda r: _price_below(r, 2.0) is False, h)
+                              for h in HORIZONS}},
+        "partial_tiers": {str(h): by_bucket(rows, lambda r: (r.get("factors") or {}).get("giannis_partial"),
+                                            PARTIAL_TIERS, h) for h in HORIZONS},
+        "v2_quintiles": {str(h): by_bucket(rows, lambda r: (r.get("quintile") or {}).get("giannis_v2"),
+                                           ((1, 2, "1 (χειρότερο)"), (2, 3, "2"), (3, 4, "3"), (4, 5, "4"),
+                                            (5, 6, "5 (καλύτερο)")), h) for h in HORIZONS},
+        "not_rebuilt": ["catalyst (8-K items: no local history)", "smart money (institution ownership, short float)",
+                        "risk level (Babis)", "flags and unknown-data penalties"],
+    }
+
+
+def render_giannis(payload: dict[str, Any]) -> str:
+    g = payload["giannis"]
+    names = {"giannis_base": "βάση κανόνων (0-4)", "giannis_liquidity": "ρευστότητα (0-4)",
+             "giannis_price_penalty": "ποινή χαμηλής τιμής", "giannis_stale_penalty": "ποινή παλιάς αναφοράς",
+             "giannis_partial": "μερικό σκορ (ό,τι ξαναχτίζεται)", "piotroski_share": "Piotroski (ποσοστό σημάτων)",
+             "giannis_v2": "Giannis v2 (μόνο τα αποδεδειγμένα)"}
+
+    def cell(s):
+        return "—" if s.get("spread_pct") is None else \
+            f"{s['spread_pct']:+.2f}% [{s['ci95_pct'][0]}, {s['ci95_pct'][1]}] {s['years_positive']}"
+
+    lines = [f"# Το σκορ του Giannis κομμάτι-κομμάτι: εργαστήριο πέντε ετών ({str(payload['generated_at'])[:10]})", "",
+             f"{payload['companies']} εταιρείες, {payload['observations']} παρατηρήσεις αρχής μήνα, {payload['first_date']} "
+             f"έως {payload['last_date']}. Μόνο ό,τι είχε κατατεθεί στην SEC ως εκείνη τη μέρα. Υπέρβαση = απόδοση μείον "
+             "τη διάμεσο όλων των εταιρειών της ίδιας μέρας. Μόνο έρευνα: τίποτα δεν αλλάζει σκορ, όρια ή εντολές.", "",
+             "Δεν ξαναχτίζονται (χωρίς τοπικό ιστορικό): " + "; ".join(g["not_rebuilt"]) + ".", "",
+             f"## Κάθε κομμάτι, {MAIN_HORIZON} συνεδριάσεις (θετικό = όπως το περιμένει ο Giannis)", "",
+             "| κομμάτι | κάλυψη | rank IC (t) | καλύτερο − χειρότερο 20% | μεγάλες | micro | απόφαση |",
+             "|---|---|---|---|---|---|---|"]
+    for name, report in g["pieces"].items():
+        r = report[str(MAIN_HORIZON)]
+        ic = r["rank_ic"]
+        ic_text = "—" if ic.get("ic") is None else f"{ic['ic']:+.3f} ({ic['t']})"
+        lines.append(f"| {names.get(name, name)} | {r['coverage']:.0%} | {ic_text} | {cell(r['best_vs_worst'])} | "
+                     f"{cell(r['large_caps'])} | {cell(r['micro_caps'])} | **{report['verdict']}** |")
+    lines += ["", "## Rank IC ανά ορίζοντα (t)", "", "| κομμάτι | " + " | ".join(f"{h} συν." for h in HORIZONS) + " |",
+              "|---|" + "---|" * len(HORIZONS)]
+    for name, report in g["pieces"].items():
+        lines.append(f"| {names.get(name, name)} | " + " | ".join(
+            "—" if report[str(h)]["rank_ic"].get("ic") is None
+            else f"{report[str(h)]['rank_ic']['ic']:+.3f} ({report[str(h)]['rank_ic']['t']})" for h in HORIZONS) + " |")
+    lines += ["", f"## Οι όροι της ρευστότητας, ναι έναντι όχι ({MAIN_HORIZON} συνεδριάσεις)", ""]
+    labels = {"net_cash": "καθαρά μετρητά > 0 (1.5)", "fcf": "ελεύθερη ταμειακή ροή > 0 (1)",
+              "ocf": "λειτουργική ταμειακή ροή > 0 (1)", "cash": "μετρητά > 0 (0.5)"}
+    for name, by_h in g["liquidity_conditions"].items():
+        s = by_h[str(MAIN_HORIZON)]
+        lines.append(f"- {labels[name]}: {cell(s)} (ναι {s.get('n_pass')}, όχι {s.get('n_fail')})")
+    s = g["price"]["under_2"][str(MAIN_HORIZON)]
+    lines.append(f"- τιμή κάτω από $2 έναντι πάνω: {cell(s)} (κάτω {s.get('n_pass')}, πάνω {s.get('n_fail')})")
+    for title, key in (("Το μερικό σκορ στα όρια των κατηγοριών του Giannis", "partial_tiers"),
+                       ("Giannis v2 ανά πεμπτημόριο", "v2_quintiles")):
+        lines += ["", f"## {title}, μέση υπέρβαση %", "", "| ομάδα | " + " | ".join(f"{h} συν." for h in HORIZONS) + " |",
+                  "|---|" + "---|" * len(HORIZONS)]
+        for k, bucket in enumerate(g[key][str(HORIZONS[0])]):
+            lines.append(f"| {bucket['bucket']} | " + " | ".join(
+                "—" if (b := g[key][str(h)][k])["mean_excess_pct"] is None else f"{b['mean_excess_pct']:+.2f} (n {b['n']})"
+                for h in HORIZONS) + " |")
+    lines += ["", "Το μερικό σκορ λείπει το catalyst (±2), το smart money (-0.5 έως +1) και τις ποινές ρίσκου/άγνωστων: "
+                  "τα απόλυτα όρια δεν είναι ίδια με τα ζωντανά, η σειρά όμως δείχνει αν οι κατηγορίες ταξινομούν.",
+              "Survivorship: μόνο οι σημερινές εταιρείες· οι τιμές πριν από split διορθώνονται με τις μετοχές της ημέρας."]
     return "\n".join(lines) + "\n"
 
 
@@ -650,10 +933,14 @@ def main(argv: list[str] | None = None) -> int:
                "last_date": max((r["date"] for r in rows), default=None),
                "horizons": HORIZONS, "analysis": analyse(rows, rules)}
     payload["factors"] = analyse_factors(rows)  # after analyse(): it uses the rules score of each row
+    add_giannis(rows)  # owner 2026-12-04: Giannis's score piece by piece, and v2 (after the composites)
+    add_v2(rows)
+    payload["giannis"] = analyse_giannis(rows)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "fundamental_rules_latest.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     (OUT / "fundamental_rules_latest.md").write_text(render(payload), encoding="utf-8")
     (OUT / "fundamental_factors_latest.md").write_text(render_factors(payload), encoding="utf-8")
+    (OUT / "giannis_components_latest.md").write_text(render_giannis(payload), encoding="utf-8")
     print(render(payload))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the Greek report on a cp1253 console

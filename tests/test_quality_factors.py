@@ -77,11 +77,11 @@ class QualityFactorTests(unittest.TestCase):
                                                       "giannis_beneish": "manipulation warning",
                                                       "giannis_long_quality": None, "giannis_avoid": None,
                                                       "giannis_insider_opp_buy": None,
-                                                      "giannis_finra_days_to_cover": None})
+                                                      "giannis_finra_days_to_cover": None, "giannis_v2": None})
         self.assertEqual(oe.factor_labels({}), {"giannis_piotroski": None, "giannis_altman": None, "giannis_beneish": None,
                                                 "giannis_long_quality": None, "giannis_avoid": None,
                                                 "giannis_insider_opp_buy": None,
-                                                "giannis_finra_days_to_cover": None})
+                                                "giannis_finra_days_to_cover": None, "giannis_v2": None})
 
 
 if __name__ == "__main__":

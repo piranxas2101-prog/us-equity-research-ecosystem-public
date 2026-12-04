@@ -727,3 +727,39 @@ The owner, after seven Yankos `support_bounce_swing` longs closed in profit on a
 **Verdicts locked (owner 2026-12-04).** The re-entry measurement (section 16) and the three profit-lock arms keep their first final verdict (a pass, no clear gain, or the deadline without the sample) with its judged sample in `data/shadow_verdict_locks.json` (`shadow_verdict_lock.py`); later data never change it, and what today's data would say is shown beside it for information. A deadline verdict reopens only if the owner extends the deadline in the code; re-judging a pass or a no is his call (the entry is removed by hand, with the reason in the commit). The re-entry judgement also takes whole entry sessions now, as the profit-lock arms do (owner 2026-12-04): the cut at the 30th re-entry no longer splits a day by input order; nothing judged yet.
 
 **Every shadow reaches the owner (owner 2026-12-04).** Asked that the shadow measurements notify Jarvis so he looks at them: every shadow with a verdict is a Jarvis check, listed in the daily report's «Έλεγχοι» on every pass. A final verdict - pass, no clear gain or the deadline without the sample - becomes a proposal for his yes / no / later (`reentry_after_stop` and `profit_lock_flip` now raise all three, as `flip_shadow_s8` and `news_shadow` already did; `F4_held_positions` raises every non-collecting verdict); collecting stays a report line. The FINRA short interest follow-up (section 15: the confirmatory test and step B) has a check due on 2026-12-19, after P1.
+
+## 18. Owner's decision, 2026-12-04: Giannis piece by piece, v2 in shadow, and his weekly self-review
+
+The owner turned to the fundamental agents, starting with Giannis ("ναι, από τον Giannis"; then "ναι, και τα δύο": a five-year test of every piece and a v2 score in shadow).
+
+**Live record (read-only first look, 48 entry sessions 2026-09-18..12-02, 53,360 archived rows, excess over SPY).** The live score barely ordered the stocks: rank IC ~0.02. The tiers made a hump: at 20 sessions the median Core did -0.9% against Speculative +2.6%. Core was still the worst tier within sectors (Core minus Avoid -1.0 points [-1.6, -0.4], overlapping windows). Core is 37% technology, with the highest revenue growth and margins.
+- Less penalty and larger size went with better results.
+- The rule base was slightly positive.
+- Liquidity points were negative and the catalyst gave nothing.
+- Revenue growth and margin were strongly negative this autumn, against the five-year lab: a regime, not acted on.
+- About 100 looks; one market.
+
+**Five years, point in time (`fundamental_lab.py`, `output/strategy_lab/giannis_components_latest.md`; 5,282 companies, 289,448 month-start observations, 2021-11..2026-12, excess against the day's median).** The lab rebuilds each live piece from the SEC facts filed by that day: the rule base, the liquidity points (cash, debt, operating and free cash flow), the low-price and stale-report penalties, and the partial score they add up to. The catalyst (no local 8-K item history), smart money, the risk level and the flag/unknown penalties cannot be rebuilt.
+- Rule base: rank IC +0.105 (t 8.9) at 60 sessions.
+- Liquidity points: +0.142 (t 9.1). Driven by operating cash flow > 0 (+6.0% [2.5, 8.5], 6/6 years) and free cash flow > 0 (+4.2%). Net cash > 0, worth 1.5 points, has no edge (-1.6% [-3.2, 0.6], 2/6).
+- Low-price penalty: no edge. Stocks under $2 even did better (+6.1%), but survivorship (today's companies only) makes that unreliable.
+- Stale report: small (IC +0.017).
+- Partial score: +0.138 (t 9.1). In the live tier limits Avoid < Speculative < Selective, but Core (>= 7.5, ~1,100 observations) sits below Selective (+3.6% against +4.2% at 60 sessions): a small hump at the top even over five years.
+- Piotroski share: +0.144 (t 7.6).
+- **Giannis v2: +0.159 (t 8.0), best minus worst fifth +7.5% [3.7, 10.4], 6/6 years, quintiles in order (-3.3% to +4.0%).** The best of the pieces. Its components were found on the same data, so this is the in-sample ceiling, not proof.
+
+Reading: what Giannis can be checked on works over five years. The autumn's disorder sits in the pieces with no history (catalyst, smart money, risk level), in the top of the tiers and in the market of these months. Candidates to fix after P1, each the owner's call with tests: the 1.5 points for net cash (no edge), the low-price penalty (no evidence), and Core's top limit.
+
+**Giannis v2 in shadow (`giannis_v2.py`, pre-registered 2026-12-04 before any live v2 value existed).**
+- Definition: the mean of the run's percentiles of the rule score, long_quality, avoid (reversed) and the Piotroski share. At least 3 of the 4 must be known, otherwise v2 is unknown.
+- Recording: Giannis writes `giannis_v2` (score, top 20% / middle 60% / bottom 20% label) next to his score every night and never in it. `outcome_evaluator` judges the label like every shadow factor. The lab uses the same function.
+- Test: from the first night with v2 (2026-12-05), per entry session, the 10-session excess of v2's top fifth minus its bottom fifth, against the same spread of the live `score_final`. Judged once at 40 sessions with whole windows: mean difference >= 0.5 points with a 95% block-bootstrap interval above 0, and v2's own spread above 0. Deadline 2027-04-30.
+- Jarvis check `giannis_v2_shadow` raises every final verdict. Replacing the live score stays the owner's decision, with tests, after P1.
+
+**Giannis's weekend self-review (`giannis_review.py`, Jarvis check `giannis_weekly_review`, Saturday's nightly).** The owner's words: «να τα κοιτάει κάθε τέλος της εβδομάδας και να μαθαίνει από αυτά, ώστε να ξεκινήσουμε την κριτική του ικανότητα». Every weekend Giannis writes `output/giannis/weekly_review_<date>.md` with:
+- his own tiers' record per horizon (best minus worst, and whether Core was worst and for how many weekends in a row);
+- every shadow next to his score, with its live ordering (description) and its five-year verdict;
+- plain-sentence self-critique (no model);
+- what he would take.
+
+A shadow counts as proven only when its own one-time pre-registered test passes (today: v2's test). A weekly ordering is never proof. "Would take" is a rehearsal, as with the traders' advice (owner 2026-11-30): written, nothing reads it. Wiring a proven shadow into the live score is done with Claude after P1, with the owner's yes on its bounds; Jarvis raises it.

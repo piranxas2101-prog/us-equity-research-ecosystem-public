@@ -266,7 +266,9 @@
       "title": "Θεμελιώδης έρευνα",
       "files": [
         "output/fundamental_research_packet_latest.md",
-        "output/petros_review_latest.md"
+        "output/petros_review_latest.md",
+        "output/giannis/weekly_review_latest.md",
+        "output/strategy_lab/giannis_v2_latest.md"
       ],
       "keywords": [
         "θεμελιωδ",
@@ -300,6 +302,7 @@
       "title": "Εργαστήρια",
       "files": [
         "output/strategy_lab/fundamental_factors_latest.md",
+        "output/strategy_lab/giannis_components_latest.md",
         "output/strategy_lab/results_lab_latest.md"
       ],
       "keywords": [

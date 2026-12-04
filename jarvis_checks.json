@@ -136,6 +136,46 @@
       "change": "Ετυμηγορία της εξόδου με αλλαγή κατεύθυνσης σε θέση τριμήνου σε κέρδος ≥ 1 ATR (κρίση μία φορά): αν πέρασε, συζήτηση για να μπει στο monitor (με tests)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "giannis_v2_shadow",
+      "title": "Giannis v2: σκορ μόνο από τα αποδεδειγμένα κομμάτια, δίπλα στο ζωντανό (shadow)",
+      "rules_review": "section 18",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "giannis_v2",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/giannis_v2_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "v2 ordered better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία του Giannis v2 απέναντι στο ζωντανό σκορ (κρίση μία φορά): αν ταξινόμησε καλύτερα, συζήτηση για να αντικαταστήσει το σκορ του Giannis (με tests, μετά την περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "giannis_weekly_review",
+      "title": "Η εβδομαδιαία αυτοκριτική του Giannis: η κατάταξή του και τα shadow του",
+      "rules_review": "section 18",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "giannis_review",
+      "timeout_seconds": 300,
+      "output": "output/giannis/weekly_review_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "learning"
+      ],
+      "ready_values": [
+        "would adopt a proven shadow"
+      ],
+      "change": "Ένα shadow του Giannis πέρασε το δικό του τεστ και ο Giannis θα το έπαιρνε (πρόβα): συζήτηση για να μπει στο ζωντανό σκορ με το Claude, μετά την περίοδο μέτρησης· η απόφαση και τα όριά της είναι του ιδιοκτήτη"
+    },
+    {
       "id": "finra_short_interest_s15",
       "title": "FINRA short interest: το επιβεβαιωτικό τεστ (days to cover, από 1/12) και το βήμα B για το short squeeze gate, μετά την P1",
       "rules_review": "section 15",

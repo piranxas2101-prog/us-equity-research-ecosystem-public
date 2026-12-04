@@ -12,6 +12,7 @@ from run_context import attach_run_context, resolve_run_id
 import periodic_filing
 import fundamental_factors
 import finra_short_interest
+import giannis_v2
 import insider_transactions
 import quality_factors
 import sec_fundamental_ratios
@@ -557,6 +558,14 @@ def main() -> int:
         print(f"[INFO] FINRA short interest (shadow) for {known} of {len(scored)} rows")
     except Exception as exc:  # noqa: BLE001 - shadow evidence never stops the scoring
         print(f"[WARN] FINRA short interest not computed: {type(exc).__name__}")
+    # Giannis v2 (owner 2026-12-04, giannis_v2.py, RULES_REVIEW section 18): his score from the proven parts only (rule
+    # score, long_quality, avoid, Piotroski), ranked within this run, in shadow next to the live score. Never part of
+    # the score or the tier; judged against the live score by a pre-registered test.
+    try:
+        known = giannis_v2.annotate(scored)
+        print(f"[INFO] Giannis v2 (shadow) for {known} of {len(scored)} rows")
+    except Exception as exc:  # noqa: BLE001 - shadow evidence never stops the scoring
+        print(f"[WARN] Giannis v2 not computed: {type(exc).__name__}")
     scored_sorted = sorted(scored, key=lambda x: x["score_final"], reverse=True)
     run_ts = data.get("run_timestamp") or ""
     unknown_events = [

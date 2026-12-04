@@ -47,12 +47,14 @@ LABEL_ORDER = {
     "giannis_insider_opp_buy": ("insider_opportunistic_buying", ("opportunistic buyer", "none")),
     # FINRA short interest: days to cover (finra_short_interest.py, owner 2026-12-01); fewer days is the good end
     "giannis_finra_days_to_cover": ("finra_days_to_cover", ("low (<2 days)", "middle (2-5 days)", "high (>=5 days)")),
+    # Giannis v2: his score from the proven parts only, ranked within each run (giannis_v2.py, owner 2026-12-04)
+    "giannis_v2": ("giannis_v2_score", ("top 20%", "middle 60%", "bottom 20%")),
 }
 TASKS = {"giannis": "fundamental_quality", "petros": "fundamental_synthesis",
          "giannis_piotroski": "fundamental_quality", "giannis_altman": "fundamental_quality",
          "giannis_beneish": "fundamental_quality", "giannis_long_quality": "fundamental_quality",
          "giannis_avoid": "fundamental_quality", "giannis_insider_opp_buy": "fundamental_quality",
-         "giannis_finra_days_to_cover": "fundamental_quality"}
+         "giannis_finra_days_to_cover": "fundamental_quality", "giannis_v2": "fundamental_quality"}
 SOURCE_AGENTS = ("giannis", "petros")
 
 
@@ -74,6 +76,7 @@ def factor_labels(decision: dict[str, Any]) -> dict[str, str | None]:
         "giannis_insider_opp_buy": None if buyers is None else "opportunistic buyer" if buyers > 0 else "none",
         "giannis_finra_days_to_cover": None if cover is None else "low (<2 days)" if cover < 2
         else "middle (2-5 days)" if cover < 5 else "high (>=5 days)",
+        "giannis_v2": (decision.get("giannis_v2") or {}).get("label"),
     }
 
 

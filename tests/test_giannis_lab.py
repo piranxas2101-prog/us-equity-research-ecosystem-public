@@ -1,0 +1,129 @@
+"""Owner 2026-12-04: test every piece of Giannis's score on five years, point in time, before anything changes.
+
+The live score (giannis_rule_based_from_shortlist.score_row) is the rule base + liquidity + catalyst + smart money -
+penalties; only the rule base had five-year evidence. The lab rebuilds the pieces it can from the SEC facts filed by
+each month start, and the shadow "Giannis v2" (proven parts only) the same way it will run live."""
+from __future__ import annotations
+
+from datetime import date
+import unittest
+
+import fundamental_lab as fl
+
+
+def fact(val, end, filed, start=None, form="10-Q"):
+    return {"val": val, "end": end, "filed": filed, "form": form, **({"start": start} if start else {})}
+
+
+def raw(**concepts):
+    return {"facts": {"us-gaap": {name: {"units": {"USD": rows}} for name, rows in concepts.items()}}}
+
+
+class LivePiecesTests(unittest.TestCase):
+    def test_liquidity_points_mirror_the_live_score(self):
+        self.assertEqual(fl.liquidity_points(cash=10.0, debt=5.0, ocf=3.0, fcf=1.0), 4.0)  # 1.5 + 1 + 1 + 0.5
+        self.assertEqual(fl.liquidity_points(cash=1.0, debt=5.0, ocf=-3.0, fcf=-4.0), 0.5)
+        # live: an unknown input gives no points (net cash needs both cash and debt)
+        self.assertEqual(fl.liquidity_points(cash=10.0, debt=None, ocf=None, fcf=None), 0.5)
+        self.assertIsNone(fl.liquidity_points(cash=None, debt=None, ocf=None, fcf=None))  # nothing known: unknown
+
+    def test_price_and_stale_penalties(self):
+        self.assertEqual((fl.price_penalty(0.8), fl.price_penalty(1.5), fl.price_penalty(12.0)), (1.4, 0.5, 0.0))
+        self.assertIsNone(fl.price_penalty(None))
+        self.assertEqual(fl.stale_penalty(140, "10-Q"), 1.2)
+        self.assertEqual(fl.stale_penalty(140, "20-F"), 0.0)  # a yearly filer
+        self.assertIsNone(fl.stale_penalty(None, None))
+
+    def test_the_price_of_the_day_undoes_a_later_split(self):
+        # 1:20 reverse split later: the adjusted close shows 10.0, the real price that day was 0.5
+        self.assertAlmostEqual(fl.real_price(10.0, shares_now=5e6, shares_filed=1e8), 0.5)
+        self.assertEqual(fl.real_price(10.0, shares_now=1.05e8, shares_filed=1e8), 10.0)  # no split
+        self.assertEqual(fl.real_price(10.0, shares_now=None, shares_filed=1e8), 10.0)
+
+    def test_inputs_use_only_the_facts_filed_by_the_day(self):
+        facts = raw(
+            CashAndCashEquivalentsAtCarryingValue=[fact(50.0, "2024-03-31", "2024-05-01"),
+                                                   fact(80.0, "2024-06-30", "2024-08-01")],
+            LongTermDebt=[fact(30.0, "2024-03-31", "2024-05-01")],
+            NetCashProvidedByUsedInOperatingActivities=[
+                fact(40.0, "2023-12-31", "2024-02-20", start="2023-01-01", form="10-K")],
+            PaymentsToAcquirePropertyPlantAndEquipment=[
+                fact(15.0, "2023-12-31", "2024-02-20", start="2023-01-01", form="10-K")])
+        early = fl.giannis_inputs(facts, date(2024, 6, 3))
+        self.assertEqual((early["cash"], early["debt"], early["ocf"], early["fcf"]), (50.0, 30.0, 40.0, 25.0))
+        self.assertEqual(fl.giannis_inputs(facts, date(2024, 9, 3))["cash"], 80.0)
+        self.assertIsNone(fl.giannis_inputs(facts, date(2024, 1, 2))["cash"])  # nothing filed yet
+        self.assertIsNone(fl.giannis_inputs(facts, date(2026, 1, 2))["ocf"])   # a cash-flow statement this old
+
+    def test_piotroski_reads_only_annual_reports_filed_by_the_day(self):
+        annual = {"start": "2023-01-01", "form": "10-K"}
+        facts = raw(NetIncomeLoss=[{**fact(10.0, "2023-12-31", "2024-02-20"), **annual},
+                                   {**fact(5.0, "2022-12-31", "2023-02-20", start="2022-01-01", form="10-K")}],
+                    Assets=[fact(100.0, "2023-12-31", "2024-02-20", form="10-K"),
+                            fact(100.0, "2022-12-31", "2023-02-20", form="10-K")])
+        self.assertIsNone(fl.piotroski_share(facts, date(2023, 1, 2)))  # no annual report filed yet
+        share = fl.piotroski_share(facts, date(2024, 3, 1), min_known=2)
+        self.assertIsNotNone(share)
+        self.assertGreater(share, 0.0)
+
+
+def row(ticker, day, score, factors, forward=0.0, market_cap=1e9):
+    return {"ticker": ticker, "date": day, "score": score, "factors": dict(factors), "market_cap": market_cap,
+            "values": {}, "forward": {h: forward for h in fl.HORIZONS}}
+
+
+class ScoreTests(unittest.TestCase):
+    def test_partial_score_is_the_rebuildable_part_of_the_live_score(self):
+        rows = [row("A", "2024-01-02", 100.0, {"giannis_liquidity_raw": 4.0, "giannis_price_penalty_raw": 0.0,
+                                               "giannis_stale_penalty_raw": 0.0}),
+                row("B", "2024-01-02", 50.0, {"giannis_liquidity_raw": 1.0, "giannis_price_penalty_raw": 1.4,
+                                              "giannis_stale_penalty_raw": 1.2}),
+                row("C", "2024-01-02", None, {"giannis_liquidity_raw": 4.0, "giannis_price_penalty_raw": 0.0,
+                                              "giannis_stale_penalty_raw": 0.0})]
+        fl.add_giannis(rows)
+        self.assertEqual(rows[0]["factors"]["giannis_partial"], 8.0)        # 4 + 4
+        self.assertAlmostEqual(rows[1]["factors"]["giannis_partial"], 0.4)  # 2 + 1 - 1.4 - 1.2
+        self.assertIsNone(rows[2]["factors"]["giannis_partial"])           # no rule score: unknown, never 0
+        self.assertEqual(rows[0]["factors"]["giannis_base"], 4.0)
+
+    def test_v2_needs_three_of_its_four_parts(self):
+        day = "2024-01-02"
+        rows = [row(f"T{k}", day, 10.0 * k, {"long_quality": 10.0 * k, "avoid": 100 - 10.0 * k,
+                                             "piotroski_share": k / 10}) for k in range(10)]
+        rows.append(row("FEW", day, 50.0, {"long_quality": None, "avoid": None, "piotroski_share": 0.5}))
+        fl.add_v2(rows)
+        v2 = [r["factors"]["giannis_v2"] for r in rows]
+        self.assertIsNone(v2[-1])
+        self.assertLess(v2[0], v2[5])
+        self.assertLess(v2[5], v2[9])  # every part better: v2 higher (avoid counts reversed)
+        self.assertEqual(fl.V2_PARTS, ("rules_score", "long_quality", "avoid", "piotroski_share"))
+
+    def test_the_report_has_every_piece_and_the_live_tier_buckets(self):
+        rows = []
+        for month in range(1, 13):
+            day = f"2024-{month:02d}-01"
+            for k in range(40):
+                rows.append(row(f"T{k}", day, 2.5 * k, {
+                    "giannis_liquidity_raw": float(k % 5), "giannis_price_penalty_raw": 0.0,
+                    "giannis_stale_penalty_raw": 0.0, "long_quality": float(k), "avoid": 100.0 - k,
+                    "piotroski_share": (k % 9) / 9, "liquidity_net_cash": k % 2 == 0, "liquidity_fcf": True,
+                    "liquidity_ocf": k % 3 == 0, "liquidity_cash": True, "real_price": 1.5 if k < 5 else 20.0},
+                    forward=0.001 * k))
+        fl.add_excess(rows)
+        fl.add_giannis(rows)
+        fl.add_v2(rows)
+        report = fl.analyse_giannis(rows)
+        self.assertEqual(set(report["pieces"]), set(fl.GIANNIS_SIGNS))
+        self.assertGreater(report["pieces"]["giannis_v2"]["60"]["rank_ic"]["ic"], 0)
+        self.assertEqual([b["bucket"] for b in report["partial_tiers"]["60"]],
+                         ["Avoid (< 4.5)", "Speculative (4.5-6)", "Selective (6-7.5)", "Core (>= 7.5)"])
+        self.assertIn("net_cash", report["liquidity_conditions"])
+        self.assertIn("under_2", report["price"])
+        text = fl.render_giannis({"generated_at": "2026-12-04", "companies": 40, "observations": len(rows),
+                                  "first_date": "2024-01-01", "last_date": "2024-12-01", "giannis": report})
+        self.assertIn("Giannis", text)
+        self.assertIn("v2", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

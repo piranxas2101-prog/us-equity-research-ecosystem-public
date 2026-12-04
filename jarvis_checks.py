@@ -27,6 +27,10 @@ PRODUCERS: dict[str, list[str]] = {
     "reentry_shadow": ["reentry_shadow.py"],
     # owner 2026-12-04: the direction change as a second guard of a held position's profit, in shadow (read-only lab)
     "profit_lock_shadow": ["profit_lock_shadow.py"],
+    # owner 2026-12-04: Giannis v2 (proven parts only) against the live score, pre-registered test (read-only)
+    "giannis_v2": ["giannis_v2.py"],
+    # owner 2026-12-04: Giannis's weekend self-review of his record and his shadows (read-only, writes his report)
+    "giannis_review": ["giannis_review.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

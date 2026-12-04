@@ -81,7 +81,7 @@ def build(evaluation: dict[str, Any] | None, *, gate_v2: dict[str, Any] | None, 
          "sessions": (gate_v2 or {}).get("sessions"), "v2_pass_mean": (gate_v2 or {}).get("v2_pass_mean"),
          "live_pass_mean": (gate_v2 or {}).get("live_pass_mean")},
         {"name": "model", "title": "μοντέλο θεμελιωδών (shadow)", "roc_auc": auc,
-         "meets_floor": None if auc is None else auc >= jarvis_models.MIN_AUC,
+         "floor": jarvis_models.MIN_AUC, "meets_floor": None if auc is None else auc >= jarvis_models.MIN_AUC,
          "trained_at": (model or {}).get("trained_at")},
         {"name": "gate", "title": "η πύλη μου στα πέντε χρόνια",
          "five_year_spread_pct": ((petros_lab.get("gate_pass_vs_blocked") or {}).get("60") or {}).get("spread_pct")},
@@ -102,8 +102,9 @@ def build(evaluation: dict[str, Any] | None, *, gate_v2: dict[str, Any] | None, 
                             f"{o['gate_pass_median']}%) πήγαν χειρότερα από όσα μπλόκαρα ({o['gate_blocked_median']}%)· "
                             f"{o['weeks_gate_worse']} Σαββατοκύριακα στη σειρά. Η πύλη μου δεν διαλέγει σωστά.")
             break
-    if own["20"]["medians"].get("manual_review") is not None and own["20"]["medians"]["manual_review"] == min(
-            (m for m in own["20"]["medians"].values() if m is not None), default=None):
+    known20 = [m for m in own["20"]["medians"].values() if m is not None]
+    # review 2026-12-04: "the worst" needs another known verdict to compare with; alone it is not the worst
+    if own["20"]["medians"].get("manual_review") is not None and len(known20) >= 2 and             own["20"]["medians"]["manual_review"] == min(known20):
         critique.append("Το manual_review, που περνά την πύλη, είναι η χειρότερη ετυμηγορία μου στις 20 συνεδρίες.")
     if shadows[1]["meets_floor"] is False:
         critique.append(f"Το μοντέλο μου (AUC {auc}) είναι κάτω από το όριο {jarvis_models.MIN_AUC}: δεν το "
@@ -136,7 +137,7 @@ def render(review: dict[str, Any]) -> str:
               f"- Πύλη από το Giannis v2 (το τεστ της, μία φορά): {v(s['gate_v2']['verdict'])} · συνεδρίες "
               f"{v(s['gate_v2']['sessions'])} · περνά το v2 {v(s['gate_v2']['v2_pass_mean'])} · περνά η σημερινή "
               f"{v(s['gate_v2']['live_pass_mean'])}.",
-              f"- Μοντέλο θεμελιωδών: AUC {v(s['model']['roc_auc'])} (όριο 0.60: {v(s['model']['meets_floor'])}).",
+              f"- Μοντέλο θεμελιωδών: AUC {v(s['model']['roc_auc'])} (όριο {v(s['model'].get('floor'))}: {v(s['model']['meets_floor'])}).",
               f"- Πέντε χρόνια: η πύλη μου περνά έναντι μπλοκάρει {v(s['gate']['five_year_spread_pct'])}% · η DCF μου "
               f"{v(s['dcf']['five_year'])}.", "", "## Τι θα έπαιρνα (πρόβα: γράφεται, δεν το διαβάζει τίποτα)", ""]
     lines += [f"- {a['shadow']}: {a['change']} · {a['status']}" for a in review["would_adopt"]] or [

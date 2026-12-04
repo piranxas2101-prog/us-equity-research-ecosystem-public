@@ -176,11 +176,13 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
         finra = finra_short_interest.factors(finra_rows, day, filed_shares)
         finra = {name: finra[name] for name in finra_short_interest.FACTOR_NAMES}
         market_cap = closes[k] * shares if shares else None
-        level, flags, known = babis_risk(values.get("debt_to_equity"), values.get("current_ratio"),
-                                         giannis.get("ocf_ttm"), giannis.get("fcf_ttm"), giannis.get("real_price"))
+        inputs = (values.get("debt_to_equity"), values.get("current_ratio"), giannis.get("ocf_ttm"),
+                  giannis.get("fcf_ttm"), giannis.get("real_price"))
+        level, _, known = babis_risk(*inputs)
         giannis["babis_risk_level"], giannis["babis_risk_known"] = level, known
-        for flag in BABIS_FLAGS:
-            giannis[f"babis_flag_{flag}"] = None if level is None else flag in flags
+        # review 2026-12-04: a flag whose own input is unknown is unknown (None), not "without the flag" - the level
+        # still treats it as live does (no flag), but the flag-by-flag comparison must not count it as clean
+        giannis.update({f"babis_flag_{name}": value for name, value in babis_checks(*inputs).items()})
         giannis["petros_dcf_upside"] = dcf_upside(giannis.get("fcf_ttm"), giannis.get("cash_raw"),
                                                   giannis.get("debt_raw"), market_cap)
         out.append({"ticker": ticker, "date": text, "values": values,
@@ -778,13 +780,19 @@ BABIS_FLAGS = ("high_debt_to_equity", "weak_current_ratio", "negative_ocf", "neg
 BABIS_ENTRY, BABIS_EXIT = 70.0, 55.0
 
 
+def babis_checks(dte: float | None, current_ratio: float | None, ocf: float | None, fcf: float | None,
+                 price: float | None) -> dict[str, bool | None]:
+    """Each flag of the live rule: True, False, or None when its input is unknown."""
+    return {"high_debt_to_equity": None if dte is None else dte > 150,
+            "weak_current_ratio": None if current_ratio is None else current_ratio < 1.0,
+            "negative_ocf": None if ocf is None else ocf < 0, "negative_fcf": None if fcf is None else fcf < 0,
+            "sub_1usd_price": None if price is None else price < 1.0}
+
+
 def babis_risk(dte: float | None, current_ratio: float | None, ocf: float | None, fcf: float | None,
                price: float | None) -> tuple[str | None, list[str], int]:
     """(level, flags, inputs known): the live rule; None when no input is known at all."""
-    checks = {"high_debt_to_equity": None if dte is None else dte > 150,
-              "weak_current_ratio": None if current_ratio is None else current_ratio < 1.0,
-              "negative_ocf": None if ocf is None else ocf < 0, "negative_fcf": None if fcf is None else fcf < 0,
-              "sub_1usd_price": None if price is None else price < 1.0}
+    checks = babis_checks(dte, current_ratio, ocf, fcf, price)
     known = sum(v is not None for v in checks.values())
     flags = [name for name in BABIS_FLAGS if checks[name]]
     if not known:

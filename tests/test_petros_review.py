@@ -61,6 +61,16 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(shadows["gate"]["five_year_spread_pct"], 2.68)
         self.assertEqual(shadows["model"]["roc_auc"], 0.584)
         self.assertFalse(shadows["model"]["meets_floor"])
+        self.assertIn(f"όριο {shadows['model']['floor']}", pr.render(review))  # the floor as the code has it
+
+    def test_manual_review_alone_is_not_the_worst(self):
+        # review 2026-12-04: with no other verdict known, "the worst of my verdicts" cannot be said
+        alone = {"results": [{"agent_id": "petros", "horizon_days": 20, "ordering": "mixed",
+                              "cells": cells({"manual_review": (0.38, 10900)})}]}
+        review = pr.build(alone, gate_v2=None, lab=None, model=None, history=[], today=date(2026, 12, 5))
+        self.assertNotIn("χειρότερη ετυμηγορία", " ".join(review["self_critique"]))
+        self.assertIn("χειρότερη ετυμηγορία", " ".join(pr.build(EVALUATION, gate_v2=None, lab=None, model=None,
+                                                                  history=[], today=date(2026, 12, 5))["self_critique"]))
 
     def test_run_writes_and_keeps_history(self):
         with tempfile.TemporaryDirectory() as tmp:

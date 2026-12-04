@@ -171,6 +171,10 @@ class BabisPiecesTests(unittest.TestCase):
         level, flags, known = fl.babis_risk(dte=None, current_ratio=None, ocf=None, fcf=None, price=0.5)
         self.assertEqual((level, flags, known), ("Medium", ["sub_1usd_price"], 1))  # live: an unknown input raises no flag
         self.assertIsNone(fl.babis_risk(dte=None, current_ratio=None, ocf=None, fcf=None, price=None)[0])
+        # review 2026-12-04: flag by flag, an unknown input is unknown - never counted as "without the flag"
+        checks = fl.babis_checks(dte=None, current_ratio=1.5, ocf=-1.0, fcf=None, price=0.5)
+        self.assertEqual(checks, {"high_debt_to_equity": None, "weak_current_ratio": False, "negative_ocf": True,
+                                  "negative_fcf": None, "sub_1usd_price": True})
 
     def test_the_babis_report_has_risk_levels_flags_and_the_band(self):
         rows = []

@@ -92,6 +92,23 @@ class ReviewShadowTests(unittest.TestCase):
         petros_agent.attach_shadow(empty, None)
         self.assertIsNone(empty["ml_shadow_probability"])
 
+    def test_no_model_keeps_the_shadow_model(self):
+        """2026-12-04 fix: both nightly runners pass --no-model (no legacy model in the score); that switch also
+        dropped the fundamental-only shadow model, so no probability was recorded from 2026-11-17 to 2026-12-04."""
+        import json
+        import tempfile
+
+        import petros_agent
+
+        model, _ = pt.train_model(TrainerTests().examples(), 20, 2.0, 20, feature_set="fundamental_only")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "petros_model_fundamental_only.json"
+            path.write_text(json.dumps(model), encoding="utf-8")
+            self.assertIsNotNone(petros_agent.load_shadow_model(legacy_mixed=False, path=path))
+            self.assertIsNone(petros_agent.load_shadow_model(legacy_mixed=True, path=path))
+        source = Path(petros_agent.__file__).read_text(encoding="utf-8")
+        self.assertIn("shadow_model = load_shadow_model(legacy_mixed)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

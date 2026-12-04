@@ -163,9 +163,18 @@ def judge(spreads: list[dict[str, Any]], today: date | None = None) -> dict[str,
 
 
 def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Every archived Giannis run that carries v2: per entry session (the first session that opens after the run
-    started, the latest such run), each row's v2, live score and ``HORIZON``-session excess over SPY (open to close).
-    A row without bars for the whole window has no excess (unknown, left out)."""
+    """Every archived Giannis run that carries v2: per entry session, each row's v2, live score and excess."""
+    return archived_entries(runs_dir, frames, "giannis_rule_based_latest.json",
+                            lambda row: isinstance(row.get("giannis_v2"), dict),
+                            lambda row: {"v2": (row.get("giannis_v2") or {}).get("score"), "live": row.get("score_final")})
+
+
+def archived_entries(runs_dir: Path, frames: Frames, artifact: str, carries: Callable[[dict[str, Any]], bool],
+                     item: Callable[[dict[str, Any]], dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Per entry session (the first session that opens after the run started, the latest such run), every row of
+    ``artifact`` in runs where some row ``carries`` the shadow: ``item(row)`` plus its ``HORIZON``-session excess over
+    SPY (open to close). A row without bars for the whole window has no excess (unknown, left out). Shared by the
+    shadows that rank the archived runs (giannis_v2, petros_gate_v2)."""
     import pandas as pd
 
     spy = frames("SPY")
@@ -175,7 +184,7 @@ def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, An
     latest: dict[date, Path] = {}
     for folder in sorted(p for p in runs_dir.iterdir() if p.is_dir()) if runs_dir.is_dir() else []:
         match = RUN_NAME.match(folder.name)
-        path = folder / "artifacts" / "giannis_rule_based_latest.json"
+        path = folder / "artifacts" / artifact
         if not match or not path.is_file():
             continue
         # review 2026-12-04: the entry is the first session that opens after the run started, so a run started
@@ -191,7 +200,7 @@ def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, An
             rows = json.loads(path.read_text(encoding="utf-8")).get("results") or []
         except (OSError, ValueError):
             continue
-        if not any(isinstance(r.get("giannis_v2"), dict) for r in rows):
+        if not any(carries(r) for r in rows):
             continue
         start = sessions.index(session)
         if start + HORIZON - 1 >= len(sessions):
@@ -205,8 +214,7 @@ def entries(runs_dir: Path, frames: Frames) -> list[tuple[str, list[dict[str, An
             if frame is not None and pd.Timestamp(session) in frame.index and pd.Timestamp(end) in frame.index:
                 o, c = float(frame["Open"].loc[pd.Timestamp(session)]), float(frame["Close"].loc[pd.Timestamp(end)])
                 excess = (c / o - 1 - bench) * 100 if o > 0 else None
-            items.append({"v2": (row.get("giannis_v2") or {}).get("score"), "live": row.get("score_final"),
-                          "excess": excess})
+            items.append({**item(row), "excess": excess})
         out.append((session.isoformat(), items))
     return out
 

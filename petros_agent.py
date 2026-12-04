@@ -14,6 +14,7 @@ from typing import Any
 import market_intel_db
 import deterministic_valuation
 import petros_features
+import petros_gate_v2
 import priced_in_assessment
 import technical_setup
 import research_readiness
@@ -1054,6 +1055,14 @@ def command_review(args: argparse.Namespace) -> None:
                 "Security thesis is not decision-grade; technical review may continue but execution is blocked."
             ]
         rows.append(decision)
+    if not legacy_mixed:
+        # owner 2026-12-04 (petros_gate_v2.py, RULES_REVIEW section 19): the gate rebuilt from Giannis v2, in shadow
+        # next to today's gate; research_readiness and every verdict stay as they are
+        try:
+            known = petros_gate_v2.annotate(rows, giannis_result_rows)
+            print(f"[PETROS] v2 gate (shadow) for {known} of {len(rows)} decisions")
+        except Exception as exc:  # noqa: BLE001 - shadow evidence never stops the synthesis
+            print(f"[PETROS] v2 gate not computed: {type(exc).__name__}")
     rows_sorted = sorted(rows, key=lambda x: x["petros_score"], reverse=True)
     unknown_events = [
         event for row in rows_sorted for event in (row.get("unknown_events") or [])

@@ -157,6 +157,27 @@
       "change": "Ετυμηγορία του Giannis v2 απέναντι στο ζωντανό σκορ (κρίση μία φορά): αν ταξινόμησε καλύτερα, συζήτηση για να αντικαταστήσει το σκορ του Giannis (με tests, μετά την περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "petros_gate_v2_shadow",
+      "title": "Η πύλη του Petros από το Giannis v2, δίπλα στη σημερινή (shadow)",
+      "rules_review": "section 19",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "petros_gate_v2",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/petros_gate_v2_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "v2 gate did better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία της πύλης του Petros από το v2 απέναντι στη σημερινή (κρίση μία φορά): αν διάλεξε καλύτερα, συζήτηση για να γίνει η πραγματική πύλη (με tests, μετά την περίοδο μέτρησης· ο φάκελος της θεμελιώδους έρευνας είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
+    },
+    {
       "id": "giannis_weekly_review",
       "title": "Η εβδομαδιαία αυτοκριτική του Giannis: η κατάταξή του και τα shadow του",
       "rules_review": "section 18",

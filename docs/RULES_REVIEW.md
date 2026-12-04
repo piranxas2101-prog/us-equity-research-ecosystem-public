@@ -786,4 +786,10 @@ A shadow counts as proven only when its own one-time pre-registered test passes 
 
 **Found, not changed (the valuation feeds the gate, which reaches orders: after P1, the owner's call).** `deterministic_valuation.assess` reads an unknown cash or debt as 0 (`or 0.0`), against "unknown stays unknown".
 
-**Proposed next (owner's decision):** a Petros gate from Giannis v2 in shadow (for example, v2 top 40% with not High risk and common stock), measured against today's gate with a pre-registered test like section 18's. Then Petros's own weekend review, as Giannis's.
+**Petros's gate from Giannis v2, in shadow (owner 2026-12-04: «ναι, φτιάξε την πύλη του Petros από το v2 σε shadow»; `petros_gate_v2.py`, pre-registered before any value was recorded).**
+- The gate: a name passes when its Giannis v2 score is in the top 40% of the run's names with a known v2, it is not High risk and it is common stock (today's two conditions). Without a known v2 the name is unknown and in neither group.
+- Recording: Petros writes `petros_gate_v2` (passes, v2 score and rank, today's gate) on every decision. `research_readiness` and every verdict are untouched.
+- Test: from 2026-12-05, per entry session (the first session that opens after the run started; the same mapping as `giannis_v2`, now shared as `giannis_v2.archived_entries`), the mean 10-session excess over SPY of three groups: what the v2 gate passes, what today's gate passes, and what the v2 gate blocks. A session counts with at least 30 names in each group. Judged once at 40 sessions: v2 gate minus today's gate >= 0.5 points with its 95% circular-block interval above 0, and the v2 gate's passes above its blocked names. Deadline 2027-04-30.
+- The verdict is locked. Jarvis check `petros_gate_v2_shadow` raises every final verdict. Making it the real gate is the owner's decision, with tests and after P1 (the packet is a release-manifest file).
+
+Next, the owner's call: Petros's own weekend review, as Giannis's.

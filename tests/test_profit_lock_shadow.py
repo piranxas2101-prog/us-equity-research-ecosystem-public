@@ -199,16 +199,28 @@ class WiringTests(unittest.TestCase):
                                                                    / "jarvis_checks.json")}
         check = checks["profit_lock_flip"]
         self.assertEqual(jarvis_checks.PRODUCERS[check["producer"]], ["profit_lock_shadow.py"])
-        self.assertEqual(check["ready_values"], ["the exit locked in more"])
+        # owner 2026-12-04: every final verdict reaches him (pass, no gain, deadline), never the collecting ones
+        self.assertEqual(check["ready_values"], ["the exit locked in more", "no clear gain", "deadline_insufficient"])
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / check["output"]
             out.parent.mkdir(parents=True)
-            out.write_text(json.dumps({"verdict": "no clear gain"}), encoding="utf-8")
+            out.write_text(json.dumps({"verdict": "collecting"}), encoding="utf-8")
             self.assertEqual(jarvis_checks.run_check({**check, "producer": None}, root=Path(tmp), python="x",
                                                      deadline=0)["state"], "waiting")
-            out.write_text(json.dumps({"verdict": "the exit locked in more"}), encoding="utf-8")
-            self.assertEqual(jarvis_checks.run_check({**check, "producer": None}, root=Path(tmp), python="x",
-                                                     deadline=0)["state"], "ready")
+            for verdict in check["ready_values"]:
+                out.write_text(json.dumps({"verdict": verdict}), encoding="utf-8")
+                self.assertEqual(jarvis_checks.run_check({**check, "producer": None}, root=Path(tmp), python="x",
+                                                         deadline=0)["state"], "ready")
+
+    def test_the_finra_follow_up_is_due_after_the_period(self) -> None:
+        checks = {c["id"]: c for c in jarvis_checks.load_registry(Path(__file__).resolve().parents[1]
+                                                                   / "jarvis_checks.json")}
+        finra = checks["finra_short_interest_s15"]
+        self.assertEqual(finra["due"], {"kind": "after_date", "date": "2026-12-19"})
+        self.assertFalse(jarvis_checks.is_due(finra, today=date(2026, 12, 18), is_saturday_nightly=False,
+                                              sessions_since=lambda d: 0))
+        self.assertTrue(jarvis_checks.is_due(finra, today=date(2026, 12, 19), is_saturday_nightly=False,
+                                             sessions_since=lambda d: 0))
 
     def test_sokratis_teaches_it_as_a_measurement(self) -> None:
         section = {"rule": "κανόνας", "verdict": "collecting",

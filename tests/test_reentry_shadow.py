@@ -174,11 +174,12 @@ class WiringTests(unittest.TestCase):
                                                                    / "jarvis_checks.json")}
         check = checks["reentry_after_stop"]
         self.assertEqual(jarvis_checks.PRODUCERS[check["producer"]], ["reentry_shadow.py"])
-        self.assertEqual(check["ready_values"], ["re-entry would have helped"])
+        # owner 2026-12-04: every final verdict reaches him (pass, no gain, deadline), never the collecting ones
+        self.assertEqual(check["ready_values"], ["re-entry would have helped", "no clear gain", "deadline_insufficient"])
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / check["output"]
             out.parent.mkdir(parents=True)
-            out.write_text(json.dumps({"verdict": "no clear gain"}), encoding="utf-8")
+            out.write_text(json.dumps({"verdict": "collecting"}), encoding="utf-8")
             self.assertEqual(jarvis_checks.run_check({**check, "producer": None}, root=Path(tmp), python="x",
                                                      deadline=0)["state"], "waiting")
 

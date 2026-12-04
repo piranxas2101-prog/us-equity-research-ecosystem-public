@@ -30,8 +30,8 @@ SPY is read at the open for a flip and at the close for a shock; the held-on end
 ``SINCE`` on (the earlier ones raised the question: described, never judged), and only when no earlier event is still
 running: mean exit-minus-held >= the control margin (0.5 points), the Wilson lower bound of "the exit did better"
 above 50%, and the interval of the mean (resampling whole exit sessions; three arms, so ``1 - 0.05 / 3``) above 0.
-By ``DEADLINE`` without the sample the verdict says so. The verdict Jarvis reads is the ``quarter_flip`` one; a pass
-proposes it as a lesson candidate and switching anything on stays the owner's decision. The live arms are already live:
+By ``DEADLINE`` without the sample the verdict says so. The verdict Jarvis reads is the ``quarter_flip`` one, and he
+raises every final verdict to the owner (owner 2026-12-04); a pass proposes it as a lesson candidate and switching anything on stays the owner's decision. The live arms are already live:
 their verdict is information only. Sokratis teaches the traders the record as a measurement that changes nothing.
 """
 from __future__ import annotations

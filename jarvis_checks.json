@@ -108,9 +108,11 @@
         "collecting"
       ],
       "ready_values": [
-        "re-entry would have helped"
+        "re-entry would have helped",
+        "no clear gain",
+        "deadline_insufficient"
       ],
-      "change": "Η επαναγορά πέρασε το τεστ της ενότητας 8 (κρίση μία φορά): συζήτηση για επαναγορά μέσω Koulis και Miltos μετά το stop· η ενεργοποίηση είναι απόφαση του ιδιοκτήτη"
+      "change": "Ετυμηγορία της επαναγοράς (κρίση μία φορά, τεστ της ενότητας 8): αν πέρασε, συζήτηση για επαναγορά μέσω Koulis και Miltos μετά το stop· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
       "id": "profit_lock_flip",
@@ -127,9 +129,22 @@
         "collecting"
       ],
       "ready_values": [
-        "the exit locked in more"
+        "the exit locked in more",
+        "no clear gain",
+        "deadline_insufficient"
       ],
-      "change": "Η έξοδος με αλλαγή κατεύθυνσης σε θέση τριμήνου που είναι σε κέρδος ≥ 1 ATR πέρασε το τεστ (κρίση μία φορά): συζήτηση για να μπει στο monitor· η ενεργοποίηση είναι απόφαση του ιδιοκτήτη, με tests"
+      "change": "Ετυμηγορία της εξόδου με αλλαγή κατεύθυνσης σε θέση τριμήνου σε κέρδος ≥ 1 ATR (κρίση μία φορά): αν πέρασε, συζήτηση για να μπει στο monitor (με tests)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "finra_short_interest_s15",
+      "title": "FINRA short interest: το επιβεβαιωτικό τεστ (days to cover, από 1/12) και το βήμα B για το short squeeze gate, μετά την P1",
+      "rules_review": "section 15",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "producer": null,
+      "output": null
     },
     {
       "id": "period_experiments_p1",

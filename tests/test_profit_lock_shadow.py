@@ -117,6 +117,21 @@ class QuarterFlipTests(unittest.TestCase):
         self.assertEqual(pls.quarter_events([{**self.QUARTER, "holding_class": "month"}], frames_of(RISE), FLAT_SPY,
                                             board({"2026-11-05": FLIP}))[0], [])  # month already exits on a flip
 
+    def test_a_position_closed_first_by_another_live_rule_has_no_later_flip(self) -> None:
+        # review 2026-12-04: a thesis exit leaves at the 11/05 open; a flip that same open adds nothing
+        thesis = {**self.QUARTER, "state": "closed", "close_reason": "risk_high",
+                  "closed_at": "2026-11-05T14:31:00+00:00"}
+        found, counts = pls.quarter_events([thesis], frames_of(RISE), FLAT_SPY, board({"2026-11-05": FLIP}))
+        self.assertEqual((found, counts["closed_first"]), ([], 1))
+        # a shock exit comes in the last 15 minutes: the flip at that session's open came first
+        shock = {**thesis, "close_reason": "market_shock", "closed_at": "2026-11-05T20:50:00+00:00"}
+        found, _ = pls.quarter_events([shock], frames_of(RISE), FLAT_SPY, board({"2026-11-05": FLIP}))
+        self.assertEqual([e["exit_session"] for e in found], ["2026-11-05"])
+        # closed by another rule, but when is unknown: the position stays unknown, never a guess
+        found, counts = pls.quarter_events([{**thesis, "closed_at": None}], frames_of(RISE), FLAT_SPY,
+                                           board({"2026-11-05": FLIP}))
+        self.assertEqual((found, counts["unknown_positions"]), ([], 1))
+
     def test_after_the_live_stop_there_is_nothing_to_protect(self) -> None:
         crash = frame([(100.0, 101.0, 99.5, 100.5), (100.5, 104.0, 100.5, 103.5), (103.5, 103.5, 90.0, 91.0),
                        (91.0, 92.0, 90.0, 91.5), (92.0, 93.0, 91.0, 92.0), (92.0, 93.0, 91.0, 92.0)])
@@ -126,7 +141,7 @@ class QuarterFlipTests(unittest.TestCase):
 
 def made(arm: str, day: str, diff: float, agent: str = "yankos", mature: bool = True) -> dict:
     return {"arm": arm, "agent": agent, "symbol": "AAA", "exit_session": day, "profit_atr": 1.5,
-            "exit_minus_held_pct": diff, "mature": mature, "status": "known"}
+            "exit_minus_held_pct": diff, "mature": mature, "status": "known", "held_pct": 1.0}
 
 
 def spread(arm: str, n: int, diff: float, days: int = 10, start: int = 0) -> list[dict]:
@@ -162,6 +177,21 @@ class JudgementTests(unittest.TestCase):
     def test_an_earlier_event_still_running_holds_the_judgement(self) -> None:
         waiting = spread("quarter_flip", 30, 2.0) + [made("quarter_flip", "2026-12-08", 0.0, mature=False)]
         self.assertEqual(pls.evaluate(waiting, 0.5, today=date(2026, 12, 20))["verdict"], "collecting")
+
+    def test_an_event_that_can_never_mature_does_not_hold_the_judgement(self) -> None:
+        # review 2026-12-04: no bars for the stock -> no held-on replay; it stays unknown, it is not "running"
+        stuck = {**made("quarter_flip", "2026-12-08", 0.0, mature=False), "held_pct": None,
+                 "exit_minus_held_pct": None, "status": "unknown"}
+        arm = pls.evaluate(spread("quarter_flip", 30, 2.0) + [stuck], 0.5, today=date(2026, 12, 20))["arms"]["quarter_flip"]
+        self.assertEqual((arm["verdict"], arm["unknown"], arm["running"]), ("the exit locked in more", 1, 0))
+
+    def test_the_judged_sample_takes_whole_exit_sessions(self) -> None:
+        # 29 on ten days, then three on the eleventh: the cut at 30 would split that day by input order
+        rows = spread("quarter_flip", 29, 2.0) + [made("quarter_flip", "2026-12-21", d) for d in (5.0, -5.0, 0.0)]
+        forward = pls.evaluate(rows, 0.5, today=date(2027, 1, 5))["arms"]["quarter_flip"]["judged"]
+        backward = pls.evaluate(rows[::-1], 0.5, today=date(2027, 1, 5))["arms"]["quarter_flip"]["judged"]
+        self.assertEqual((forward["n"], forward["through"]), (32, "2026-12-21"))
+        self.assertEqual(forward, backward)
 
     def test_no_gain_and_the_lesson_only_on_a_pass(self) -> None:
         flat = pls.evaluate(spread("quarter_flip", 30, 0.1), 0.5, today=date(2027, 1, 5))

@@ -31,6 +31,12 @@ class KeyLessonsTest(unittest.TestCase):
         self.assertEqual([item["strategy_side"] for item in view["market_state"]], ["momentum_12_1 long"])
         self.assertEqual(view["not_standing_out"], {"waiting": 2, "shadow_not_confirmed": 1})
 
+    def test_a_proven_lesson_missing_from_the_paper_lists_keeps_the_words_the_trader_read(self):
+        advice = {**ADVICE, "proven": {"yankos": ["s9"], "periklis": []},
+                  "decisions": [{"agent": "yankos", "decisions": [{"lesson_id": "s9", "text": "Prefer gaps up."}]}]}
+        view = build_key_lessons(BACKDROP, PAPER, advice)["traders"]["yankos"]
+        self.assertEqual(view["proven_for_him"], [{"lesson_id": "s9", "text": "Prefer gaps up."}])
+
     def test_no_advice_file_leaves_proven_unknown_not_empty(self):
         key = build_key_lessons(BACKDROP, PAPER, {})
         self.assertIsNone(key["traders"]["yankos"]["proven_for_him"])

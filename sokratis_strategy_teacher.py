@@ -549,11 +549,16 @@ def build_key_lessons(backdrop: dict[str, Any], paper: dict[str, Any], advice: d
     paper_traders = (paper or {}).get("traders") or {}
     backdrop_traders = (backdrop or {}).get("traders") or {}
     proven_ids = (advice or {}).get("proven")
+    # the proposals' own words as the traders read them that day: the fallback when the lesson is not (or no longer)
+    # in the paper-learning lists (review 2026-12-04)
+    advice_texts = {item.get("lesson_id"): item.get("text") for row in (advice or {}).get("decisions") or []
+                    for item in row.get("decisions") or [] if item.get("text")}
     out: dict[str, Any] = {}
     for name in TRADERS:
         view = paper_traders.get(name) or {}
-        texts = {item.get("lesson_id"): item.get("proposed_change")
-                 for key in ("waiting_lessons", "shadow_lessons") for item in view.get(key) or []}
+        texts = {**advice_texts, **{item.get("lesson_id"): item.get("proposed_change")
+                                    for key in ("waiting_lessons", "shadow_lessons") for item in view.get(key) or []
+                                    if item.get("proposed_change")}}
         if isinstance(proven_ids, dict):
             proven = [{"lesson_id": lesson_id, "text": texts.get(lesson_id)} for lesson_id in proven_ids.get(name) or []]
         else:

@@ -19,7 +19,8 @@ window under the live stop alone (``stop_shadow.replay`` rule ``live``), in exce
 * ``shock_in_profit`` - the same for ``market_shock``;
 * ``quarter_flip`` - **the candidate new mechanism**: a quarter hold has no flip exit; on the first night it is at
   least ``PROFIT_ATR`` in profit at the last close and the trader's board has an opposite candidate on the stock, it
-  would leave at the next open. No board that night, or the stock not on it, is unknown: no exit (as live).
+  would leave at the next open. No board that night, or the stock not on it, is unknown: no exit (as live). A
+  position the live rules closed first (a thesis exit, a shock) has no flip after that close (review 2026-12-04).
 
 ``exit_minus_held_pct`` = exit result minus held-on result plus the SPY move between the exit point and the held-on
 end (signed with the position), all from SPY at the entry session's open: positive means the exit locked in more.
@@ -161,14 +162,19 @@ def quarter_events(cases: list[dict[str, Any]], frames: Frames, spy: pd.DataFram
                    board_for: BoardFor) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """The first night a quarter hold is ``PROFIT_ATR`` in profit with an opposite candidate on its trader's board."""
     out: list[dict[str, Any]] = []
-    counts = {"positions": 0, "unknown_positions": 0, "unknown_nights": 0}
+    counts = {"positions": 0, "unknown_positions": 0, "unknown_nights": 0, "closed_first": 0}
     for p in cases:
         if p.get("holding_class") != "quarter":
             continue
         entry, atr = _float(p.get("entry_price")), _float(p.get("atr_14_pct"))
         frame = frames(str(p.get("symbol") or ""))
         held, mature = _held_on(p, frame, entry, atr)
-        if held is None or frame is None or not entry or not atr:
+        # review 2026-12-04: a quarter hold the live rules closed (risk_high, fundamentals_weaker, a shock...) cannot
+        # flip after that close; the live stop is already in the held-on replay
+        reason = p.get("close_reason")
+        other_close = p.get("state") == "closed" and reason not in rs.REAL_STOPS
+        closed_day = rs._session(p.get("closed_at")) if other_close else None
+        if held is None or frame is None or not entry or not atr or (other_close and closed_day is None):
             counts["unknown_positions"] += 1
             continue
         counts["positions"] += 1
@@ -180,6 +186,12 @@ def quarter_events(cases: list[dict[str, Any]], frames: Frames, spy: pd.DataFram
         sign, opposite = (1.0, "short") if long else (-1.0, "long")
         symbol = str(p.get("symbol") or "").upper()
         for j in range(start + 1, last + 1):
+            day = dates[j].isoformat()
+            # a shock exit comes in the session's last 15 minutes, after a flip at that open; the thesis exits leave
+            # at the open themselves, so a flip that same open would add nothing
+            if closed_day is not None and (day > closed_day or (day == closed_day and reason != "market_shock")):
+                counts["closed_first"] += 1
+                break
             profit = sign * (c[j - 1] / entry - 1) * 100
             if profit / atr < PROFIT_ATR:
                 continue
@@ -238,17 +250,25 @@ def _stats(rows: list[dict[str, Any]], level: float = 0.95) -> dict[str, Any]:
             "ci": _cluster_ci(diffs, days, level) if diffs else None}
 
 
+def _can_mature(event: dict[str, Any]) -> bool:
+    """Still running: not mature yet, but its held-on replay exists, so a later night can complete it."""
+    return not event.get("mature") and event.get("held_pct") is not None
+
+
 def _arm(members: list[dict[str, Any]], margin_pct: float, today: date | None) -> dict[str, Any]:
     counted = [r for r in members if r.get("exit_session") and str(r["exit_session"]) >= SINCE.isoformat()]
     ready = sorted((r for r in counted if r.get("mature") and r.get("exit_minus_held_pct") is not None),
                    key=lambda r: str(r["exit_session"]))
     judged, prefix = None, None
     for n in range(JUDGE_AT, len(ready) + 1):
-        candidate = ready[:n]
+        through = str(ready[n - 1]["exit_session"])
+        # whole exit sessions (review 2026-12-04): the cut never splits a day, so the input order cannot pick
+        candidate = [r for r in ready if str(r["exit_session"]) <= through]
         if len({r["exit_session"] for r in candidate}) < MIN_DAYS:
             continue
-        through = str(candidate[-1]["exit_session"])
-        running = [r for r in counted if not r.get("mature") and str(r["exit_session"]) <= through]
+        # only an event that can still mature holds the judgement: one with no held-on replay (no bars, entry or
+        # ATR) stays unknown for good and would otherwise hold it until the deadline
+        running = [r for r in counted if _can_mature(r) and str(r["exit_session"]) <= through]
         prefix = None if running else candidate
         break
     if prefix is not None:
@@ -262,7 +282,7 @@ def _arm(members: list[dict[str, Any]], margin_pct: float, today: date | None) -
     mature = [r for r in members if r.get("mature") and r.get("exit_minus_held_pct") is not None]
     return {"events": len(members), "before_registration": len(members) - len(counted),
             "unknown": sum(r.get("exit_minus_held_pct") is None for r in members),
-            "running": sum(not r.get("mature") for r in members), "all_mature": _stats(mature),
+            "running": sum(_can_mature(r) for r in members), "all_mature": _stats(mature),
             # still running: held-on to the last stored close (information, never judged)
             "running_now": _stats([r for r in members if not r.get("mature") and r.get("exit_minus_held_pct") is not None]),
             "judged": judged, "verdict": verdict}
@@ -360,7 +380,8 @@ def render(result: dict[str, Any]) -> str:
     if counts:
         lines += ["", f"Θέσεις τριμήνου που εξετάστηκαν {counts.get('positions')} · χωρίς γνωστά στοιχεία "
                       f"{counts.get('unknown_positions')} · νύχτες σε κέρδος χωρίς πίνακα ή χωρίς τη μετοχή σε αυτόν "
-                      f"(άγνωστες, καμία έξοδος) {counts.get('unknown_nights')}."]
+                      f"(άγνωστες, καμία έξοδος) {counts.get('unknown_nights')} · έκλεισαν πρώτα από άλλον ζωντανό "
+                      f"κανόνα πριν από αλλαγή κατεύθυνσης σε κέρδος {counts.get('closed_first')}."]
     lines += ["", "## Ανά trader (αυτό που διδάσκει ο Σωκράτης)", ""]
     lines += [f"- {agent}: " + "; ".join(f"{ARM_GR[arm]} {c['n']} ώριμα, έξοδος μείον κράτημα {c['mean_pct']}%"
                                          for arm, c in cells.items())

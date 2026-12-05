@@ -73,7 +73,7 @@ def _spread(cell: pd.DataFrame, side: str, horizon: int, seed: int = 7) -> dict[
         sample: list[float] = []
         while len(sample) < len(diffs):
             start = rng.randrange(len(diffs))
-            sample += diffs[start:start + BLOCK_MONTHS]
+            sample += (diffs + diffs)[start:start + BLOCK_MONTHS]  # circular: the last months weigh as the others
         boots.append(sum(sample[:len(diffs)]) / len(diffs))
     boots.sort()
     years: dict[str, list[float]] = {}
@@ -94,7 +94,9 @@ def analyse(joined: pd.DataFrame) -> dict[str, Any]:
         cells.append({"strategy": strategy, "side": side, "signals": len(cell),
                       **{str(h): _spread(cell, side, h) for h in HORIZONS}})
     for side in ("long", "short"):
-        cell = known[known["side"] == side]
+        # review 2026-12-04: several (legacy) playbooks give the very same signal - one stock, one day, one side - so
+        # the pooled cell counts each trade once
+        cell = known[known["side"] == side].drop_duplicates(subset=["symbol", "date", "side"])
         if len(cell):
             cells.append({"strategy": "all", "side": side, "signals": len(cell),
                           **{str(h): _spread(cell, side, h) for h in HORIZONS}})

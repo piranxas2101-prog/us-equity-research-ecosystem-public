@@ -90,8 +90,13 @@ def session_stats(found: Iterable[tuple[str, list[dict[str, Any]]]]) -> list[dic
     for session, items in found:
         row: dict[str, Any] = {"session": session}
         for side in SIDES:
-            known = [i for i in items if i["direction"] == side and i.get("v2_rank") is not None
-                     and i.get("excess") is not None]
+            # review 2026-12-04: one stock picked by several playbooks or by both traders is one trade that day
+            seen: set[str] = set()
+            known = []
+            for i in items:
+                if i["direction"] == side and i.get("v2_rank") is not None and i.get("excess") is not None                         and i["ticker"] not in seen:
+                    seen.add(i["ticker"])
+                    known.append(i)
             good = [i["excess"] for i in known if (i["v2_rank"] < TOP if side == "short" else i["v2_rank"] >= 1 - TOP)]
             rest = [i["excess"] for i in known if (i["v2_rank"] >= TOP if side == "short" else i["v2_rank"] < 1 - TOP)]
             row[side] = (round(statistics.fmean(good) - statistics.fmean(rest), 3)

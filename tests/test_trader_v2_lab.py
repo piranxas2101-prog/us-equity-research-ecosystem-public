@@ -65,6 +65,15 @@ class JoinTests(unittest.TestCase):
         self.assertEqual(long_cell["verdict"], "passes")
         self.assertEqual(result["hypotheses"]["long"], "top 40% of v2 beats the rest")
 
+    def test_the_pooled_cell_counts_a_shared_signal_once(self):
+        # review 2026-12-04: legacy playbooks repeat the same signal; the pooled long cell keeps one copy
+        base = tv.join(signals(), v2_table())
+        copy = base[base["strategy"] == "momentum_12_1"].assign(strategy="copy_of_momentum")
+        result = tv.analyse(pd.concat([base, copy], ignore_index=True))
+        pooled = {c["side"]: c for c in result["cells"] if c["strategy"] == "all"}
+        alone = {c["side"]: c for c in tv.analyse(base)["cells"] if c["strategy"] == "all"}
+        self.assertEqual(pooled["long"]["signals"], alone["long"]["signals"])
+
     def test_report_in_greek(self):
         result = tv.analyse(tv.join(signals(), v2_table()))
         text = tv.render(result)

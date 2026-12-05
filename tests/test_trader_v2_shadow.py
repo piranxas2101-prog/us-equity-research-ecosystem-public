@@ -43,8 +43,10 @@ class CandidateTests(unittest.TestCase):
 
 def items(n_good, n_rest, good_x, rest_x, side):
     low = side == "short"
-    return ([{"direction": side, "v2_rank": 0.1 if low else 0.9, "excess": good_x}] * n_good
-            + [{"direction": side, "v2_rank": 0.7 if low else 0.3, "excess": rest_x}] * n_rest)
+    return ([{"ticker": f"G{side}{k}", "direction": side, "v2_rank": 0.1 if low else 0.9, "excess": good_x}
+             for k in range(n_good)]
+            + [{"ticker": f"R{side}{k}", "direction": side, "v2_rank": 0.7 if low else 0.3, "excess": rest_x}
+               for k in range(n_rest)])
 
 
 class JudgeTests(unittest.TestCase):
@@ -52,6 +54,13 @@ class JudgeTests(unittest.TestCase):
         out = ts.session_stats([("2026-12-07", items(12, 12, 2.0, -1.0, "short") + items(12, 12, 1.0, 0.0, "long"))])[0]
         self.assertEqual((out["short"], out["long"]), (3.0, 1.0))
         self.assertIsNone(ts.session_stats([("2026-12-07", items(3, 12, 2.0, -1.0, "short"))])[0]["short"])
+
+    def test_one_stock_picked_twice_is_one_trade(self):
+        # review 2026-12-04: the same stock from two playbooks (or both traders) counts once that day
+        doubled = items(12, 12, 2.0, -1.0, "short")
+        doubled += [{**doubled[0], "excess": 50.0}] * 5  # five more rows of the first good stock
+        out = ts.session_stats([("2026-12-07", doubled)])[0]
+        self.assertEqual((out["short"], out["n_short"]), (3.0, 24))
 
     def test_judged_once_shorts_primary(self):
         days = pd.bdate_range("2026-12-07", periods=ts.JUDGE_AT + 20)

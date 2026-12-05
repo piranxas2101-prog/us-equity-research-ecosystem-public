@@ -895,3 +895,5 @@ Proposed next, the owner's call: the two KPIs in shadow next to Giannis (tags li
 - The verdict is locked, and Jarvis raises every final verdict. Any filter in the traders (release-manifest files) is the owner's decision after P1.
 
 First read, 2026-12-04, before the registration date and description only: the archived runs carry the v2 parts from 2026-11-16, so only 3 sessions (11-17..11-19) have whole windows. Shorts on low v2 did -4.1 points against the other shorts, the opposite of five years, in the same autumn where Giannis's top tier was worst (section 18).
+
+**Code review 2026-12-04 (1832e31).** The pooled cells counted the legacy playbooks' identical signals more than once, and the live shadow counted a stock picked by several playbooks or both traders once per pick; both now count one trade once. Re-run of the five years: pooled shorts +2.09 [0.99, 3.14] 5/5 years on 593,596 signals (was +2.25 on 678,117), pooled longs +0.57 [-0.01, 1.17] (was +0.54); every per-strategy cell and every verdict is unchanged (six pass, as above). The live test is unchanged.

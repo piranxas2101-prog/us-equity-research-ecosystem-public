@@ -62,7 +62,9 @@ def trader_review(agent: str, evaluation: dict[str, Any] | None, *, sokratis: di
                            "beat_spy_pct": m.get("beat_spy_pct"), "status": m.get("status"),
                            "candidates_beat_spy_pct": candidates.get("beat_spy_pct")})
     tiers = [t for t in evaluation.get("strategy_tiers") or [] if t.get("agent") == agent]
-    lessons = sum(1 for lesson in (sokratis or {}).get("lessons") or [] if agent in str(lesson.get("text") or ""))
+    # review 2026-12-04: the lesson texts write "yankos" and "Yankos" alike - match without case
+    lessons = sum(1 for lesson in (sokratis or {}).get("lessons") or []
+                  if agent.lower() in str(lesson.get("text") or "").lower())
     critique = []
     for s in strategies:
         if s["status"] == "judged" and s["beat_spy_pct"] is not None and s["beat_spy_pct"] < 50:

@@ -50,6 +50,14 @@ class TraderTests(unittest.TestCase):
         self.assertEqual(review["sokratis_lessons"], 1)
         self.assertEqual((review["verdict"], review["would_adopt"]), ("learning", []))
 
+    def test_lessons_naming_him_in_any_case_count(self):
+        # review 2026-12-04: the real texts write "In yankos ..." and "Hold Yankos ..." alike
+        sokratis = {"lessons": [{"text": "In yankos support_bounce_swing (long), prefer ..."},
+                                {"text": "Hold Yankos support_bounce_swing (long) for about a week ..."},
+                                {"text": "In periklis momentum_12_1 (long), avoid ..."}]}
+        review = ar.trader_review("yankos", EVALUATION, sokratis=sokratis, v2=None, history=[], today=date(2026, 12, 5))
+        self.assertEqual(review["sokratis_lessons"], 2)
+
     def test_he_would_take_the_v2_split_only_after_its_test_passed(self):
         review = ar.trader_review("yankos", EVALUATION, sokratis=None, v2={"verdict": ts.PASSED}, history=[],
                                   today=date(2027, 2, 6))
@@ -87,6 +95,9 @@ class SokratisAndSectorTests(unittest.TestCase):
         self.assertEqual(review["tiers"], {"adequate": 3, "partial": 1, "insufficient": 1, "unknown": 1})
         self.assertEqual(review["published_change"], 70)
         self.assertIn("κανείς", " ".join(review["self_critique"]))  # nobody downstream reads the packets
+        missing = ar.sector_review({"counts": {"sector_context_published": 1170}}, None, history=[],
+                                   today=date(2026, 12, 5))
+        self.assertIn("άγνωστο εταιρείες δεν είχαν κλάδο", " ".join(missing["self_critique"]))  # never a silent 0
 
 
 class RunTests(unittest.TestCase):

@@ -911,10 +911,13 @@ def sector_kpis(raw: dict[str, Any], day: date) -> dict[str, float | None]:
         out["sbc_to_revenue"] = sbc["ttm"] / revenue["ttm"]
     cash = sfr.instant(sfr._facts(raw, GIANNIS_CASH, day))
     ocf = flow(GIANNIS_OCF)
-    if cash and fresh(cash["end"]) and ocf and ocf["ttm"] is not None and ocf["ttm"] < 0:
+    # review 2026-12-04: the cash at the end of the same period as the burn - an older balance (both may be up to
+    # 15 months "fresh") would overstate the runway of a company that has been burning since
+    if cash and ocf and ocf["ttm"] is not None and ocf["ttm"] < 0 and fundamental_factors._near(cash["end"], ocf["end"]):
         out["cash_runway_years"] = cash["val"] / -ocf["ttm"]
-    _, inventory_growth = yoy(INVENTORY)
-    if inventory_growth is not None and revenue and revenue.get("growth") is not None:
+    inventory, inventory_growth = yoy(INVENTORY)
+    # the same year for both growths (review 2026-12-04)
+    if inventory_growth is not None and revenue and revenue.get("growth") is not None             and fundamental_factors._near(inventory["end"], revenue["end"]):
         out["inventory_vs_sales"] = inventory_growth - revenue["growth"]
     out["rpo_growth"] = yoy(RPO)[1]
     premiums = flow(PREMIUMS)
@@ -934,8 +937,11 @@ def add_sector_ranks(rows: list[dict[str, Any]]) -> None:
         groups[(row["date"], _subcategory(row))].append(row)
     for (_, subcategory), group in groups.items():
         for name in SECTOR_KPI_SIGNS:
-            ranks = ([None] * len(group) if subcategory is None
-                     else fundamental_factors.percentiles([(r.get("factors") or {}).get(name) for r in group]))
+            values = [(r.get("factors") or {}).get(name) for r in group]
+            # review 2026-12-04: a rank among two or three companies is noise (0 and 1); fewer than MIN_SUB_ROWS
+            # known values that day leaves the within-subcategory rank unknown
+            enough = subcategory is not None and sum(v is not None for v in values) >= MIN_SUB_ROWS
+            ranks = fundamental_factors.percentiles(values) if enough else [None] * len(group)
             for row, rank in zip(group, ranks):
                 row.setdefault("factors", {})[f"{name}_in_sub"] = rank
 

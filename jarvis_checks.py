@@ -39,6 +39,8 @@ PRODUCERS: dict[str, list[str]] = {
     "babis_review": ["babis_review.py"],
     # owner 2026-12-04: the traders' candidates split by Giannis v2, pre-registered test (read-only lab)
     "trader_v2_shadow": ["trader_v2_shadow.py"],
+    # owner 2026-12-04: the weekend self-reviews of every remaining agent (writes their reports; reads records only)
+    "agent_reviews": ["agent_reviews.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

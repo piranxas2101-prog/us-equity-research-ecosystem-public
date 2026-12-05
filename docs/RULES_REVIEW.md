@@ -897,3 +897,20 @@ Proposed next, the owner's call: the two KPIs in shadow next to Giannis (tags li
 First read, 2026-12-04, before the registration date and description only: the archived runs carry the v2 parts from 2026-11-16, so only 3 sessions (11-17..11-19) have whole windows. Shorts on low v2 did -4.1 points against the other shorts, the opposite of five years, in the same autumn where Giannis's top tier was worst (section 18).
 
 **Code review 2026-12-04 (1832e31).** The pooled cells counted the legacy playbooks' identical signals more than once, and the live shadow counted a stock picked by several playbooks or both traders once per pick; both now count one trade once. Re-run of the five years: pooled shorts +2.09 [0.99, 3.14] 5/5 years on 593,596 signals (was +2.25 on 678,117), pooled longs +0.57 [-0.01, 1.17] (was +0.54); every per-strategy cell and every verdict is unchanged (six pass, as above). The live test is unchanged.
+
+## 23. Owner's decision, 2026-12-04: a weekend self-review for every agent
+
+(«κάνε το για όλους».) Giannis, Petros and Babis already write theirs (sections 18-20). `agent_reviews.py` (Jarvis check `agents_weekly_review`, Saturday's nightly) adds the rest. Each writes `output/<agent>/weekly_review_<date>.md` from records the ecosystem already keeps, with no new measurement, no model and no change:
+- **Yankos and Periklis:**
+  - their live strategies (mean excess over SPY, beat-SPY share, status) against their own candidates as shadow trades;
+  - their strategy-tier verdicts and the count of Sokratis's lessons for each;
+  - the v2 split of their candidates (`trader_v2_shadow`).
+  - They would take the split only after its one-time pre-registered test passes: a rehearsal, because their playbooks are release-manifest files.
+- **Koulis and Miltos:** their control check (what they left out against what they let through) and for how many weekends in a row it has said the same.
+- **Sokratis:** whether his daily proposals were right (avoid, prefer, hold a week, close the same day).
+- **The sector agents:** packets published by evidence tier and against last weekend, and the five-year verdicts of their KPIs. They also say plainly that nobody downstream reads the packets yet.
+
+First read (dry run, 2026-12-05, the evaluation after that night's run):
+- Periklis: "my `momentum_12_1` long beats SPY in only 37.2% of trades while its candidates do in 52.1% - my trades do worse than my signals".
+- Koulis and Miltos: "it does not show yet that my judgement changes the result".
+- Sokratis: "what I said to avoid did +1.06 points a day better than the rest - not right; prefer +0.40 - right".

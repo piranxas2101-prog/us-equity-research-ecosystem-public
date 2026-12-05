@@ -199,6 +199,25 @@
       "change": "Ετυμηγορία του διαχωρισμού των short υποψηφίων με το Giannis v2 (κρίση μία φορά): αν πήγε καλύτερα, συζήτηση για φίλτρο στους traders (με tests, μετά την περίοδο μέτρησης· οι traders είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "agents_weekly_review",
+      "title": "Οι εβδομαδιαίες αυτοκριτικές: Yankos, Periklis, Koulis, Miltos, Σωκράτης, agents των κλάδων",
+      "rules_review": "section 23",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "agent_reviews",
+      "timeout_seconds": 300,
+      "output": "output/agent_reviews/weekly_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "learning"
+      ],
+      "ready_values": [
+        "would adopt a proven shadow"
+      ],
+      "change": "Ένας agent θα έπαιρνε ένα shadow που πέρασε το τεστ του (πρόβα): συζήτηση με το Claude μετά την περίοδο μέτρησης· η απόφαση και τα όριά της είναι του ιδιοκτήτη"
+    },
+    {
       "id": "babis_weekly_review",
       "title": "Η εβδομαδιαία αυτοκριτική του Babis: η λίστα του, το επίπεδο ρίσκου και η κατηγοριοποίηση",
       "rules_review": "section 20",

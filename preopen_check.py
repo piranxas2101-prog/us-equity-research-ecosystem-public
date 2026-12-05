@@ -10,6 +10,10 @@ paper workflow, and writes a pre-open copy of each trader's output for it:
 * New content-bearing 8-K item after the close (results, agreements, officer changes ...; mapped by the catalyst
   taxonomy, supporting-only items and plain forms such as Form 4 ignored): candidate to watch. The business
   news is newer than the fundamental review, and its effect is unknown until the next research run reads it.
+  A filing accepted after the close but already in the nightly Fundamental Research Packet (same accession) was
+  read by the review and is no reason (bug fix 2026-12-05: the nightly runs hours after the 16:00 close, and such
+  filings were reported as unread). If what the nightly read cannot be determined, every filing after the close
+  counts as new, as before, and the row says so.
 
 The check can only take a candidate down to watch, never raise anything, and never changes scores, the
 fundamental gate, risk limits or sizing. A pre-market price or an ATR that cannot be read stays unknown and is
@@ -21,6 +25,7 @@ import argparse
 from datetime import date, datetime, time as dtime, timezone
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -97,6 +102,43 @@ def _accepted_at(value: Any) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
+def filing_key(url: Any) -> str | None:
+    """One filing's identity: its accession folder in an EDGAR archive URL, else the URL itself."""
+    text = str(url or "").strip()
+    if not text:
+        return None
+    match = re.search(r"/edgar/data/\d+/(\d{18})(?:/|$)", text)
+    return match.group(1) if match else text.lower()
+
+
+def nightly_read_filings(root: Path, payloads: dict[str, dict[str, Any]]) -> dict[str, set[str]] | None:
+    """The SEC filings the nightly research read, per ticker, from the frozen packet the traders used; ``None``
+    (unknown) when the traders' packet cannot be found, they used different ones, or its hash does not match."""
+    run_ids = {str(p.get("run_id") or "") for p in payloads.values()}
+    hashes = {str(p.get("fundamental_packet_hash") or "") for p in payloads.values()}
+    if len(run_ids) != 1 or len(hashes) != 1 or "" in run_ids or "" in hashes:
+        return None
+    path = root / "output" / f"fundamental_research_packet_{run_ids.pop()}.json"
+    try:
+        packet = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(packet, dict) or str(packet.get("packet_hash") or "") != hashes.pop():
+        return None
+    read: dict[str, set[str]] = {}
+    for thesis in packet.get("theses") or []:
+        ticker = str((thesis or {}).get("ticker") or "").upper()
+        if not ticker:
+            continue
+        keys = read.setdefault(ticker, set())
+        for evidence in thesis.get("evidence") or []:
+            if str((evidence or {}).get("source_kind") or "").startswith("sec_"):
+                key = filing_key(evidence.get("source_url"))
+                if key:
+                    keys.add(key)
+    return read
+
+
 def content_events_since(filings: Iterable[dict[str, Any]], since: datetime) -> list[dict[str, Any]]:
     """Content-bearing SEC item events of the filings accepted after ``since`` (taxonomy decides what counts)."""
     fresh = [f for f in filings if (_accepted_at(f.get("accepted")) or since) > since]
@@ -111,7 +153,8 @@ def content_events_since(filings: Iterable[dict[str, Any]], since: datetime) -> 
 
 
 def judge(row: dict[str, Any], quote: dict[str, Any] | None, reference: tuple[float | None, date | None],
-          events: list[dict[str, Any]] | None) -> dict[str, Any]:
+          events: list[dict[str, Any]] | None, already_read: list[dict[str, Any]] | None = None,
+          nightly_read_known: bool = True) -> dict[str, Any]:
     """The pre-open view of one trader row: gap, new filings, and whether a candidate stays one."""
     direction = str(row.get("trade_direction") or "").lower()
     close, session = reference
@@ -131,13 +174,20 @@ def judge(row: dict[str, Any], quote: dict[str, Any] | None, reference: tuple[fl
                            f"{GAP_ATR_MULTIPLE:g}x the 14-day ATR ({atr:.2f}%).")
     if events is None:
         notes.append("New SEC filings since the close could not be read.")
-    elif events:
-        names = ", ".join(sorted({f"{e['sec_form']} item {e['sec_item']}" for e in events}))
-        reasons.append(f"New SEC event after the last close ({names}); the fundamental review has not read it.")
+    else:
+        if already_read:
+            names = ", ".join(sorted({f"{e['sec_form']} item {e['sec_item']}" for e in already_read}))
+            notes.append(f"SEC event after the last close already read by the nightly research ({names}): no reason.")
+        if events:
+            names = ", ".join(sorted({f"{e['sec_form']} item {e['sec_item']}" for e in events}))
+            reasons.append(f"New SEC event after the last close ({names}); the fundamental review has not read it.")
+            if not nightly_read_known:
+                notes.append("What the nightly research read could not be determined: every SEC event after the "
+                             "last close counts as new.")
     candidate = str(row.get("signal_verdict") or "").lower() == "candidate"
     return {"premarket_price": price, "premarket_as_of": (quote or {}).get("as_of"), "last_close": close,
             "last_close_session": None if session is None else str(session), "gap_pct": gap, "atr_14_pct": atr,
-            "new_sec_events": events, "demote_reasons": reasons if candidate else [], "notes": notes,
+            "new_sec_events": events, "sec_events_read_by_nightly": already_read or [], "demote_reasons": reasons if candidate else [], "notes": notes,
             "decision": ("demoted_to_watch" if candidate and reasons else "kept" if candidate else "not_candidate")}
 
 
@@ -149,7 +199,8 @@ def apply(payload: dict[str, Any], views: dict[str, dict[str, Any]], *, checked_
         if view is None or str(row.get("signal_verdict") or "").lower() != "candidate":
             results.append(row)
             continue
-        row_view = judge(row, view["quote"], view["reference"], view["events"])
+        row_view = judge(row, view["quote"], view["reference"], view["events"], view.get("already_read"),
+                         view.get("nightly_read_known", True))
         updated = {**row, "preopen_check": row_view}
         if row_view["decision"] == "demoted_to_watch":
             updated["signal_verdict"] = "watch"
@@ -335,9 +386,11 @@ def with_deadline(function: Callable[[], Any], seconds: float) -> Any:
 def run(payloads: dict[str, dict[str, Any]], *, quotes: Quotes, filings: Filings | None, ciks: dict[str, int],
         price_dir: Path = phs.DEFAULT_DIR, now: datetime | None = None,
         quotes_budget: float = QUOTES_BUDGET_SECONDS, filings_budget: float = FILINGS_BUDGET_SECONDS,
-        priority: dict[str, list[str]] | None = None) -> dict[str, Any]:
+        priority: dict[str, list[str]] | None = None,
+        nightly_read: dict[str, set[str]] | None = None) -> dict[str, Any]:
     """The check. Each source has a time budget (2026-10-14: the check hung for 7.5 hours and the orders missed
-    the entry window); what is not read in time stays unknown and the nightly decision is kept."""
+    the entry window); what is not read in time stays unknown and the nightly decision is kept. ``nightly_read``:
+    the filings the nightly research read per ticker (``nightly_read_filings``); ``None`` is unknown."""
     import time
 
     now = now or datetime.now(timezone.utc)
@@ -379,7 +432,13 @@ def run(payloads: dict[str, dict[str, Any]], *, quotes: Quotes, filings: Filings
                                                   close_moment(reference[1]))
                 except Exception:  # noqa: BLE001 - unread filings stay unknown for this ticker
                     events = None
-        views[ticker] = {"quote": quote_map.get(ticker), "reference": reference, "events": events}
+        seen = None if nightly_read is None else nightly_read.get(ticker)
+        already_read: list[dict[str, Any]] = []
+        if events and seen is not None:
+            already_read = [e for e in events if filing_key(e.get("source_url")) in seen]
+            events = [e for e in events if filing_key(e.get("source_url")) not in seen]
+        views[ticker] = {"quote": quote_map.get(ticker), "reference": reference, "events": events,
+                         "already_read": already_read, "nightly_read_known": seen is not None}
     timings.update({"filings_seconds": round(time.monotonic() - filings_started, 1),
                     "filings_budget_seconds": filings_budget, "filings_not_read_over_budget": filings_cut})
     print(f"[PREOPEN] filings in {timings['filings_seconds']} s, {filings_cut} left unread over budget", flush=True)
@@ -483,8 +542,10 @@ def main(argv: list[str] | None = None) -> int:
         if agent and tickers_path.is_file():
             ciks = _ticker_to_cik(tickers_path)
             filings = sec_filings_fetcher(agent, SharedProviderRateLimiter())
+    nightly_read = nightly_read_filings(root, payloads)
+    print(f"[PREOPEN] nightly packet filings: {'unknown' if nightly_read is None else len(nightly_read)}", flush=True)
     result = run(payloads, quotes=layered_quotes(sources), filings=filings, ciks=ciks,
-                 price_dir=root / "data" / "price_history", priority=priority)
+                 price_dir=root / "data" / "price_history", priority=priority, nightly_read=nightly_read)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     pending_path.write_text(json.dumps(result["report"]["pending_unknowns"], indent=2), encoding="utf-8")
     for agent, payload in result["outputs"].items():

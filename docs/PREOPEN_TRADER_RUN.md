@@ -24,6 +24,7 @@ a report (`preopen_check_latest.json` / `.md`) and a dated copy under `output/pr
 |---|---|---|
 | Pre-market gap against the trade larger than 1x the 14-day ATR (long: price below the last close; short: above) | candidate to watch | The nightly setup assumed a price that is no longer there. One ATR is the stock's own typical daily range, so the threshold scales with each company instead of one fixed percentage. |
 | New content-bearing 8-K item accepted after the last close (taxonomy `sec_item_rules`, supporting-only items such as 9.01 and plain forms such as Form 4 ignored) | candidate to watch | The business news is newer than the fundamental review; its effect is unknown until the next research run reads it. |
+| SEC filing accepted after the last close but already in the nightly Fundamental Research Packet (same accession; the packet the traders used, hash checked) | no change, listed in the row's notes | The nightly research runs hours after the 16:00 close and has read it (bug fix 2026-12-05: on 2026-12-04, 9 of 14 SEC demotions were such filings). If the packet cannot be read, every filing after the close counts as new, as before, and the row says so. |
 | Gap in favour of the trade | no change | Entry timing after the open is Miltos' job (15-minute confirmation). |
 | Pre-market price, last close or ATR unknown; filings could not be read | no change, stated in the report | Unknown stays unknown: no gap is invented, and a missing read does not block. |
 

@@ -189,5 +189,67 @@ class RunTests(unittest.TestCase):
             self.assertIn("Έλεγχος πριν το άνοιγμα", pc.render_md(result["report"]))
 
 
+class NightlyReadTests(unittest.TestCase):
+    """2026-12-04 (owner): ALNY's 8-K 5.02, accepted after the 16:00 close but before the nightly research run, was
+    in the nightly packet, yet the check said the fundamental review had not read it and took ALNY down to watch."""
+
+    URL = "https://www.sec.gov/Archives/edgar/data/1178670/000117867026000095/alny-20261203.htm"
+    LATE_URL = "https://www.sec.gov/Archives/edgar/data/1178670/000117867026000099/alny-20261204.htm"
+
+    def filings(self, cik):
+        return [{"form": "8-K", "items": "5.02", "accepted": "2026-10-12T21:30:00Z", "filing_date": "2026-10-12",
+                 "url": self.URL}]
+
+    def run_check(self, nightly_read, filings=None):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            store(folder, {"ALNY": 100.0})
+            result = pc.run({"yankos": {"run_id": "r1", "results": [row("ALNY", "short")]}},
+                            quotes=lambda t: {"ALNY": {"price": 100.0}}, filings=filings or self.filings,
+                            ciks={"ALNY": 1178670}, price_dir=folder, now=NOW, nightly_read=nightly_read)
+        return result["outputs"]["yankos"]["results"][0]["preopen_check"]
+
+    def test_a_filing_the_nightly_already_read_is_no_reason(self):
+        check = self.run_check({"ALNY": {pc.filing_key(self.URL)}})
+        self.assertEqual(check["decision"], "kept")
+        self.assertEqual(check["new_sec_events"], [])
+        self.assertIn("already read by the nightly research", " ".join(check["notes"]))
+
+    def test_a_filing_after_the_nightly_still_demotes(self):
+        late = lambda cik: self.filings(cik) + [{"form": "8-K", "items": "2.02", "accepted": "2026-10-13T11:00:00Z",  # noqa: E731
+                                                 "filing_date": "2026-10-13", "url": self.LATE_URL}]
+        check = self.run_check({"ALNY": {pc.filing_key(self.URL)}}, filings=late)
+        self.assertEqual(check["decision"], "demoted_to_watch")
+        self.assertIn("8-K item 2.02", check["demote_reasons"][0])
+        self.assertNotIn("5.02", check["demote_reasons"][0])
+
+    def test_unknown_nightly_read_keeps_the_old_behaviour_and_says_so(self):
+        check = self.run_check(None)
+        self.assertEqual(check["decision"], "demoted_to_watch")
+        self.assertIn("8-K item 5.02", check["demote_reasons"][0])
+        self.assertIn("could not be determined", " ".join(check["notes"]))
+        absent = self.run_check({"OTHER": set()})                       # the ticker is not in the packet: unknown
+        self.assertEqual(absent["decision"], "demoted_to_watch")
+
+    def test_the_packet_is_read_only_when_it_is_the_one_the_traders_used(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "output").mkdir()
+            packet = {"packet_hash": "h1", "theses": [{"ticker": "ALNY", "evidence": [
+                {"source_kind": "sec_item", "source_url": self.URL}, {"source_kind": "price", "source_url": None}]}]}
+            (root / "output" / "fundamental_research_packet_r1.json").write_text(json.dumps(packet), encoding="utf-8")
+            payloads = {"yankos": {"run_id": "r1", "fundamental_packet_hash": "h1"},
+                        "periklis": {"run_id": "r1", "fundamental_packet_hash": "h1"}}
+            self.assertEqual(pc.nightly_read_filings(root, payloads), {"ALNY": {"000117867026000095"}})
+            payloads["periklis"]["fundamental_packet_hash"] = "other"
+            self.assertIsNone(pc.nightly_read_filings(root, payloads))        # two packets: unknown
+            payloads["periklis"]["fundamental_packet_hash"] = "h1"
+            payloads["yankos"]["fundamental_packet_hash"] = payloads["periklis"]["fundamental_packet_hash"] = "h2"
+            self.assertIsNone(pc.nightly_read_filings(root, payloads))        # hash mismatch: unknown
+            self.assertIsNone(pc.nightly_read_filings(root, {"yankos": {"run_id": "missing"}}))
+
+
 if __name__ == "__main__":
     unittest.main()

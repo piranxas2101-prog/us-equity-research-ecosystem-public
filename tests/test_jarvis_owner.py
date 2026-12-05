@@ -64,6 +64,25 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(groups["labs"]["count"], 1)
         self.assertIn("T3: βάση του όγκου", groups["labs"]["items"])
 
+    def test_code_waiting_for_review_tells_the_owner_whom_to_ask(self):
+        # owner 2026-12-05: Jarvis's code is reviewed by the "Ecosystem code review" conversation (it may fix it),
+        # then comes to the owner for the final yes/no - Jarvis says plainly when a review is waiting
+        import jarvis_coder
+        with closing(jarvis_coder._connect(self.root)) as conn:
+            conn.executemany("INSERT INTO attempts (attempt_id, task_id, status) VALUES (?,?,?)",
+                             [("20261205091500-aaaaaa", "t1", "ready_for_review"), ("old", "t0", "merged")])
+            conn.commit()
+        groups = {g["kind"]: g for g in jarvis_owner.pending(self.root)["groups"]}
+        self.assertEqual((groups["coder_review"]["count"], groups["coder_review"]["items"]),
+                         (1, ["20261205091500-aaaaaa"]))
+        text = jarvis_owner.story(jarvis_owner.pending(self.root))
+        self.assertIn("Ecosystem code review", text)
+        self.assertIn("κάνε review τον κώδικα του Jarvis 20261205091500-aaaaaa", text)
+
+    def test_no_coder_pilot_yet_is_nothing_to_review(self):
+        groups = {g["kind"]: g for g in jarvis_owner.pending(self.root)["groups"]}
+        self.assertEqual(groups["coder_review"]["count"], 0)
+
     def test_an_unreadable_source_is_unknown(self):
         (self.root / "data" / "research_registry.db").unlink()
         groups = {g["kind"]: g for g in jarvis_owner.pending(self.root)["groups"]}

@@ -230,7 +230,8 @@ def _coder_lines(section: dict[str, Any] | None) -> list[str]:
              f"{section.get('checks_passed')} · ελέγχθηκαν από το Claude {section.get('reviewed')} · καθαρές "
              f"{section.get('clean')} · {CODER_VERDICT_GR.get(section.get('verdict'), section.get('verdict'))}."]
     if section.get("waiting_review"):
-        lines.append("  - περιμένει έλεγχο από το Claude: " + ", ".join(section["waiting_review"]))
+        import jarvis_coder
+        lines.append("  - " + jarvis_coder.review_request(section["waiting_review"]))
     latest = section.get("latest") or {}
     if latest:
         speed = latest.get("speed") or {}

@@ -54,6 +54,15 @@ ROOT = Path(__file__).resolve().parent
 ATHENS = ZoneInfo("Europe/Athens")
 TASKS = Path("jarvis_coder_tasks.json")
 DB = Path("data") / "jarvis" / "coder.sqlite3"
+# owner 2026-12-05: the "Ecosystem code review" conversation reviews Jarvis's code (it may fix it: verdict "fixed"),
+# then the owner gives the final yes/no; Jarvis cannot wake a conversation, so it tells the owner whom to ask
+REVIEWER = "Ecosystem code review"
+
+
+def review_request(attempt_ids: list[str]) -> str:
+    """What the owner says, and to whom, for the attempts waiting for Claude's review."""
+    asks = ", ".join(f"«κάνε review τον κώδικα του Jarvis {a}»" for a in attempt_ids)
+    return f"περιμένει review: πες στη συνομιλία {REVIEWER} {asks}"
 PROPOSALS_DB = Path("data") / "jarvis" / "proposals.sqlite3"
 WORKTREES = Path("cache") / "jarvis_coder"
 OUT = Path("output") / "jarvis"
@@ -778,7 +787,8 @@ def render(result: dict[str, Any]) -> str:
              f"από {result['judged']} που μετρούν · συμπέρασμα: **{VERDICT_GR[result['verdict']]}** (κρίση στις "
              f"{JUDGE_AT}, χρειάζονται {MIN_CLEAN} καθαρές).", ""]
     if result["waiting_review"]:
-        lines.append("Περιμένουν έλεγχο από το Claude: " + ", ".join(result["waiting_review"]))
+        lines.append("Ο κώδικας " + review_request(result["waiting_review"]) + ". Μετά τον έλεγχο (που μπορεί να τον "
+                     "διορθώσει) έρχεται σε σένα για ναι ή όχι.")
     latest = result.get("latest") or {}
     if latest:
         speed = latest.get("speed") or {}

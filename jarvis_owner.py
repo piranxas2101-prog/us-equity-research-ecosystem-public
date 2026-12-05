@@ -5,7 +5,8 @@ Every open decision of the ecosystem in one list, read-only:
 * Jarvis's own proposals (lessons with a verdict, ready checks, the debate's veto, run resumes) - the Jarvis page;
 * classification reviews where the sources disagree - Control Center -> Έλεγχος κατηγοριοποίησης;
 * trained models still `candidate` - their promotion is the owner's (manual promotion), done with Claude;
-* due checks that have no lab yet - built with the owner and Claude.
+* due checks that have no lab yet - built with the owner and Claude;
+* Jarvis's code waiting for review - the owner asks the "Ecosystem code review" conversation (owner 2026-12-05).
 
 A source that cannot be read is reported as unknown, never as "nothing waiting".
 """
@@ -90,9 +91,21 @@ def _labs(root: Path) -> dict[str, Any]:
     return {**group, "count": len(items), "items": items}
 
 
+def _coder_review(root: Path) -> dict[str, Any]:
+    """Jarvis's code waiting for the review of the "Ecosystem code review" conversation (owner 2026-12-05). No store
+    yet means the pilot has made no attempt: nothing to review."""
+    import jarvis_coder
+
+    group = {"kind": "coder_review", "where": f"συνομιλία {jarvis_coder.REVIEWER}"}
+    rows = _query(root / jarvis_coder.DB, "SELECT attempt_id FROM attempts WHERE status='ready_for_review'"
+                                          " ORDER BY attempt_id")
+    items = [str(r[0]) for r in rows or []]
+    return {**group, "count": len(items), "items": items}
+
+
 def pending(root: Path) -> dict[str, Any]:
     groups = []
-    for build in (_proposals, _classification, _models, _labs):
+    for build in (_proposals, _classification, _models, _labs, _coder_review):
         try:
             groups.append(build(root))
         except Exception as exc:  # noqa: BLE001 - one unreadable source stays unknown, the rest still show
@@ -106,7 +119,8 @@ def _phrase(group: dict[str, Any]) -> str | None:
     n, kind, items = group["count"], group["kind"], group["items"]
     if n is None:
         names = {"proposals": "οι προτάσεις του Jarvis", "classification": "ο έλεγχος κατηγοριοποίησης",
-                 "models": "τα εκπαιδευμένα μοντέλα", "labs": "τα εργαστήρια"}
+                 "models": "τα εκπαιδευμένα μοντέλα", "labs": "τα εργαστήρια",
+                 "coder_review": "ο κώδικας του Jarvis που περιμένει review"}
         return f"{names.get(kind, kind)}: άγνωστο (δεν διαβάστηκε)"
     if n == 0:
         return None
@@ -123,6 +137,10 @@ def _phrase(group: dict[str, Any]) -> str | None:
         rest = f"· τα {older} παλαιότερα είναι το ίδιο μοντέλο ξανά" if older > 1 else (
             "· 1 παλαιότερο είναι το ίδιο μοντέλο ξανά" if older == 1 else "")
         return f"{head} ματιά για προαγωγή ({'; '.join(items)}{rest}), {group['where']}"
+    if kind == "coder_review":
+        import jarvis_coder
+        head = "1 κώδικας του Jarvis" if n == 1 else f"{n} κώδικες του Jarvis"
+        return f"{head} {jarvis_coder.review_request(items)}, και μετά έρχεται σε σένα για ναι ή όχι"
     head = "1 εργαστήριο" if n == 1 else f"{n} εργαστήρια"
     return f"{head} για ελέγχους που έφτασαν στην ώρα τους ({'; '.join(items)}), {group['where']}"
 

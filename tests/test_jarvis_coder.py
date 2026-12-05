@@ -404,7 +404,13 @@ class ReportTests(unittest.TestCase):
                    "waiting_review": ["a2"], "latest": {"task_id": "t1", "status": "ready_for_review", "model": "m"}}
         md, _ = render({"day": "2026-12-04", "sections": {"coder": section}})
         self.assertIn("Κώδικας από τον Jarvis (πιλότος)", md)
-        self.assertIn("περιμένει έλεγχο από το Claude: a2", md)
+        self.assertIn("περιμένει review: πες στη συνομιλία Ecosystem code review «κάνε review τον κώδικα του Jarvis a2»", md)
+
+    def test_the_pilot_page_says_whom_to_ask_for_the_review(self) -> None:
+        result = {"attempts": 1, "skipped": 0, "checks_passed": 1, "reviewed": 0, "clean": 0, "judged": 0,
+                  "verdict": "collecting", "by_model": {}, "waiting_review": ["a2"], "latest": None}
+        self.assertIn("πες στη συνομιλία Ecosystem code review «κάνε review τον κώδικα του Jarvis a2»",
+                      jc.render(result))
 
 
 if __name__ == "__main__":

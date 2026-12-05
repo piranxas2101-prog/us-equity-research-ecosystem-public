@@ -757,6 +757,14 @@ def add_v2(rows: list[dict[str, Any]]) -> None:
             row.setdefault("factors", {})["giannis_v2"] = value
 
 
+def write_v2_table(rows: list[dict[str, Any]], path: Path) -> None:
+    """Every known Giannis v2 by company and month start (trader_v2_lab.py joins the traders' signals to it)."""
+    lines = ["ticker,date,v2"] + [f"{r['ticker']},{r['date']},{v}" for r in rows
+                                  if (v := (r.get("factors") or {}).get("giannis_v2")) is not None]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(("\n".join(lines) + "\n").encode("utf-8")))
+
+
 def _quintiles(rows: list[dict[str, Any]], names: Any) -> None:
     by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -1251,6 +1259,7 @@ def main(argv: list[str] | None = None) -> int:
     payload["factors"] = analyse_factors(rows)  # after analyse(): it uses the rules score of each row
     add_giannis(rows)  # owner 2026-12-04: Giannis's score piece by piece, and v2 (after the composites)
     add_v2(rows)
+    write_v2_table(rows, OUT / "giannis_v2_monthly.csv.gz")  # owner 2026-12-04: the traders' signals x v2
     payload["giannis"] = analyse_giannis(rows)
     payload["babis"] = analyse_babis(rows)  # owner 2026-12-04: Babis's risk level and membership band
     nodes = {}  # owner 2026-12-04: the sector agents' KPIs, also within today's subcategory

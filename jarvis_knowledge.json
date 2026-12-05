@@ -306,6 +306,8 @@
       "files": [
         "output/strategy_lab/fundamental_factors_latest.md",
         "output/strategy_lab/giannis_components_latest.md",
+        "output/strategy_lab/trader_v2_latest.md",
+        "output/strategy_lab/trader_v2_shadow_latest.md",
         "output/strategy_lab/results_lab_latest.md"
       ],
       "keywords": [

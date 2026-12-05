@@ -870,3 +870,28 @@ Reading: two sector KPIs carry real five-year information - how much of revenue 
 Proposed next, the owner's call: the two KPIs in shadow next to Giannis (tags like the v2 parts, ranked within subcategory), and a test of whether they add to v2. If they do, a v2 variant with a pre-registered test. Nothing changes in the score.
 
 **Code review 2026-12-04 (712a2b7).** Three fixes after the figures above were run: the cash runway now uses the cash at the end of the same period as the burn (an older, larger balance overstated it), inventory growth is compared with the sales growth of the same year, and a subcategory with fewer than 20 known values that day gets no within-subcategory rank (two or three companies ranked 0 and 1). The figures above predate these fixes and must be re-read when the lab runs again (after a nightly, ~40 minutes); the runway result is the one most likely to move.
+
+## 22. Owner's request, 2026-12-04: the traders' candidates against Giannis v2
+
+("ωραία, ξεκίνα με τους traders"; he chose "Υποψήφια × v2".)
+
+**First read of the traders from the existing measures (paper learning, 2026-10-15..12-03).**
+- 448 mature trades: mean +0.19%, -0.36 over SPY, 38.6% beat SPY.
+- All candidates as shadow trades beat SPY 51.5% of the time; the real trades do worse.
+- The losses sit mostly in the quarter holds of `support_bounce_swing` long: closed early -4.8%, mostly stops (section 14).
+- Miltos helps (the approvals he did not confirm did worse). Koulis, the fundamental filter and the pre-open check show no clear difference.
+
+**Five years (`trader_v2_lab.py`, `output/strategy_lab/trader_v2_latest.md`).** Every strategy-lab signal (1.93 million; 1.64 million with a known v2) takes its company's Giannis v2 rank at the last month start on or before the signal. `fundamental_lab.py` now writes `giannis_v2_monthly.csv.gz`, point in time; older than 45 days is unknown. Hypotheses, fixed before the first join: a long does better on the top 40% of v2, a short on the bottom 40%. Primary horizon 20 sessions, month-by-month differences, 3-month block bootstrap, Holm over 21 strategy x side tests.
+- **Shorts: pooled +2.25 points [1.1, 3.4], 5/5 years.** Passes Holm: `momentum_12_1` short +2.2, `rsi2_mean_reversion` short +2.1, `mean_reversion_overextension` short +7.9, `gap_fade` short +5.7.
+- Longs: pooled +0.54 [-0.06, 1.16], not settled. Passes: `gap_continuation` long +5.2 and `gap_fade` long +6.0 (the gap playbooks, where fundamentals seem to separate real moves from noise).
+- `support_bounce_swing` long, Yankos's main live strategy: -0.7 [-1.7, 0.3], 0/5 years positive - a high v2 does not help that entry.
+- Survivorship (today's companies only) understates the short side.
+- Two pairs of legacy short playbooks share the same signals (identical rows), so 21 tests overstate the independent ones.
+
+**Live, in shadow (`trader_v2_shadow.py`, pre-registered 2026-12-04; Jarvis check `trader_v2_shadow`).**
+- Method: every Yankos/Periklis candidate on the board decided before an entry session (`reentry_shadow.board_reader`) takes its company's v2 rank, computed from that night's archived Giannis row as `giannis_v2` does. The 10-session excess over SPY is taken in the candidate's direction.
+- Per session: shorts are the bottom 40% minus the rest; longs are the top 40% minus the rest; at least 10 candidates in each group.
+- Test: the short side is the registered one and the long side is information. Each is judged once at 40 sessions from 2026-12-05: mean >= 0.5 points with its 95% circular-block interval above 0. Deadline 2027-04-30.
+- The verdict is locked, and Jarvis raises every final verdict. Any filter in the traders (release-manifest files) is the owner's decision after P1.
+
+First read, 2026-12-04, before the registration date and description only: the archived runs carry the v2 parts from 2026-11-16, so only 3 sessions (11-17..11-19) have whole windows. Shorts on low v2 did -4.1 points against the other shorts, the opposite of five years, in the same autumn where Giannis's top tier was worst (section 18).

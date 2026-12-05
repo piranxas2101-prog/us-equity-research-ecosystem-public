@@ -178,6 +178,27 @@
       "change": "Ετυμηγορία της πύλης του Petros από το v2 απέναντι στη σημερινή (κρίση μία φορά): αν διάλεξε καλύτερα, συζήτηση για να γίνει η πραγματική πύλη (με tests, μετά την περίοδο μέτρησης· ο φάκελος της θεμελιώδους έρευνας είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "trader_v2_shadow",
+      "title": "Τα υποψήφια των traders με το Giannis v2: short σε χαμηλό v2 (shadow)",
+      "rules_review": "section 22",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "trader_v2_shadow",
+      "timeout_seconds": 1200,
+      "output": "output/strategy_lab/trader_v2_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "v2 split did better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία του διαχωρισμού των short υποψηφίων με το Giannis v2 (κρίση μία φορά): αν πήγε καλύτερα, συζήτηση για φίλτρο στους traders (με tests, μετά την περίοδο μέτρησης· οι traders είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
+    },
+    {
       "id": "babis_weekly_review",
       "title": "Η εβδομαδιαία αυτοκριτική του Babis: η λίστα του, το επίπεδο ρίσκου και η κατηγοριοποίηση",
       "rules_review": "section 20",

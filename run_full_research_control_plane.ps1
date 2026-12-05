@@ -169,8 +169,13 @@ try {
 
     $state.status = "recording_learning_episodes"
     $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pointer -Encoding UTF8
+    # How long each step after the pipeline takes (run_performance_log.py reads it; 2026-12-05: these steps grew
+    # to about 2.5 hours and nothing recorded which one). Timing only: no step or its order changes.
+    $state.after_run_seconds = [ordered]@{}
+    $afterMark = Get-Date
     & $pythonPath "record_agent_learning_run.py" "--run-id" $runId
     if ($LASTEXITCODE -ne 0) { throw "Agent learning episode recording failed" }
+    $state.after_run_seconds["learning_record"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
     & $pythonPath "fundamental_learning_evaluator.py" `
         "--run-id" $runId `
         "--output" "output/fundamental_learning_evaluation_latest.json"
@@ -181,13 +186,16 @@ try {
     }
     $state["learning_evaluation_status"] = "completed"
     $state["learning_evaluation_count"] = [int]$learningEvaluation.evaluation_count
+    $state.after_run_seconds["learning_evaluation"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
     # Read-only checks of realised outcomes: Giannis tiers and Petros verdicts against SPY, trader confidence
     # labels against their results. Reports and lesson candidates only; a failure here never fails the run.
     try {
         & $pythonPath "outcome_evaluator.py" "--out-prefix" "output/outcome_evaluation"
         if ($LASTEXITCODE -ne 0) { Write-Warning "Outcome evaluation failed with exit code $LASTEXITCODE" }
+        $state.after_run_seconds["outcome_evaluator"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
         & $pythonPath "trader_calibration.py" "--out-prefix" "output/trader_calibration"
         if ($LASTEXITCODE -ne 0) { Write-Warning "Trader calibration failed with exit code $LASTEXITCODE" }
+        $state.after_run_seconds["trader_calibration"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
     } catch {
         Write-Warning "Outcome checks could not run: $($_.Exception.Message)"
     }
@@ -197,6 +205,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Analyst report generation failed" }
     & $pythonPath "research_portal.py"
     if ($LASTEXITCODE -ne 0) { throw "Research portal generation failed" }
+    $state.after_run_seconds["reports"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
     $state.learning_status = "episodes_recorded"
     $state.status = if ($receipt.status -eq "ready" -and $state.technical_errors -eq 0 -and $state.agent_audit_status -eq "pass") { "completed" } else { "completed_review_required" }
 } catch {

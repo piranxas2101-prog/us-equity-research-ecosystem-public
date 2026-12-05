@@ -29,7 +29,16 @@ STEP_KEYS = (
     "babis_refresh", "giannis_triage", "information_ledger", "control_plane_batch", "petros_synthesis",
     "deep_research", "freeze_packet", "yankos", "periklis", "lock_predictions", "outcome_baseline",
     "outcome_refresh", "backtest", "sokratis", "petros_training", "meeting_report", "action_report",
-    "trader_handoff", "coordination_audit")
+    "trader_handoff", "coordination_audit",
+    # steps of the Python runner (daily_pipeline.py) that the old step list did not have; columns added at the end
+    "sec_prefetch", "price_history", "macro_environment", "earnings_journal", "sec_results_releases")
+# daily_pipeline.py names its stages differently from the PowerShell orchestrator it replaced on 2026-11-20
+PIPELINE_STAGE_KEYS = {
+    "babis": "babis_refresh", "giannis": "giannis_triage", "petros": "petros_synthesis",
+    "fundamental_packet": "freeze_packet", "outcome_record": "outcome_baseline", "strategy_backtest": "backtest",
+    "petros_train": "petros_training", "meeting": "meeting_report", "coordination": "coordination_audit"}
+# what the launcher runs after the pipeline (run_full_research_control_plane.ps1 records it as after_run_seconds)
+AFTER_RUN_KEYS = ("learning_record", "learning_evaluation", "outcome_evaluator", "trader_calibration", "reports")
 GAP_REASONS = ("sector_evidence_missing", "sector_evidence_partial", "unsupported_instrument", "classification_unresolved", "no_data",
                "source_unavailable", "fresh_primary_evidence_missing")
 GIANNIS_TIERS = {"Core Watchlist": "core", "Selective Watchlist": "selective", "Speculative Monitor": "speculative",
@@ -79,6 +88,29 @@ def _find_timings(root: Path, run_id: str) -> dict[str, Any]:
     return {}
 
 
+def _pipeline_state(root: Path, run_id: str) -> dict[str, Any]:
+    """Step times of a run made by daily_pipeline.py, in the shape of the old step timings."""
+    state = _load(root / "output" / "pipeline_runs" / run_id / "pipeline_state.json")
+    if state.get("run_id") != run_id:
+        return {}
+    steps = []
+    for stage in state.get("stages") or []:
+        if not isinstance(stage, dict) or stage.get("status") not in ("completed", "warning"):
+            continue  # a skipped or failed step has no duration of its own
+        name = str(stage.get("name") or "")
+        steps.append({"key": PIPELINE_STAGE_KEYS.get(name, name), "seconds": stage.get("seconds"),
+                      "started_at": stage.get("started_at"), "finished_at": stage.get("finished_at")})
+    return {"run_id": run_id, "steps": steps, "started_at": state.get("started_at"),
+            "finished_at": state.get("finished_at")}
+
+
+def _hours(started: Any, finished: Any) -> float | None:
+    try:
+        return round((datetime.fromisoformat(str(finished)) - datetime.fromisoformat(str(started))).total_seconds() / 3600, 2)
+    except (TypeError, ValueError):
+        return None
+
+
 def _open_gaps(root: Path, run_id: str) -> dict[str, int] | None:
     database = root / "data" / "market_intel.db"
     if not database.is_file():
@@ -124,7 +156,7 @@ def collect(root: Path, run_id: str) -> dict[str, Any]:
     row: dict[str, Any] = {"run_id": run_id, "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds")}
     pointer = _load(root / "output" / "full_research_control_plane_background_latest.json")
     state = pointer if pointer.get("run_id") == run_id else {}
-    timings = _find_timings(root, run_id)
+    timings = _find_timings(root, run_id) or _pipeline_state(root, run_id)
     steps = [s for s in timings.get("steps") or [] if isinstance(s, dict)]
 
     started = state.get("started_at") or (steps[0].get("started_at") if steps else None)
@@ -133,15 +165,16 @@ def collect(root: Path, run_id: str) -> dict[str, Any]:
     row.update(started_at=started, finished_at=finished, status=status,
                technical_errors=state.get("technical_errors"), agent_audit=state.get("agent_audit_status"),
                last_step=state.get("last_step"))
-    try:
-        row["wall_hours"] = round((datetime.fromisoformat(str(finished)) - datetime.fromisoformat(str(started))).total_seconds() / 3600, 2)
-    except (TypeError, ValueError):
-        row["wall_hours"] = None
+    row["wall_hours"] = _hours(started, finished)
+    row["pipeline_hours"] = _hours(timings.get("started_at"), timings.get("finished_at"))
     by_step = {s.get("key"): s for s in steps}
     for key in STEP_KEYS:
         row[f"step_{key}_min"] = _minutes((by_step.get(key) or {}).get("seconds"))
     row["babis_scan_min"] = row["step_babis_refresh_min"]
     row["batch_min"] = row["step_control_plane_batch_min"]
+    after = state.get("after_run_seconds") if isinstance(state.get("after_run_seconds"), dict) else {}
+    for key in AFTER_RUN_KEYS:
+        row[f"after_{key}_min"] = _minutes(after.get(key))
 
     babis = _load(art / "babis_shortlist_latest.json")
     runtime = babis.get("runtime_summary") or {}

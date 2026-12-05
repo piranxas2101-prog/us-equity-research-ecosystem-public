@@ -75,6 +75,30 @@ class PerformanceLogTests(unittest.TestCase):
         self.assertEqual((row["batch_completed"], row["batch_blocked"], row["companyfacts_from_store"], row["sec_permanent_404"]), (9, 2, 4, 1))
         self.assertIsNone(row["compared_with"])
 
+    def test_steps_of_the_python_runner_and_the_after_run_steps_are_read(self):
+        # since 2026-11-20 the nightly runs daily_pipeline.py, which keeps its step times in pipeline_state.json
+        run_id = "full_research_20261204_004516"
+        make_run(self.root, run_id, captured="2026-12-04T05:00:00+00:00", tiers={"Core Watchlist": 1},
+                 shortlist=["AAA"], timings=False)
+        write(self.root / "output" / "pipeline_runs" / run_id / "pipeline_state.json", {
+            "run_id": run_id, "started_at": "2026-12-04T00:45:16+02:00", "finished_at": "2026-12-04T06:50:00+02:00",
+            "stages": [{"name": "babis", "status": "completed", "seconds": 11830.3},
+                       {"name": "strategy_backtest", "status": "completed", "seconds": 3364.1},
+                       {"name": "macro_environment", "status": "completed", "seconds": 1054.6},
+                       {"name": "petros_train", "status": "skipped"}]})
+        write(self.root / "output" / "full_research_control_plane_background_latest.json", {
+            "run_id": run_id, "status": "completed_review_required", "started_at": "2026-12-04T00:45:14+02:00",
+            "finished_at": "2026-12-04T09:18:00+02:00",
+            "after_run_seconds": {"learning_record": 3300.0, "outcome_evaluator": 1740.0}})
+        row = perf.collect(self.root, run_id)
+        self.assertEqual((row["step_babis_refresh_min"], row["babis_scan_min"]), (197.2, 197.2))
+        self.assertEqual(row["step_backtest_min"], 56.1)
+        self.assertEqual(row["step_macro_environment_min"], 17.6)
+        self.assertIsNone(row["step_petros_training_min"])                  # skipped: not recorded, not zero
+        self.assertEqual(row["pipeline_hours"], 6.08)
+        self.assertEqual((row["after_learning_record_min"], row["after_outcome_evaluator_min"]), (55.0, 29.0))
+        self.assertIsNone(row["after_trader_calibration_min"])            # not recorded by this run
+
     def test_a_value_the_run_did_not_record_stays_empty_not_zero(self):
         row = perf.collect(self.root, "full_research_20261002_013255")  # no pointer for this run
         self.assertEqual(row["status"], "")                              # timings exist but no final status

@@ -868,3 +868,5 @@ Notes:
 Reading: two sector KPIs carry real five-year information - how much of revenue goes to stock pay, and how long the cash lasts for a company burning it. Inventory and premium growth do not. The qualitative fields cannot be judged by returns.
 
 Proposed next, the owner's call: the two KPIs in shadow next to Giannis (tags like the v2 parts, ranked within subcategory), and a test of whether they add to v2. If they do, a v2 variant with a pre-registered test. Nothing changes in the score.
+
+**Code review 2026-12-04 (712a2b7).** Three fixes after the figures above were run: the cash runway now uses the cash at the end of the same period as the burn (an older, larger balance overstated it), inventory growth is compared with the sales growth of the same year, and a subcategory with fewer than 20 known values that day gets no within-subcategory rank (two or three companies ranked 0 and 1). The figures above predate these fixes and must be re-read when the lab runs again (after a nightly, ~40 minutes); the runway result is the one most likely to move.

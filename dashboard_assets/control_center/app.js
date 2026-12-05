@@ -10,7 +10,12 @@ const PAGE_SIZE = 100;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (value, digits = 1) => (value === null || value === undefined || value === "") ? "—"
   : (typeof value === "number" ? value.toLocaleString("el-GR", { maximumFractionDigits: digits }) : esc(value));
-const when = (iso) => { if (!iso) return "—"; const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString("el-GR"); };
+// one way to show a moment everywhere: day/month/year and a 24-hour time, no seconds (owner 2026-12-05)
+const when = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return isNaN(d) ? esc(iso) : d.toLocaleString("el-GR", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+};
 
 async function api(path, options = {}) {
   let response;
@@ -180,8 +185,11 @@ function sessionDayLabel() {
   while (day.getDay() === 0 || day.getDay() === 6) day.setDate(day.getDate() + 1);
   const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   const diff = Math.round((Date.parse(iso) - Date.parse(dayIn("Europe/Athens"))) / 86400000);
-  return diff <= 0 ? "σήμερα" : diff === 1 ? "αύριο" : "την " + day.toLocaleDateString("el-GR", { weekday: "long" });
+  const weekday = day.toLocaleDateString("el-GR", { weekday: "long" });
+  return diff <= 0 ? "σήμερα" : diff === 1 ? "αύριο" : articleThe(weekday) + " " + weekday;
 }
+// «τη Δευτέρα» but «την Τρίτη»: the final ν stays before a vowel and before κ, π, τ, ξ, ψ, μπ, ντ, γκ, τσ, τζ
+const articleThe = (word) => /^([αεηιουωάέήίόύώκπτξψ]|μπ|ντ|γκ|τσ|τζ)/i.test(word) ? "την" : "τη";
 const KOULIS_GR = { existing_account_exposure: "υπάρχουσα έκθεση", duplicate_symbol_proposal: "διπλή πρόταση",
   agent_direction_conflict: "αντίθετες κατευθύνσεις agents", market_state_against: "η αγορά κόντρα",
   unresolved_short_implementation_gates: "ανοιχτοί έλεγχοι για short", results_ahead: "αποτελέσματα μπροστά", shadow_only_strategy: "στρατηγική μόνο σε shadow" };
@@ -197,11 +205,17 @@ function ownerZone(d) {
   const waitingChecks = checks.filter((c) => c.state === "waiting").length;
   const readyChecks = checks.filter((c) => c.state && c.state !== "waiting");
   const problems = (d.jarvis && d.jarvis.problem_lines) || [];
-  const laneRow = (key, label) => `<div class="lane-row"><span class="label">${label}</span><span class="n">${fmt(lanes[key] || 0, 0)}</span>
-    <a class="more" href="#/review/${key}">Άνοιγμα</a></div>`;
+  // an empty lane is not shown: only what has something in it (owner 2026-12-05)
+  const laneRow = (key, label) => lanes[key] ? `<div class="lane-row"><span class="label">${label}</span><span class="n">${fmt(lanes[key], 0)}</span>
+    <a class="more" href="#/review/${key}">Άνοιγμα</a></div>` : "";
+  // Jarvis writes a problem as one long technical line: the page shows its first clause, the rest on demand
+  const headOf = (line) => { const s = String(line); const cut = s.indexOf(": "); return cut > 20 && cut < 180 ? s.slice(0, cut) : s.length > 180 ? s.slice(0, 177) + "…" : s; };
   return `<section class="zone" aria-labelledby="z-owner"><div class="zone-head"><h2 id="z-owner">Χρειάζεται εσένα</h2>
       <span class="zone-note ${kinds ? "wait" : ""}">${kinds ? `${fmt(kinds, 0)} ${kinds === 1 ? "είδος απόφασης περιμένει" : "είδη αποφάσεων περιμένουν"}` : "Τίποτα δεν περιμένει από σένα"}</span></div>
-    ${problems.length ? `<div class="callout"><b>Ο Jarvis βρήκε πρόβλημα</b>${problems.map((p) => `<div>${esc(p)}</div>`).join("")}</div>` : ""}
+    ${problems.length ? `<div class="callout problem"><b>${problems.length === 1 ? "Ο Jarvis βρήκε ένα πρόβλημα" : `Ο Jarvis βρήκε ${fmt(problems.length, 0)} προβλήματα`}</b>
+      <ul class="plain">${problems.map((p) => `<li>${esc(cap(headOf(p)))}</li>`).join("")}</ul>
+      <details class="small"><summary>Λεπτομέρειες</summary>${problems.map((p) => `<p class="mono">${esc(p)}</p>`).join("")}</details>
+      <a class="more" href="#/jarvis">Αναφορά του Jarvis</a></div>` : ""}
     <div class="row-wrap">
       <div class="main card ${review.open ? "waiting" : "quiet"}">
         <div class="zone-head"><h2>Κατηγοριοποίηση</h2><span class="zone-note">${fmt(review.open, 0)} ανοιχτά${(lanes.strong || 0) + (lanes.weak || 0) ? ` · για ${fmt((lanes.strong || 0) + (lanes.weak || 0), 0)} ο Jarvis έχει έτοιμη πρόταση` : ""}</span></div>
@@ -222,6 +236,42 @@ function ownerZone(d) {
     </div></section>`;
 }
 
+// Sessions, oldest first, each with session_date and excess_pct (closed positions' mean minus SPY, same day): bars
+// above / below a zero line, the value at the bar's end, the date under it; an unknown excess is a "?" (owner 2026-12-05:
+// the same chart on the home page and the session history).
+function excessChart(days, title = "Έναντι SPY, ανά συνεδρία ≈") {
+  if (!days.length) return `<div class="card"><h2>${esc(title)}</h2><p class="muted small">Καμία συνεδρία ακόμα.</p></div>`;
+  const top = Math.max(0.01, ...days.map((h) => Math.abs(h.excess_pct || 0)));
+  const ups = days.filter((h) => h.excess_pct > 0).length, downs = days.filter((h) => h.excess_pct < 0).length;
+  const dense = days.length > 16;  // many sessions: the values move to the tooltip, every other date is shown
+  return `<figure class="card chart-card"><figcaption class="zone-head"><h2>${esc(title)}</h2><span class="zone-note">μέσο κλεισμένων μείον SPY · ${fmt(days.length, 0)} συνεδρίες · ${fmt(ups, 0)} πάνω, ${fmt(downs, 0)} κάτω</span></figcaption>
+      <div class="diverge ${dense ? "dense" : ""}" role="img" aria-label="Διαφορά από το SPY: ${ups} συνεδρίες πάνω, ${downs} κάτω">${days.map((h, i) => {
+        const v = h.excess_pct, px = v == null ? 0 : Math.max(2, Math.round(64 * Math.abs(v) / top));
+        const label = (cond) => cond && !dense ? sgn(v, 1, "") : "";
+        return `<div class="col" title="${esc(h.session_date)}: ${v == null ? "άγνωστο" : sgn(v, 2, " μον.")}"><div class="v">${label(v > 0)}</div>
+          <div class="up">${v > 0 ? `<b data-hpx="${px}"></b>` : ""}</div><div class="down">${v < 0 ? `<b data-hpx="${px}"></b>` : ""}</div>
+          <div class="v">${label(v < 0) || (v == null ? "?" : "")}</div><div class="d">${!dense || i % 2 === (days.length - 1) % 2 ? shortDate(h.session_date) : ""}</div></div>`;
+      }).join("")}</div>
+      <div class="small muted">Πάνω από τη γραμμή: καλύτερα από το SPY την ίδια μέρα.${dense ? " Πέρνα το ποντίκι πάνω από μια μπάρα για την τιμή." : ""} «?»: άγνωστο αποτέλεσμα.</div></figure>`;
+}
+
+// The market as four tiles plus a call-out when the agents lean against what it rewards (home page and session
+// history). `changes` and `agents_candidates` come with the home page's reading; without them the tiles stand alone.
+function marketCard(m, footer = "") {
+  const ch = (key) => m && m.changes && m.changes[key] ? m.changes[key] : null;
+  const since = (key) => ch(key) && ch(key).sessions != null ? `${fmt(ch(key).sessions, 0)} συνεδρίες` : "";
+  const ag = (m && m.agents_candidates) || {};
+  const against = m && ((m.rewards === "shorts" && (ag.long || 0) > (ag.short || 0)) || (m.rewards === "longs" && (ag.short || 0) > (ag.long || 0)));
+  return `<div class="card"><div class="zone-head"><h2>Η αγορά</h2><span class="zone-note">${m ? `ανάγνωση της ${shortDate(m.session)}` : "άγνωστο"}</span></div>
+      ${m ? `<div class="tiles">
+        <div class="tile"><div class="t">Τάση</div><div class="v ${m.trend === "down" ? "neg" : m.trend === "up" ? "pos" : ""}">${esc(gr(TREND_GR, m.trend))}</div><div class="s">${since("trend")}</div></div>
+        <div class="tile"><div class="t">Διάθεση</div><div class="v">${esc(gr(MOOD_GR, m.mood))}</div><div class="s">${since("mood")}</div></div>
+        <div class="tile"><div class="t">Συμμετοχή</div><div class="v">${esc(gr(PART_GR, m.participation))}</div><div class="s">${since("participation")}</div></div>
+        <div class="tile"><div class="t">Ανταμείβει</div><div class="v">${esc(gr(REWARDS_GR, m.rewards))}</div><div class="s">${ch("rewards") && ch("rewards").changed ? `από «${esc(gr(REWARDS_GR, ch("rewards").yesterday).toLowerCase())}» χθες` : since("rewards")}</div></div></div>
+        ${against ? `<div class="callout"><b>Οι agents πάνε αντίθετα</b>Προτείνουν ${fmt(ag.long, 0)} long και ${fmt(ag.short, 0)} short, ενώ η αγορά ανταμείβει ${esc(gr(REWARDS_GR, m.rewards).toLowerCase())}.</div>` : ""}
+        ${footer}` : `<p class="muted">Δεν υπάρχει ακόμα ανάγνωση της αγοράς.</p>`}</div>`;
+}
+
 function performanceZone(d) {
   const s = d.session || {}, day = s.day_result || {}, L = d.learning, held = d.held || {}, k = s.koulis || {};
   const last = (d.history || [])[0];
@@ -238,30 +288,8 @@ function performanceZone(d) {
       <div class="card"><h3>Koulis</h3><div class="kpi">${fmt(k.approved, 0)} / ${fmt(k.blocked, 0)}</div>
         <div class="small muted">εγκρίσεις / μπλοκ${k.top_reason ? ` · κυρίως ${esc(KOULIS_GR[k.top_reason[0]] || k.top_reason[0])} (${fmt(k.top_reason[1], 0)})` : ""}</div></div>
     </div>`;
-  const days = (d.history || []).slice().reverse();
-  const top = Math.max(0.01, ...days.map((h) => Math.abs(h.excess_pct || 0)));
-  const ups = days.filter((h) => h.excess_pct > 0).length, downs = days.filter((h) => h.excess_pct < 0).length;
-  const chart = `<figure class="card"><figcaption class="zone-head"><h2>Έναντι SPY, ανά συνεδρία ≈</h2><span class="zone-note">μέσο κλεισμένων μείον SPY · ${fmt(days.length, 0)} συνεδρίες</span></figcaption>
-      <div class="diverge" role="img" aria-label="Διαφορά από το SPY: ${ups} συνεδρίες πάνω, ${downs} κάτω">${days.map((h) => {
-        const v = h.excess_pct, px = v == null ? 0 : Math.max(2, Math.round(64 * Math.abs(v) / top));
-        return `<div class="col" title="${esc(h.session_date)}: ${v == null ? "άγνωστο" : sgn(v, 2, " μον.")}"><div class="v">${v > 0 ? sgn(v, 1, "") : ""}</div>
-          <div class="up">${v > 0 ? `<b data-hpx="${px}"></b>` : ""}</div><div class="down">${v < 0 ? `<b data-hpx="${px}"></b>` : ""}</div>
-          <div class="v">${v < 0 ? sgn(v, 1, "") : v == null ? "?" : ""}</div><div class="d">${shortDate(h.session_date)}</div></div>`;
-      }).join("")}</div>
-      <div class="small muted">Πάνω από τη γραμμή: καλύτερα από το SPY την ίδια μέρα. «?»: άγνωστο αποτέλεσμα.</div></figure>`;
-  const m = d.market;
-  const ch = (key) => m && m.changes && m.changes[key] ? m.changes[key] : null;
-  const since = (key) => ch(key) && ch(key).sessions != null ? `${fmt(ch(key).sessions, 0)} συνεδρίες` : "";
-  const ag = (m && m.agents_candidates) || {};
-  const against = m && ((m.rewards === "shorts" && (ag.long || 0) > (ag.short || 0)) || (m.rewards === "longs" && (ag.short || 0) > (ag.long || 0)));
-  const market = `<div class="card"><div class="zone-head"><h2>Η αγορά</h2><span class="zone-note">${m ? `ανάγνωση της ${shortDate(m.session)}` : "άγνωστο"}</span></div>
-      ${m ? `<div class="tiles">
-        <div class="tile"><div class="t">Τάση</div><div class="v ${m.trend === "down" ? "neg" : m.trend === "up" ? "pos" : ""}">${esc(gr(TREND_GR, m.trend))}</div><div class="s">${since("trend")}</div></div>
-        <div class="tile"><div class="t">Διάθεση</div><div class="v">${esc(gr(MOOD_GR, m.mood))}</div><div class="s">${since("mood")}</div></div>
-        <div class="tile"><div class="t">Συμμετοχή</div><div class="v">${esc(gr(PART_GR, m.participation))}</div><div class="s">${since("participation")}</div></div>
-        <div class="tile"><div class="t">Ανταμείβει</div><div class="v">${esc(gr(REWARDS_GR, m.rewards))}</div><div class="s">${ch("rewards") && ch("rewards").changed ? `από «${esc(gr(REWARDS_GR, ch("rewards").yesterday).toLowerCase())}» χθες` : since("rewards")}</div></div></div>
-        ${against ? `<div class="callout"><b>Οι agents πάνε αντίθετα</b>Προτείνουν ${fmt(ag.long, 0)} long και ${fmt(ag.short, 0)} short, ενώ η αγορά ανταμείβει ${esc(gr(REWARDS_GR, m.rewards).toLowerCase())}.</div>` : ""}
-        <p class="small"><a class="more" href="#/trading">Ολόκληρη η ανάγνωση και οι κλάδοι</a></p>` : `<p class="muted">Δεν υπάρχει ακόμα ανάγνωση της αγοράς.</p>`}</div>`;
+  const chart = excessChart((d.history || []).slice().reverse());
+  const market = marketCard(d.market, `<p class="small"><a class="more" href="#/trading">Ολόκληρη η ανάγνωση και οι κλάδοι</a></p>`);
   const near = held.near_stop || [];
   const nearCard = `<div class="card"><div class="zone-head"><h2>Κοντά στο stop</h2><span class="zone-note">από τις ${fmt(held.positions, 0)} ανοιχτές · μικρότερο περιθώριο πρώτα</span></div>
       ${near.length ? `<div class="table-wrap short"><table><thead><tr><th>Μετοχή</th><th class="num">Αποτέλεσμα</th><th>Πόσο από το stop έχει φαγωθεί</th><th class="num">Μένουν</th></tr></thead><tbody>
@@ -699,7 +727,8 @@ async function refreshHealth() {
     const run = h.run || {}, p = h.progress, s = h.session || {};
     const chips = [];
     if (run.process_alive) {
-      const scanning = p && p.babis_to_scan && p.babis_scanned != null && p.babis_scanned < p.babis_to_scan;
+      // the Babis count only while Babis scans and has started; otherwise the step that runs (owner 2026-12-05: "Babis 0 / 5.655")
+      const scanning = h.step === "babis_refresh" && p && p.babis_to_scan && p.babis_scanned > 0 && p.babis_scanned < p.babis_to_scan;
       chips.push(`<a class="hchip on" href="#/run"><i></i>Nightly τρέχει${scanning ? ` · Babis ${fmt(p.babis_scanned, 0)} / ${fmt(p.babis_to_scan, 0)}${p.babis_eta_minutes != null ? ` · ~${fmt(p.babis_eta_minutes / 60, 1)} ώρες` : ""}` : h.step ? ` · ${esc(STEP_GR[h.step] || h.step)}` : ""}</a>`);
     } else if (run.stalled) {
       chips.push(`<a class="hchip bad" href="#/run"><i></i>Το nightly σταμάτησε</a>`);
@@ -765,13 +794,6 @@ function rowsTable(rows, cols, cls = "short") {
   return `<div class="table-wrap ${cls}"><table><thead><tr>${cols.map((c) => `<th class="${c.num ? "num" : ""}">${c.label}</th>`).join("")}</tr></thead><tbody>
     ${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.num ? "num" : ""}">${c.html ? c.html(r) : known(r[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-function historyBars(history) {
-  const days = history.filter((h) => h.average_result_pct !== null && h.average_result_pct !== undefined).slice(0, 30).reverse();
-  if (!days.length) return "";
-  const top = Math.max(...days.map((h) => Math.abs(h.average_result_pct)), 0.01);
-  return `<div class="bars">${days.map((h) => `<div title="${esc(h.session_date)}: ${esc(h.average_result_pct)}%"><i class="${h.average_result_pct < 0 ? "neg" : ""}" data-h="${Math.max(3, Math.round(100 * Math.abs(h.average_result_pct) / top))}"></i></div>`).join("")}</div>
-    <div class="muted small">Μέσο αποτέλεσμα των θέσεων που έκλεισαν, ανά συνεδρία (παλαιότερη αριστερά). Το ύψος δείχνει το μέγεθος, το χρώμα το πρόσημο.</div>`;
-}
 function metricsRow(name, m) {
   return { name, known: m.known, days: m.days, mean_pct: m.mean_pct, mean_excess_pct: m.mean_excess_pct, beat_spy_pct: m.beat_spy_pct, status: m.status };
 }
@@ -816,7 +838,7 @@ async function pageTrading(session, live = false) {
       <div class="live-bar">${(d.sources || []).map((s) => `<span class="chip off">${esc(s.label)}: ${s.updated_at ? "τελευταία " + when(s.updated_at) : "άγνωστο"}</span>`).join("")}</div>`;
     return;
   }
-  if (!r) { app.innerHTML = `<h1>Paper trading</h1><p class="muted">Δεν υπάρχει ακόμα αναφορά συνεδρίας. Γράφεται μετά το κλείσιμο κάθε απογευματινής συνεδρίας.</p>`; return; }
+  if (!r) { app.innerHTML = `<h1>Ιστορικό συνεδριών</h1><p class="muted">Δεν υπάρχει ακόμα αναφορά συνεδρίας. Γράφεται μετά το κλείσιμο κάθε απογευματινής συνεδρίας.</p>`; return; }
   const day = r.day_result || {}, entries = r.entries || {}, koulis = r.koulis || {}, pre = (r.preopen || {}).counts || {};
   const held = (r.held_positions || []).slice().sort((a, b) => (b.result_pct ?? -1e9) - (a.result_pct ?? -1e9));
   const heldKnown = held.filter((h) => h.result_pct !== null && h.result_pct !== undefined);
@@ -828,23 +850,34 @@ async function pageTrading(session, live = false) {
   const shadowLine = (title, cell) => cell ? `<dt>${title}</dt><dd>${fmt((cell.flagged || {}).known, 0)} με μέσο ${signed((cell.flagged || {}).mean_pct)} έναντι ${fmt((cell.rest || cell.clear || {}).known, 0)} με ${signed((cell.rest || cell.clear || {}).mean_pct)} · ${esc(cell.verdict)}</dd>` : "";
 
   const scroll = window.scrollY;
-  app.innerHTML = `<h1>${live ? "Ζωντανή συνεδρία" : "Paper trading"}</h1>
-    ${live ? liveHeader(d) : ""}
-    <div class="filters ${live ? "hidden" : ""}"><select id="trade-session">${d.sessions.map((s) => `<option value="${esc(s)}" ${s === d.session ? "selected" : ""}>${esc(s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6))}</option>`).join("")}</select>
-      <span class="muted small">Μόνο ανάγνωση από τις αναφορές των συνεδριών · δοκιμαστικός λογαριασμός (paper) · καμία εντολή από εδώ</span></div>
-    <div class="grid">
-      <div class="card"><h3>S&P 500 (SPY)</h3><div class="kpi">${signed(r.spy_open_to_close_pct)}</div><div class="muted small">${live ? "γνωστό μετά το κλείσιμο" : "άνοιγμα → κλείσιμο"}</div></div>
-      <div class="card"><h3>Έκλεισαν</h3><div class="kpi">${fmt(day.positions, 0)}</div><div class="small">μέσο ${signed(day.average_result_pct)} · ${fmt(day.winners, 0)} κερδισμένες, ${fmt(day.losers, 0)} χαμένες</div></div>
-      <div class="card"><h3>Νέες είσοδοι</h3><div class="kpi">${fmt(entries.total, 0)}</div><div class="small">${fmt(entries.by_miltos, 0)} μέσω Miltos · ${fmt(entries.held_on_horizon, 0)} με διάρκεια agent</div></div>
-      <div class="card"><h3>Κρατάμε</h3><div class="kpi">${fmt(held.length, 0)}</div><div class="small">μέσο ως τώρα ${signed(heldMean)}</div></div>
-      <div class="card"><h3>Πριν το άνοιγμα</h3><div class="kpi">${fmt(pre.demoted_to_watch ?? (r.preopen?.demoted || []).length, 0)}</div><div class="small">υποψήφιοι σε παρακολούθηση</div></div>
-      <div class="card"><h3>Koulis</h3><div class="kpi">${fmt(koulis.approved_count, 0)}</div><div class="small">εγκρίσεις · ${fmt(koulis.blocked_count, 0)} μπλοκαρίστηκαν</div></div>
+  // owner 2026-12-05: the history page in the home page's form - our result against SPY first, the market as tiles,
+  // the sessions as bars around a zero line; the long reading and the full table stay one click away
+  const excessOf = (avg, spy) => avg != null && spy != null ? Math.round((avg - spy) * 100) / 100 : null;
+  const excess = excessOf(day.average_result_pct, r.spy_open_to_close_pct);
+  const sessionsShown = (d.history || []).slice(0, 30).reverse()
+    .map((h) => ({ session_date: h.session_date, excess_pct: excessOf(h.average_result_pct, h.spy_open_to_close_pct) }));
+  const reading = r.market_state && r.market_state.paragraph
+    ? `<details class="reading"><summary>Ολόκληρη η ανάγνωση και οι κλάδοι</summary><p>${esc(r.market_state.paragraph)}</p></details>` : "";
+  const watched = pre.demoted_to_watch ?? (r.preopen?.demoted || []).length;
+  app.innerHTML = `<h1>${live ? "Ζωντανή συνεδρία" : "Ιστορικό συνεδριών"}</h1>
+    ${live ? liveHeader(d) : `<div class="session-head"><label class="small muted" for="trade-session">Συνεδρία</label>
+      <select id="trade-session">${d.sessions.map((s) => `<option value="${esc(s)}" ${s === d.session ? "selected" : ""}>${esc(s.slice(6) + "/" + s.slice(4, 6) + "/" + s.slice(0, 4))}</option>`).join("")}</select>
+      <span class="muted small">μόνο ανάγνωση από τις αναφορές των συνεδριών · δοκιμαστικός λογαριασμός (paper) · καμία εντολή από εδώ</span></div>`}
+    <div class="kpis">
+      <div class="card"><h3>Έναντι SPY ≈</h3><div class="kpi ${tone(excess)}">${live && excess == null ? "μετά το κλείσιμο" : sgn(excess, 2, " μον.")}</div>
+        <div class="kpi-sub">μέσο κλεισμένων ${sgn(day.average_result_pct)} · SPY ${live && r.spy_open_to_close_pct == null ? "γνωστό μετά το κλείσιμο" : sgn(r.spy_open_to_close_pct)}</div></div>
+      <div class="card"><h3>Έκλεισαν</h3><div class="kpi">${fmt(day.positions, 0)}</div>
+        <div class="kpi-sub">${fmt(day.winners, 0)} κερδισμένες, ${fmt(day.losers, 0)} χαμένες</div></div>
+      <div class="card"><h3>Νέες είσοδοι</h3><div class="kpi">${fmt(entries.total, 0)}</div>
+        <div class="kpi-sub">${fmt(entries.by_miltos, 0)} μέσω Miltos · ${fmt(watched, 0)} σε παρακολούθηση πριν το άνοιγμα</div></div>
+      <div class="card"><h3>Κρατάμε · ${fmt(held.length, 0)}</h3><div class="kpi ${tone(heldMean)}">${sgn(heldMean)}</div>
+        <div class="kpi-sub">μέσο ως τώρα${heldKnown.length < held.length ? ` · ${fmt(held.length - heldKnown.length, 0)} χωρίς αποτέλεσμα` : ""}</div></div>
     </div>
+    <div class="grid2">${live ? "" : excessChart(sessionsShown)}${marketCard(r.market_state, reading)}</div>
     <div class="grid wide">
-      <div class="card span"><h2>Η κατάσταση της αγοράς ${r.market_state?.session ? `<span class="muted small">(ανάγνωση της ${esc(r.market_state.session)})</span>` : ""}</h2>
-        <p class="para">${r.market_state?.paragraph ? esc(r.market_state.paragraph) : `<span class="muted">άγνωστο</span>`}</p></div>
-      <div class="card span ${live ? "hidden" : ""}"><h2>Πορεία συνεδριών</h2>${historyBars(d.history)}
-        ${rowsTable(d.history, [{ key: "session_date", label: "Συνεδρία" }, { label: "SPY", num: true, html: (h) => signed(h.spy_open_to_close_pct) },
+      <div class="card span ${live ? "hidden" : ""}"><h2>Όλες οι συνεδρίες</h2>
+        ${rowsTable(d.history, [{ label: "Συνεδρία", html: (h) => esc(shortDate(h.session_date)) }, { label: "≈ Έναντι SPY", num: true, html: (h) => signed(excessOf(h.average_result_pct, h.spy_open_to_close_pct)) },
+          { label: "SPY", num: true, html: (h) => signed(h.spy_open_to_close_pct) },
           { key: "entries", label: "Είσοδοι", num: true }, { key: "closed", label: "Έκλεισαν", num: true }, { label: "Μέσο κλεισμένων", num: true, html: (h) => signed(h.average_result_pct) },
           { key: "winners", label: "Κερδ.", num: true }, { key: "losers", label: "Χαμ.", num: true }, { key: "held", label: "Κρατάμε", num: true },
           { label: "Μέσο ανοιχτών", num: true, html: (h) => signed(h.held_average_pct) }])}</div>
@@ -862,7 +895,7 @@ async function pageTrading(session, live = false) {
         ${rowsTable(r.per_strategy, [{ key: "agent", label: "Trader" }, { key: "playbook", label: "Στρατηγική" }, { label: "Κατεύθ.", html: (s) => side(s.direction) },
           { key: "closed", label: "Θέσεις", num: true }, { label: "Μέσο", num: true, html: (s) => signed(s.average_pct) }, { key: "winners", label: "Κερδ.", num: true }])}</div>
       <div class="card"><h2>Γιατί έμειναν έξω</h2>
-        <h3>Koulis: λόγοι μπλοκαρίσματος</h3><ul class="plain">${counts(koulis.blocked_reasons)}</ul>
+        <h3>Koulis · ${fmt(koulis.approved_count, 0)} εγκρίσεις, ${fmt(koulis.blocked_count, 0)} μπλοκ</h3><ul class="plain">${counts(koulis.blocked_reasons, KOULIS_GR)}</ul>
         <h3 class="gap">Miltos: όσες περίμεναν</h3><ul class="plain">${counts(r.waiting_reasons, WAIT_GR)}</ul>
         <h3 class="gap">Είσοδοι ανά ώρα Νέας Υόρκης</h3><ul class="plain">${Object.entries(entries.by_hour_ny || {}).map(([h, n]) => `<li>${esc(h)}:00: <b>${fmt(n, 0)}</b></li>`).join("") || `<li class="muted">—</li>`}</ul></div>
       <div class="card span"><h2>Έλεγχος πριν το άνοιγμα: σε παρακολούθηση</h2>
@@ -890,8 +923,8 @@ async function pageTrading(session, live = false) {
         ${rowsTable(Object.entries(L.exit_reasons || {}).sort((a, b) => (b[1].known || 0) - (a[1].known || 0)).map(([k, m]) => metricsRow(EXIT_GR[k] || k, m)), METRIC_COLS)}</div>` : ""}
     </div>`;
   // the page's policy refuses inline style attributes: bar heights are set here
-  app.querySelectorAll(".bars i[data-h]").forEach((el) => { el.style.height = el.dataset.h + "%"; });
-  document.getElementById("trade-session").addEventListener("change", (e) => { location.hash = "#/trading/" + encodeURIComponent(e.target.value); });
+  applySizes();
+  document.getElementById("trade-session")?.addEventListener("change", (e) => { location.hash = "#/trading/" + encodeURIComponent(e.target.value); });
   if (live) window.scrollTo(0, scroll);  // a refresh keeps the reader where they were
 }
 

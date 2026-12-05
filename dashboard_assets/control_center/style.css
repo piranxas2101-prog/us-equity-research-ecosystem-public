@@ -184,7 +184,8 @@ a.more, .more { color: var(--link); text-decoration: underline; font-size: 13px;
 .lane-row { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .lane-row .label { flex: 1 1 220px; min-width: 0; }
 .lane-row .n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
-.kpis { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); margin-bottom: 14px; }
+.kpis { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px; }
+@media (min-width: 1200px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }  /* never a lone card on its own row */
 .kpi.pos, .pos { color: var(--pos); } .kpi.neg, .neg { color: var(--neg); }
 .grid2 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); margin-bottom: 14px; }
 .diverge { display: flex; gap: 6px; align-items: stretch; }
@@ -239,3 +240,18 @@ ol.timeline li.now .note { color: var(--link); }
 .group-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .group-actions label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1 1 280px; }
 .progress-note { font-size: 12px; color: var(--link); }
+
+/* 2026-12-05: interface fixes (desktop) */
+figure.card, figure { margin: 0; }  /* the browser's default figure margins squeezed the charts */
+.chart-card { min-width: 0; }
+.diverge.dense { gap: 3px; }
+.diverge.dense .d { font-size: 10px; }
+.callout.problem ul.plain { margin: 6px 0; }
+.callout.problem details { margin: 4px 0 6px; color: var(--muted); }
+.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; overflow-wrap: anywhere; margin: 6px 0; }
+.kpi-sub { font-size: 12px; color: var(--muted); }
+.session-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+.session-head select { min-height: 36px; }
+details.reading > summary { cursor: pointer; color: var(--link); font-size: 13px; margin-top: 10px; }
+details.reading p { line-height: 1.6; }
+.row-wrap { align-items: flex-start; }  /* a short card keeps its own height instead of stretching next to a tall column */

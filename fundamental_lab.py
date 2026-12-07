@@ -16,9 +16,13 @@ forward P/E) are fixed levels without any. This lab replays them point in time o
   dates, with a 95% interval from a block bootstrap over months and the share of years where passing was better;
   plus the excess by decile of the metric, so the level of the threshold can be judged, not only its direction.
 
-Forward P/E has no history (analyst estimates): the trailing P/E stands in for it - split-adjusted price x shares /
-trailing net income. Shares are the company's own count at that day; when today's count differs by more than
-1.8x (a split since), today's count is used. A negative P/E (losses) is its own group, never "below 35".
+Forward P/E has no history (analyst estimates): the trailing P/E stands in for it - market cap / trailing net income.
+The market cap is the day's own: the share count filed by that day x the close put back on that count's basis (review
+2026-12-08: today's count stood in when it differed by more than 1.8x, so later dilution made small companies large).
+The splits in between are measured by ``volume_splits`` (FINRA's volume as traded against the store's adjusted volume);
+where a split cannot be measured the size is unknown; without FINRA reports, ``split_factor`` reads the share counts.
+The day's traded price (the low-price penalty, Babis's sub-$1 flag) comes from the same measure.
+A negative P/E (losses) is its own group, never "below 35".
 F3 (filing recency): the excess by days since the last 10-Q/10-K was filed. Unknown stays unknown: a company without
 a value is in neither group. Survivorship: the price store holds today's companies only, so the delisted ones are
 missing - the results compare survivors with survivors.
@@ -39,6 +43,7 @@ the partial score in the live tiers' limits) and Giannis v2 (``giannis_v2.py``),
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timezone
@@ -90,6 +95,23 @@ def load_prices(path: Path) -> tuple[list[date], list[float]]:
     return days, closes
 
 
+def load_volumes(path: Path) -> dict[date, float]:
+    """The store's daily volumes, split-adjusted like its closes."""
+    out: dict[date, float] = {}
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        header = [name.strip().lower() for name in next(fh, "").split(",")]
+        if "volume" not in header:
+            return out
+        column = header.index("volume")
+        for line in fh:
+            parts = line.rstrip().split(",")
+            try:
+                out[date.fromisoformat(parts[0])] = float(parts[column])
+            except (IndexError, ValueError):
+                continue
+    return out
+
+
 def month_starts(days: list[date]) -> list[date]:
     out, seen = [], set()
     for day in days:
@@ -100,6 +122,12 @@ def month_starts(days: list[date]) -> list[date]:
 
 
 def _shares(raw: dict[str, Any], as_of: date | None) -> float | None:
+    point = _shares_point(raw, as_of)
+    return point[2] if point else None
+
+
+def _shares_point(raw: dict[str, Any], as_of: date | None) -> tuple[str, str, float] | None:
+    """The newest cover-page share count: (filed, the date it counts, shares)."""
     points = []
     for concept in SHARES:
         for rows in (((raw.get("facts") or {}).get("dei") or {}).get(concept) or {}).get("units", {}).values():
@@ -108,7 +136,7 @@ def _shares(raw: dict[str, Any], as_of: date | None) -> float | None:
                 if isinstance(fact.get("val"), (int, float)) and fact["val"] > 0 and filed and \
                         (as_of is None or filed <= as_of.isoformat()):
                     points.append((filed, str(fact.get("end") or ""), float(fact["val"])))
-    return max(points)[2] if points else None
+    return max(points) if points else None
 
 
 def _last_report(raw: dict[str, Any], as_of: date) -> date | None:
@@ -141,7 +169,8 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
     except (OSError, EOFError, ValueError):
         return []
     index = {d: k for k, d in enumerate(days)}
-    shares_now = _shares(raw, None)
+    splits = volume_splits(finra_rows, load_volumes(Path(price_path))) if finra_rows else None
+    latest = _shares_point(raw, None)
     piotroski_cache: dict[str, float | None] = {}
     out = []
     for text in starts:
@@ -157,26 +186,25 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
                 keys = sfr.FLOW_METRICS if metric == "income" else sfr.BALANCE_METRICS
                 values.update({key: None for key in keys})
         income = sfr.flow(sfr._facts(raw, sfr.CONCEPTS["net_income"], day))
-        shares = _shares(raw, day)
-        filed_shares = shares  # as filed, like FINRA's positions (not swapped after a split)
-        if shares and shares_now and not (1 / SPLIT_RATIO < shares_now / shares < SPLIT_RATIO):
-            shares = shares_now
+        point = _shares_point(raw, day)
+        shares = point[2] if point else None  # as filed, like FINRA's positions
+        price_split, count_split = day_splits(raw, day, point, splits, latest)
+        market_cap = real_price(closes[k], count_split) * shares if shares and count_split else None
         pe = None
-        if income and income["ttm"] and shares and income.get("end") and (day - income["end"]).days <= sfr.MAX_PERIOD_AGE_DAYS:
-            pe = closes[k] * shares / income["ttm"]
+        if income and income["ttm"] and market_cap and income.get("end") and (day - income["end"]).days <= sfr.MAX_PERIOD_AGE_DAYS:
+            pe = market_cap / income["ttm"]
         values["trailing_pe"] = pe
         report, report_form = _last_report_with_form(raw, day)
         forward = {h: (closes[k + h] / closes[k] - 1.0) if k + h < len(closes) else None for h in HORIZONS}
         factors = fundamental_factors.compute(raw, day)
         kpis = sector_kpis(raw, day)  # owner 2026-12-04: the sector agents' numeric KPIs
-        giannis = giannis_pieces(raw, day, closes[k], (day - report).days if report else None, report_form,
-                                 piotroski_cache)
+        giannis = giannis_pieces(raw, day, real_price(closes[k], price_split) if price_split else None,
+                                 (day - report).days if report else None, report_form, piotroski_cache)
         # Form 4 open-market trades (insider_transactions.py): unknown when the index does not cover the day
         insider = insider_transactions.factors(insider_trades, day, insider_coverage)
         # FINRA short interest (finra_short_interest.py): only reports published by the day; unknown otherwise
-        finra = finra_short_interest.factors(finra_rows, day, filed_shares)
+        finra = finra_short_interest.factors(finra_rows, day, shares)
         finra = {name: finra[name] for name in finra_short_interest.FACTOR_NAMES}
-        market_cap = closes[k] * shares if shares else None
         inputs = (values.get("debt_to_equity"), values.get("current_ratio"), giannis.get("ocf_ttm"),
                   giannis.get("fcf_ttm"), giannis.get("real_price"))
         level, _, known = babis_risk(*inputs)
@@ -190,7 +218,7 @@ def company_rows(task: tuple[str, str, str, list[str]]) -> list[dict[str, Any]]:
                     "days_since_report": (day - report).days if report else None, "forward": forward,
                     "factors": {**factors["values"], **insider, **finra, **giannis, **kpis},
                     "factor_partial": sorted(factors["partial"]),
-                    "market_cap": closes[k] * shares if shares else None})
+                    "market_cap": market_cap})
     return out
 
 
@@ -613,19 +641,24 @@ def stale_penalty(days_since_report: int | None, form: str | None) -> float | No
     return 1.2 if days_since_report > periodic_filing.freshness_limit(form) else 0.0
 
 
-def split_factor(raw: dict[str, Any], day: date) -> float:
-    """How much the share count was multiplied by splits filed after ``day``: the product of the jumps between
-    consecutive cover-page share counts that exceed a split's ratio (review 2026-12-04). Comparing the day's count with
-    today's in one step would read years of dilution as a split - exactly the penny stocks that dilute and then
-    reverse-split - so the steps are taken one filing at a time; gradual dilution never crosses the ratio."""
+def _counts_by_filing(raw: dict[str, Any]) -> list[tuple[str, float]]:
+    """(filed, shares) of every filing's cover page, oldest first; the largest count of a filing, as ``_shares``."""
     by_filing: dict[str, float] = {}
     for concept in SHARES:
         for rows in (((raw.get("facts") or {}).get("dei") or {}).get(concept) or {}).get("units", {}).values():
             for fact in rows or []:
                 filed = str(fact.get("filed") or "")[:10]
                 if isinstance(fact.get("val"), (int, float)) and fact["val"] > 0 and filed:
-                    by_filing[filed] = max(by_filing.get(filed, 0.0), float(fact["val"]))  # as _shares: the largest
-    ordered = sorted(by_filing.items())
+                    by_filing[filed] = max(by_filing.get(filed, 0.0), float(fact["val"]))
+    return sorted(by_filing.items())
+
+
+def split_factor(raw: dict[str, Any], day: date) -> float:
+    """How much the share count was multiplied by splits filed after ``day``: the product of the jumps between
+    consecutive cover-page share counts that exceed a split's ratio (review 2026-12-04). Comparing the day's count with
+    today's in one step would read years of dilution as a split - exactly the penny stocks that dilute and then
+    reverse-split - so the steps are taken one filing at a time; gradual dilution never crosses the ratio."""
+    ordered = _counts_by_filing(raw)
     before = [value for filed, value in ordered if filed <= day.isoformat()]
     if not before:
         return 1.0
@@ -638,6 +671,92 @@ def split_factor(raw: dict[str, Any], day: date) -> float:
             factor *= ratio
         previous = value
     return factor
+
+
+MIN_ADJUSTED_VOLUME = 200  # shares in a FINRA window; after many reverse splits the store rounds volumes to nothing
+MAX_WINDOW_DAYS = 20  # FINRA settles twice a month; a longer gap is a missing report
+SAME_SPLIT = 1.25  # ratios closer than this are the same split basis (feeds differ by a few percent)
+MAX_SHRINK = 10.0  # no company retires nine tenths of its shares: a count this far above today's is a filing mistake
+
+Split = tuple[str, str, float]  # window start (exclusive), window end, factor
+
+
+def _same_split(a: float | None, b: float | None) -> bool:
+    return a is not None and b is not None and 1 / SAME_SPLIT < a / b < SAME_SPLIT
+
+
+def volume_splits(finra_rows: list[list[Any]], volumes: dict[date, float]) -> list[Split]:
+    """(start, end, split factor) per FINRA report that measures it: the store's adjusted volume over the volume as
+    traded, which is what turns an adjusted close into the traded one. Unlike the share counts it does not mistake
+    issued shares for a split (review 2026-12-08). Left out: an adjusted volume rounded away, a ratio that agrees with
+    neither neighbour, and the window a split fell in (FINRA flags it and restates the whole window's volume)."""
+    fsi = finra_short_interest
+    days = sorted(volumes)
+    reports = [(date.fromisoformat(str(r[fsi.SETTLEMENT])[:10]), fsi._number(r[fsi.ADV]), bool(r[fsi.SPLIT]))
+               for r in fsi.same_issuer(finra_rows)]
+    measured: list[tuple[str, str, float | None, bool]] = []
+    for (start, _, _), (end, traded, flagged) in zip(reports, reports[1:]):
+        if not days or start < days[0] or (end - start).days > MAX_WINDOW_DAYS:
+            continue
+        window = [volumes[d] for d in days[bisect_right(days, start):bisect_right(days, end)]]
+        known = window and traded and sum(window) >= MIN_ADJUSTED_VOLUME
+        ratio = sum(window) / len(window) / traded if known else None
+        measured.append((start.isoformat(), end.isoformat(), 1.0 if _same_split(ratio, 1.0) else ratio, flagged))
+    ratios = [None] + [ratio for _, _, ratio, _ in measured] + [None]
+    return [(start, end, ratio) for k, (start, end, ratio, flagged) in enumerate(measured)
+            if ratio is not None and not flagged
+            and (_same_split(ratio, ratios[k]) or _same_split(ratio, ratios[k + 2]))]
+
+
+def split_on(splits: list[Split], day: str) -> float | None:
+    """The factor on ``day``: its own window's, else the one the nearest windows on both sides agree on (unknown when
+    they differ: the split fell in between). Before the first or after the last window, the nearest one."""
+    before = after = None
+    for start, end, factor in splits:
+        if start < day <= end:
+            return factor
+        if end < day:
+            before = factor
+        elif after is None:
+            after = factor
+    if before is None or after is None:
+        return after if before is None else before
+    return after if _same_split(before, after) else None
+
+
+def _measured_split(raw: dict[str, Any], splits: list[Split], day: str, since: str) -> float | None:
+    """``split_on``; a day before the FINRA history (it starts at a rename, or with the price store) takes the first
+    window's factor only when no share count jumps by a split's ratio from the one filed on ``since`` (the newest by
+    that day) to the first one filed after the history starts."""
+    if not splits:
+        return None
+    first = splits[0][0]
+    if day <= first:
+        counts = _counts_by_filing(raw)
+        stretch = [value for filed, value in counts if since <= filed <= first]
+        stretch += [value for filed, value in counts if filed > max(first, since)][:1]
+        if any(not 1 / SPLIT_RATIO < b / a < SPLIT_RATIO for a, b in zip(stretch, stretch[1:])):
+            return None
+    return split_on(splits, day)
+
+
+def day_splits(raw: dict[str, Any], day: date, point: tuple[str, str, float] | None, splits: list[Split] | None,
+               latest: tuple[str, str, float] | None) -> tuple[float | None, float | None]:
+    """(the factor of the day's price, the factor of the share count's own date). ``splits`` None: no FINRA reports for
+    the ticker, the share counts stand in. Unknown: nothing measured, or a count impossibly above today's (filed in
+    thousands, or a split nobody measured) - today's count only rejects a value, it never replaces one."""
+    if splits is None:
+        on_day = on_count = split_factor(raw, day)
+    else:
+        since = point[0] if point else day.isoformat()
+        on_day = _measured_split(raw, splits, day.isoformat(), since)
+        on_count = _measured_split(raw, splits, point[1][:10] or point[0], since) if point else None
+    if point and latest and on_count:
+        # only a yardstick for the rejection: an unmeasured newest window is taken on the store's own basis (1.0)
+        today = latest[2] * ((split_on(splits, latest[1][:10] or latest[0]) or 1.0) if splits else 1.0)
+        if point[2] * on_count > MAX_SHRINK * today:
+            on_count = None
+    return on_day, on_count
 
 
 def real_price(close: float, factor: float) -> float:
@@ -710,11 +829,11 @@ def piotroski_share(raw: dict[str, Any], day: date, min_known: int = MIN_PIOTROS
     return result
 
 
-def giannis_pieces(raw: dict[str, Any], day: date, close: float, days_since_report: int | None,
+def giannis_pieces(raw: dict[str, Any], day: date, price: float | None, days_since_report: int | None,
                    report_form: str | None, cache: dict[str, float | None] | None = None) -> dict[str, Any]:
-    """The rebuildable pieces of the live score for one company on one day (the rule base is added later)."""
+    """The rebuildable pieces of the live score for one company on one day (the rule base is added later).
+    ``price`` is the day's traded price, not the store's split-adjusted close (``day_splits``)."""
     inputs = giannis_inputs(raw, day)
-    price = real_price(close, split_factor(raw, day))
     cash, debt, ocf, fcf = (inputs[k] for k in ("cash", "debt", "ocf", "fcf"))
     return {"giannis_liquidity_raw": liquidity_points(cash, debt, ocf, fcf),
             "giannis_price_penalty_raw": price_penalty(price),

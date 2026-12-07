@@ -660,43 +660,79 @@ return (sign +1).
   turnover terciles. Turnover is FINRA's average daily volume over shares, so days to cover = (short / shares) /
   turnover.
 
-Results, rank IC at 60 sessions with the sign +1 (t in brackets):
+**Corrected on 2026-12-08** after an independent review (the owner's request). The first version read a "short squeeze"
+pocket among large, heavily traded names. That reading was wrong, for two reasons:
+- **Size knew the future.** `fundamental_lab` took today's share count whenever it differed from the day's by more than
+  1.8x. Companies that later diluted and reverse-split counted as large (Tonix on 2023-01-03: $178.8B instead of
+  $26.6M). 12,829 of the 242,411 sized observations were "large" and are micro; as a group they went on to lose 13.8%
+  against the market, with few days to cover. They made the large-cap effect.
+- **Nobody had looked at the groups inside the pocket.** Names with very few days to cover lost; names with many did
+  not win.
 
-| group | days to cover | low turnover (sign -1) |
-|---|---|---|
-| all | +0.047 (3.15) | +0.059 (3.73) |
-| large >= $300M | +0.023 (1.77) | +0.045 (2.60) |
-| micro < $300M | +0.043 (3.01) | +0.108 (4.99) |
-| >= $2B | +0.025 (2.22) | +0.038 (1.99) |
-| first half (2021-11..2024-04) | +0.007 (0.46) | +0.053 (2.56) |
-| second half (2024-05..2026-11) | +0.088 (4.51) | +0.065 (2.69) |
+Size is now the day's own (how: below). Results, rank IC at 60 sessions with the sign +1 (t in brackets):
+
+| group | days to cover, first version | days to cover, corrected | low turnover (sign -1), corrected |
+|---|---|---|---|
+| all | +0.047 (3.15) | +0.047 (3.14) | +0.059 (3.74) |
+| large >= $300M | +0.023 (1.77) | **-0.033 (-2.23)** | +0.029 (1.58) |
+| micro < $300M | +0.043 (3.01) | +0.068 (4.59) | +0.149 (7.61) |
+| >= $2B | +0.025 (2.22) | **-0.032 (-2.60)** | +0.023 (1.14) |
+| first half (2021-11..2024-04) | +0.007 (0.46) | +0.007 (0.45) | +0.053 (2.57) |
+| second half (2024-05..2026-11) | +0.088 (4.51) | +0.088 (4.51) | +0.065 (2.69) |
 
 Days to cover inside the turnover terciles, at 60 sessions:
 
-| turnover tercile | all sizes | large caps |
-|---|---|---|
-| low | +0.007 (0.51) | +0.017 (1.05) |
-| middle | -0.005 (-0.32) | -0.029 (-1.80) |
-| high | +0.101 (5.46) | +0.067 (4.41) |
+| turnover tercile | all sizes | large caps, first version | large caps, corrected |
+|---|---|---|---|
+| low | +0.008 (0.58) | +0.017 (1.05) | -0.011 (-0.58) |
+| middle | -0.005 (-0.34) | -0.029 (-1.80) | -0.052 (-3.01) |
+| high | +0.100 (5.43) | +0.067 (4.41) | **-0.038 (-2.37)** |
 
-Large caps by half: first -0.009 (-0.51), second +0.057 (4.04).
+Large caps by half, corrected: first -0.068 (-3.33), second +0.003 (0.16).
 
 **Reading, against the criteria written before:**
-- It does not live in large caps (t 1.77).
-- It is not robust in time. The halves have the same sign only on paper: the first is nothing, and the whole effect
-  comes from 2024-05..2026-11.
-- As a general factor it is mostly low trading. Low turnover is stronger and holds in both halves and both sizes.
-  Inside the low- and middle-turnover terciles, days to cover adds nothing.
-- One pocket remains: high days to cover among heavily traded names (t 5.46, large caps t 4.41). This is the shape of
-  short squeezes, and it is recent.
+- It does not live in large caps. There the sign is the literature's (many days to cover, lower returns), weakly and
+  only in the first half. With the companies whose size is now unknown counted as large again it is -0.019 (t -1.37),
+  so the positive effect is gone either way and the negative one is not established.
+- The time criterion as written (the same sign in both halves) was met. Calling it "not robust in time" is a stricter
+  judgement made afterwards: the first half is nothing and the whole effect comes from 2024-05..2026-11.
+- It fails "short interest, not low trading": only one of the three turnover terciles is positive with t >= 2. Low
+  turnover is stronger, but it too lives mostly in micro caps once size is right.
+- The high-turnover pocket is a micro-cap effect at the bottom of the scale. It sits in the top tenth by turnover (IC
+  +0.182, t 9.54); without the names at FINRA's floor of 1.00 day nothing is left (-0.009, t -0.58). Very heavily traded
+  small names lose afterwards; it is not a short squeeze. It is stronger recently, not only recent (halves: t 2.91 and
+  6.20).
+
+**Limits.**
+- Survivorship: the price store holds today's companies only. Heavily shorted names that were delisted are missing,
+  which pushes the result towards "many days to cover did well".
+- Three-month blocks are short for 120 sessions: t 2.85 falls to 2.19 with six-month blocks (60 sessions: 3.14 to 2.69).
+- Days to cover and turnover are known for different companies (92% and 80%); on the common sample days to cover has
+  t 2.80.
+- The corrected numbers use the same 61 month-starts: exploratory too. The panel was rebuilt by the reviewer from the
+  code of 2026-12-01 (283,865 observations) and re-sized with the code below.
 
 **What follows.** Nothing changes: no lesson, no score, no gate. These 61 month-starts (2021-11-01..2026-11-02) are
-now spent for these questions. A confirmatory test may use only month-starts from 2026-12-01 on, pre-registered
-before it reads them, for two hypotheses:
-1. Days to cover with sign +1 inside the high-turnover tercile, large caps.
-2. Low turnover with sign -1.
-Building it is after P1 and the owner's call; step B (FINRA as a second source for the short squeeze gate) should know
-this result. Scripts and raw result of 2026-12-01 were temporary scratch files; the numbers above are the record.
+spent for these questions. A confirmatory test may use only months the lab has not seen (from 2026-12-01 on, or
+2018-2021 if prices for them are found: FINRA's history starts 2017-12), pre-registered before it reads them. The first
+version's hypothesis 1 (days to cover with sign +1 among large, high-turnover names) is **withdrawn**. What is left to
+test, if the owner wants it after P1:
+1. Very high turnover (the top tenth) with sign -1, micro caps.
+2. Days to cover with the literature's sign (-1), large caps.
+Step B (FINRA as a second source for the short squeeze gate) gets no support from this test for a squeeze effect.
+
+**The day's size in `fundamental_lab` (2026-12-08).** Market cap = the share count filed by the day x the close put back
+on that count's split basis. The basis is measured: FINRA's average volume is as traded, the store's is split-adjusted,
+and their ratio is the split (`volume_splits`). Share counts alone cannot tell a split from issued shares. A split that
+cannot be measured, or a count more than ten times today's on the same basis (filed in thousands: Beam Global 2022),
+leaves the size unknown. Over 289,173 observations (42,215 have no share count):
+- 235,350 have a size, 11,608 that had one are now unknown;
+- 12,861 move from large to micro and 215 from micro to large;
+- the sub-$1 flag changes on 9,233, because the day's traded price comes from the same measure.
+
+The trailing P/E and Petros's DCF upside use the same size. **Every large/micro split, low-price and P/E reading of the
+lab in this document (the factor and insider tables, sections 18, 20, 21 and 22) is from before this fix** and must be
+read again after the lab's next run.
 
 ## 16. Owner's decision, 2026-12-02: buying back after a held position's stop, in shadow
 

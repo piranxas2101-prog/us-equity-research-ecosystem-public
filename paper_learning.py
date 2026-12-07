@@ -772,6 +772,12 @@ def _evaluation_collecting(criterion: str, evaluation: dict[str, Any]) -> bool:
     return False
 
 
+# Owner 2026-12-07 («Ναι, 30 συνεδρίες»): a lesson that still leans its way but never comes out clearly goes on
+# collecting up to this many sessions with a result of its own (three times the minimum; a month hold counts from when
+# it matures), then it is "not confirmed" like the rest - the owner is asked, nothing is archived by itself.
+SAME_DIRECTION_MAX_DAYS = 3 * MIN_DAYS
+
+
 def points_same_way(criterion: str, sample: dict[str, Any], evaluation: dict[str, Any]) -> bool | None:
     """Whether a lesson that did not come out again still leans its way on the new sessions (no margin, no test), from
     the figures ``proposals`` judges it on; None when the evaluation has no such figure (unknown)."""
@@ -807,8 +813,9 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
     the same evaluation runs on those sessions only, and the lesson is ``confirmed`` when its criterion comes out
     again. When it does not although its own group has enough new results (``lesson_sample``: ``MIN_TRADES`` records
     from ``MIN_DAYS`` sessions) it is ``same_direction`` while it still leans its way - it stays in shadow and goes on
-    collecting (owner 2026-12-07: "not clear yet" is not "wrong", and archiving is final) - and ``not_confirmed`` only
-    when it leans the other way or not at all. ``collecting`` before that, or when the lean is unknown. ``own_test``: a lesson only its
+    collecting (owner 2026-12-07: "not clear yet" is not "wrong", and archiving is final), up to
+    ``SAME_DIRECTION_MAX_DAYS`` sessions - and ``not_confirmed`` when it leans the other way or not at all, or at that
+    limit (``not_confirmed_why``: ``other_way`` / ``time_limit``). ``collecting`` before that, or when the lean is unknown. ``own_test``: a lesson only its
     own pre-registered test can judge. ``sessions_after`` counts the sessions that carry a result for the lesson.
     Out-of-sample only, so a lesson cannot confirm itself on the data that created it. Nothing changes
     a decision; the result is taught by Sokratis and shown to the owner, who alone accepts a lesson."""
@@ -826,6 +833,7 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
     found: dict[str, tuple[set[str], dict[str, Any]]] = {}
     out = []
     for lesson_id, agent, criterion, proposal_json, evidence_json in rows:
+        why = None
         since = _shadow_since(json.loads(evidence_json or "{}"))
         after = [r for r in records if since is not None and str(r["session_date"]) > since]
         sample = lesson_sample(criterion, after)
@@ -845,13 +853,18 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
             elif _evaluation_collecting(criterion, evaluation):
                 verdict = "collecting"
             else:
-                verdict = {True: "same_direction", False: "not_confirmed", None: "collecting"}[
-                    points_same_way(criterion, sample, evaluation)]
+                leans = points_same_way(criterion, sample, evaluation)
+                if leans is None:
+                    verdict = "collecting"
+                elif leans and sessions < SAME_DIRECTION_MAX_DAYS:
+                    verdict = "same_direction"
+                else:
+                    verdict, why = "not_confirmed", "time_limit" if leans else "other_way"
         out.append({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion,
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
                     "shadow_since": since, "sessions_after": sessions, "minimum_sessions": MIN_DAYS,
                     "records_after": (sample or {}).get("records"), "minimum_records": MIN_TRADES if sample else None,
-                    "verdict": verdict})
+                    "verdict": verdict, "not_confirmed_why": why})
     return out
 
 

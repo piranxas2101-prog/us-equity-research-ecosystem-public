@@ -3,6 +3,7 @@ own records by their tag, against the rest, with unknown tags left out."""
 from __future__ import annotations
 
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 import json
 import tempfile
@@ -160,7 +161,6 @@ class LessonSampleTests(unittest.TestCase):
 
     def test_the_one_pass_category_count_equals_the_plain_one(self):
         import random
-        from datetime import date, timedelta
         rng = random.Random(4)
         items = [({"session_date": (date(2026, 11, 2) + timedelta(days=rng.randrange(40))).isoformat(),
                    "categories": rng.choice([None, {"a": rng.choice("xyz")}, {"a": "x", "b": rng.choice(["u", None])}])},
@@ -198,8 +198,14 @@ class LessonSampleTests(unittest.TestCase):
         self.assertIs(pl.points_same_way("category:avoid:yankos:p:long:a=b", {"same_direction": True}, {}), True)
 
     def test_the_follow_says_same_direction_or_not_confirmed(self):
-        records = [{"session_date": f"2026-11-{d:02d}", "kind": "trade"} for d in range(1, 21)]
-        for gap, verdict in ((0.1, "same_direction"), (-0.1, "not_confirmed"), (None, "collecting")):
+        def days(n):  # n sessions after 2026-11-05
+            return [{"session_date": (date(2026, 11, 5) + timedelta(days=i)).isoformat(), "kind": "trade"} for i in range(n + 1)]
+        limit = pl.SAME_DIRECTION_MAX_DAYS
+        self.assertEqual(limit, 30)  # owner 2026-12-07: with a limit in time
+        for gap, n, verdict, why in (
+                (0.1, 15, "same_direction", None), (-0.1, 15, "not_confirmed", "other_way"), (None, 15, "collecting", None),
+                (0.1, limit - 1, "same_direction", None), (0.1, limit, "not_confirmed", "time_limit")):
+            records = days(n)
             found = {"control_team": [{"check": "miltos", "verdict": "no clear difference", "other_minus_traded_pct": gap}]}
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(pl, "evaluate", return_value=found), \
                     mock.patch.object(pl, "proposals", lambda _: []):
@@ -211,7 +217,7 @@ class LessonSampleTests(unittest.TestCase):
                                                      evidence={})
                 with mock.patch.object(pl, "_shadow_since", lambda _: "2026-11-05"):
                     (item,) = pl.shadow_follow(db, records)
-            self.assertEqual(item["verdict"], verdict)
+            self.assertEqual((item["verdict"], item["not_confirmed_why"], item["sessions_after"]), (verdict, why, n))
 
     def test_a_lesson_with_its_own_test_is_never_judged_here(self):
         for criterion in ("held_position_class_stop", "hold_compare:yankos:p:long:week_vs_month",

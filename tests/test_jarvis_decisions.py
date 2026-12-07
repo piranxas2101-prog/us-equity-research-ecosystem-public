@@ -183,6 +183,18 @@ class DecisionsTests(unittest.TestCase):
         (done,) = jd.apply_approved(self.root)
         self.assertEqual((done["result"], {self.status(i) for i in ids}), ("refused", {"shadow"}))
 
+    def test_the_card_says_who_turned_and_who_ran_out_of_time(self) -> None:
+        def card(limit):
+            self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+                {"lesson_id": f"L{i}", "verdict": "not_confirmed", "proposed_change": f"text {i}",
+                 "not_confirmed_why": "time_limit" if i < limit else "other_way"} for i in range(7)]})
+            return jarvis.paper_learning_proposals(self.root)[0]
+        mixed = card(2)
+        self.assertTrue(mixed.change.startswith("5 δεν δείχνουν πια προς την κατεύθυνσή τους και 2 έφτασαν στο όριο χρόνου"))
+        self.assertEqual(sum("όριο χρόνου" in t for t in mixed.evidence["texts"]), 2)
+        self.assertNotIn("όριο χρόνου", card(0).change)
+        self.assertNotIn("δεν δείχνουν πια", card(7).change)
+
     def test_a_yes_skips_a_lesson_whose_verdict_changed_since(self) -> None:
         # code review 2026-12-07: an evaluation may run between the page and the pass that carries the yes out
         ids = [self.lesson(f"c{i}") for i in range(7)]

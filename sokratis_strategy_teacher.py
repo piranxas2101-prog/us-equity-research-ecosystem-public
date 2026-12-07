@@ -486,6 +486,7 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
                     "target_agent": item["target_agent"], "proposed_change": item.get("proposed_change"),
                     "shadow_since": item.get("shadow_since"), "sessions_after": None,
                     "records_with_tag": ((item.get("all_sessions") or {}).get("with_tag") or {}).get("known"),
+                    "beat_spy_gap_points": (item.get("all_sessions") or {}).get("beat_spy_gap_points"),
                     "verdict": item.get("verdict")})
     # Jarvis's loss rules in shadow (owner 2026-11-16): a rule naming a trader goes to him, one naming none to both
     for item in jarvis_items:
@@ -917,7 +918,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
                     continue
                 if item.get("source") == "results_journal":
                     lines.append(f"- {trader} | results shadow lesson | {item.get('proposed_change')} | "
-                                 f"{item.get('verdict')} on {item.get('records_with_tag')} of our records | "
+                                 f"{item.get('verdict')} so far on {fmt(item.get('records_with_tag'))} of our records (beat-SPY "
+                                 f"gap {fmt(item.get('beat_spy_gap_points'))} points, all sessions: a direction, not a test) | "
                                  f"in shadow since {item.get('shadow_since')}")
                     continue
                 lines.append(f"- {trader} | shadow lesson | {item.get('proposed_change')} | {item.get('verdict')} "

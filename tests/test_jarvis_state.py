@@ -57,6 +57,27 @@ class ProposalStoreTests(unittest.TestCase):
         self.assertEqual(open_proposals(self.conn, session_date="2026-11-16", sessions_since=lambda d: 0), [])
         self.assertEqual(self.conn.execute("SELECT decision, note FROM decisions").fetchall(), [("yes", "ok")])
 
+    def test_a_yes_is_never_carried_over_to_another_verdict(self):
+        # code review 2026-12-07: yes to "confirmed, make it live", then the verdict turned: the stored card took the
+        # archive action under the old yes and Jarvis archived the lesson the owner wanted live
+        pid, _ = upsert_proposal(self.conn, P, session_date="2026-11-16")
+        decide(self.conn, pid, "yes", note="", session_date="2026-11-16")
+        band = replace(P, evidence={**P.evidence, "loss_rate_pct": 91.0, "action": {"kind": "lesson_status"}})
+        self.assertEqual(upsert_proposal(self.conn, band, session_date="2026-11-17")[1], "unchanged")
+        self.assertNotIn("action", self.conn.execute("SELECT evidence_json FROM proposals").fetchone()[0])
+        turned = replace(P, evidence={**P.evidence, "verdict": "not_confirmed"})
+        upsert_proposal(self.conn, turned, session_date="2026-11-18")
+        (row,) = open_proposals(self.conn, session_date="2026-11-18", sessions_since=lambda d: 0)
+        self.assertEqual((row["state"], row["evidence"]["verdict"]), ("open", "not_confirmed"))  # a new question
+
+    def test_a_withdrawn_proposal_returns_with_its_verdict(self):
+        from jarvis_state import withdraw_stale
+        pid, _ = upsert_proposal(self.conn, P, session_date="2026-11-16")
+        withdraw_stale(self.conn, source=P.source, seen=None, ready=set(), session_date="2026-11-17")
+        upsert_proposal(self.conn, P, session_date="2026-11-18")  # the very same evidence
+        self.assertEqual([p["proposal_id"] for p in open_proposals(
+            self.conn, session_date="2026-11-18", sessions_since=lambda d: 0)], [pid])
+
     def test_bad_decision_raises(self):
         pid, _ = upsert_proposal(self.conn, P, session_date="2026-11-16")
         with self.assertRaises(ValueError):

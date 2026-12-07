@@ -202,10 +202,30 @@ LESSON_GROUP_OVER = 5  # more lessons than this with the same verdict become one
 LESSON_GROUP_SOURCE = "paper_learning_group"
 
 
+def _lesson_group(verdict: str, items: list[jarvis_state.Proposal], source_key: str | None = None) -> jarvis_state.Proposal:
+    """One question for many lessons. ``source_key`` keeps a postponed group's identity when some verdicts left it."""
+    lesson_ids = sorted(p.source_key for p in items)
+    key = f"{verdict}:{hashlib.sha256('|'.join(lesson_ids).encode('utf-8')).hexdigest()[:16]}"
+    evidence = {"verdict": verdict, "criterion_id": key, "lessons": len(items), "lesson_ids": lesson_ids,
+                "texts": [p.title for p in items], "file": "output/paper_learning/evaluation_latest.json"}
+    if verdict == "not_confirmed":
+        same = sum(p.evidence.get("same_direction") is True for p in items)
+        evidence.update(action=jarvis_decisions.lesson_action(lesson_ids, "archived"), same_direction=same)
+        title = f"{len(items)} διδάγματα δεν επιβεβαιώθηκαν στο shadow"
+        change = ("Αν πεις ναι: ο Jarvis τα αποσύρει όλα από το shadow στο επόμενο πέρασμα, οριστικά (μένουν στο ιστορικό)"
+                  + (f". Προσοχή: {same} δείχνουν ακόμα προς την ίδια κατεύθυνση, απλώς όχι αρκετά καθαρά" if same else ""))
+    else:
+        title = f"{len(items)} διδάγματα επιβεβαιώθηκαν στο shadow"
+        change = "Αν πεις ναι: διαλέγουμε με το Claude ποια μπαίνουν σε περίοδο μέτρησης ή γίνονται ενεργά (με tests)"
+    return jarvis_state.Proposal(source=LESSON_GROUP_SOURCE, source_key=source_key or key, title=title, evidence=evidence,
+                                 change=change)
+
+
 def _group_lessons(root: Path, single: list[jarvis_state.Proposal]) -> list[jarvis_state.Proposal]:
     """Every new lesson is in shadow (owner 2026-12-07), so dozens can reach a verdict on one day: more than
     ``LESSON_GROUP_OVER`` with the same verdict are one question, not dozens. A lesson the owner already answered, alone
-    or in a group, is not asked again in a new group; a postponed group waits while its verdicts stand."""
+    or in a group, is not asked again in a new group; a postponed group keeps waiting with the verdicts that still
+    stand (one lesson leaving it must not bring the question back the next day)."""
     path = root / "data" / "jarvis" / "proposals.sqlite3"
     rows: list[dict[str, Any]] = []
     if path.exists():
@@ -221,29 +241,17 @@ def _group_lessons(root: Path, single: list[jarvis_state.Proposal]) -> list[jarv
         for row in (r for r in same if r["source"] == LESSON_GROUP_SOURCE):
             members = set(row["evidence"].get("lesson_ids") or [])
             if row["state"] == "later":
-                if not members <= ids:
-                    continue  # a verdict in it no longer stands: it is withdrawn and the rest are grouped again
-                out.append(jarvis_state.Proposal(source=LESSON_GROUP_SOURCE, source_key=row["source_key"],
-                                                 title=row["title"], evidence=row["evidence"], change=row["change"]))
+                members &= ids
+                if not members:
+                    continue  # no verdict in it stands any more: it is withdrawn
+                out.append(_lesson_group(verdict, [p for p in items if p.source_key in members], row["source_key"]))
             in_group |= members
         fresh = [p for p in items if p.source_key not in alone | in_group]
         out += [p for p in items if p.source_key in alone]  # still reported, so a postponed one is not withdrawn
         if len(fresh) <= LESSON_GROUP_OVER:
             out += fresh
             continue
-        lesson_ids = sorted(p.source_key for p in fresh)
-        key = f"{verdict}:{hashlib.sha256('|'.join(lesson_ids).encode('utf-8')).hexdigest()[:16]}"
-        evidence = {"verdict": verdict, "criterion_id": key, "lessons": len(fresh), "lesson_ids": lesson_ids,
-                    "texts": [p.title for p in fresh], "file": "output/paper_learning/evaluation_latest.json"}
-        if verdict == "not_confirmed":
-            evidence["action"] = jarvis_decisions.lesson_action(lesson_ids, "archived")
-            title = f"{len(fresh)} διδάγματα δεν επιβεβαιώθηκαν στο shadow"
-            change = "Αν πεις ναι: ο Jarvis τα αποσύρει όλα από το shadow στο επόμενο πέρασμα (μένουν στο ιστορικό)"
-        else:
-            title = f"{len(fresh)} διδάγματα επιβεβαιώθηκαν στο shadow"
-            change = "Αν πεις ναι: διαλέγουμε με το Claude ποια μπαίνουν σε περίοδο μέτρησης ή γίνονται ενεργά (με tests)"
-        out.append(jarvis_state.Proposal(source=LESSON_GROUP_SOURCE, source_key=key, title=title, evidence=evidence,
-                                         change=change))
+        out.append(_lesson_group(verdict, fresh))
     return out
 
 
@@ -264,6 +272,7 @@ def paper_learning_proposals(root: Path) -> list[jarvis_state.Proposal]:
                     "file": "output/paper_learning/evaluation_latest.json"}
         if not confirmed:  # owner 2026-11-18: the yes is carried out by Jarvis
             evidence["action"] = jarvis_decisions.lesson_action([str(item["lesson_id"])], "archived")
+            evidence["same_direction"] = item.get("same_direction")
         out.append(jarvis_state.Proposal(
             source="paper_learning", source_key=str(item["lesson_id"]), title=str(item.get("proposed_change") or ""),
             evidence=evidence,
@@ -292,6 +301,9 @@ def _withdrawals(root: Path, sections: dict[str, Any],
         seen = {str(i["lesson_id"]) for i in evaluation.get("shadow_follow") or [] if i.get("lesson_id")}
         out.append(("paper_learning", seen, ready.get("paper_learning", set())))
         out.append((LESSON_GROUP_SOURCE, None, ready.get(LESSON_GROUP_SOURCE, set())))
+    period = jarvis_health.read_json(root / jarvis_decisions.PERIOD_OUTPUT) or {}
+    if period.get("verdict") == "judged" and not period.get("baseline"):  # its ten places change with the verdicts
+        out.append(("next_period", None, ready.get("next_period", set())))
     if "steps" in (sections.get("nightly") or {}):
         out.append(("run", None, ready.get("run", set())))
     if "attempts" in (sections.get("coder") or {}):  # a merged, declined or rejected attempt leaves the page
@@ -440,7 +452,7 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     resume = _guard(lambda: {"proposal": resume_proposal(root, sections["nightly"])})
     if resume.get("proposal") is not None:
         proposals.append(resume["proposal"])
-    proposals += paper_learning_proposals(root)
+    proposals += _guard_list(lambda: paper_learning_proposals(root))  # it reads the proposal store since 2026-12-07
     proposals += _guard_list(lambda: jarvis_decisions.period_proposals(root))
     proposals += _guard_list(lambda: jarvis_decisions.conflict_proposals(root))
     # owner 2026-12-03: code Jarvis wrote, only once Claude reviewed it (REVIEW: the owner says yes or no)

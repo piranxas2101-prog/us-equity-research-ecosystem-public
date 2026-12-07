@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import pandas as pd
 
@@ -187,6 +187,61 @@ def attach(conn: Any, records: list[dict[str, Any]]) -> None:
         record["holds"] = table.get(record["record_id"], {})
 
 
+class Cell:
+    """Counts of one group: records, wins, sessions, and [wins, records] per ISO week."""
+    __slots__ = ("n", "wins", "days", "by_week")
+
+    def __init__(self) -> None:
+        self.n, self.wins, self.days, self.by_week = 0, 0, set(), {}
+
+    def add(self, won: bool, day: str, week: tuple[int, int]) -> None:
+        self.n += 1
+        self.wins += won
+        self.days.add(day)
+        counts = self.by_week.setdefault(week, [0, 0])
+        counts[0] += won
+        counts[1] += 1
+
+
+class CategoryTally:
+    """Every tag value against the rest, counted in one pass over (record, won): the category tests used to scan all
+    records again for every value, and ``paper_learning.shadow_follow`` repeats them for every day lessons entered
+    shadow (code review 2026-12-07). ``text``: values compared as text; ``only``: count just this (tag, value)."""
+    MIN_WEEK = 5  # records on each side for a week to be compared
+
+    def __init__(self, items: Iterable[tuple[dict[str, Any], bool]], *, text: bool = False,
+                 only: tuple[str, str] | None = None) -> None:
+        self.total, self.values = Cell(), {}
+        if only:
+            self.values[only[0]] = {only[1]: Cell()}
+        weeks: dict[str, tuple[int, int]] = {}
+        for record, won in items:
+            day = record["session_date"]
+            if day not in weeks:
+                weeks[day] = tuple(date.fromisoformat(day).isocalendar()[:2])
+            self.total.add(won, day, weeks[day])
+            categories = record.get("categories") or {}
+            if only:
+                if str(categories.get(only[0])) == only[1]:
+                    self.values[only[0]][only[1]].add(won, day, weeks[day])
+                continue
+            for tag, value in categories.items():
+                cells = self.values.setdefault(tag, {})
+                value = str(value) if text else value
+                if value not in cells:
+                    cells[value] = Cell()
+                cells[value].add(won, day, weeks[day])
+
+    def weeks(self, cell: Cell) -> list[tuple[int, int, int, int]]:
+        """(wins, records, rest wins, rest records) of the weeks with at least ``MIN_WEEK`` records on both sides."""
+        out = []
+        for week, (wins, n) in cell.by_week.items():
+            all_wins, all_n = self.total.by_week[week]
+            if n >= self.MIN_WEEK and all_n - n >= self.MIN_WEEK:
+                out.append((wins, n, all_wins - wins, all_n - n))
+        return out
+
+
 def category_findings(records: list[dict[str, Any]], *, min_records: int, min_days: int, fdr_q: float = 0.10,
                       min_weeks: int = 2) -> dict[str, Any]:
     """Where a longer hold beats closing the same day (owner 2026-10-17: the holding class by fundamentals, macro
@@ -204,27 +259,20 @@ def category_findings(records: list[dict[str, Any]], *, min_records: int, min_da
         return longer["excess_pct"] > day["excess_pct"]
 
     tests = []
-    tags = sorted({t for r in records for t in (r.get("categories") or {})})
     for cls in ("week", "month", "quarter"):
-        judged = [(r, w) for r in records if (w := longer_won(r, cls)) is not None]
-        for tag in tags:
-            for value in sorted({str(r["categories"].get(tag)) for r, _ in judged if r.get("categories")} - {"unknown", "None"}):
-                inside = [(r, w) for r, w in judged if str((r.get("categories") or {}).get(tag)) == value]
-                rest = [(r, w) for r, w in judged if str((r.get("categories") or {}).get(tag)) != value]
-                if len(inside) < min_records or len(rest) < min_records or \
-                        len({r["session_date"] for r, _ in inside}) < min_days:
+        tally = CategoryTally(((r, w) for r in records if (w := longer_won(r, cls)) is not None), text=True)
+        for tag in sorted(tally.values):
+            for value in sorted(set(tally.values[tag]) - {"unknown", "None"}):
+                cell = tally.values[tag][value]
+                n1, n2 = cell.n, tally.total.n - cell.n
+                if n1 < min_records or n2 < min_records or len(cell.days) < min_days:
                     continue
-                w1, w2 = sum(w for _, w in inside), sum(w for _, w in rest)
-                p1, p2 = w1 / len(inside), w2 / len(rest)
-                pooled = (w1 + w2) / (len(inside) + len(rest))
-                se = math.sqrt(pooled * (1 - pooled) * (1 / len(inside) + 1 / len(rest))) or 1e-9
-                weeks: dict[str, list[list[bool]]] = {}
-                for r, w in judged:
-                    week = str(date.fromisoformat(r["session_date"]).isocalendar()[:2])
-                    weeks.setdefault(week, [[], []])[0 if str((r.get("categories") or {}).get(tag)) == value else 1].append(w)
-                same = sum(1 for a, b in weeks.values() if len(a) >= 5 and len(b) >= 5
-                           and (sum(a) / len(a) - sum(b) / len(b)) * (p1 - p2) > 0)
-                tests.append({"class": cls, "tag": tag, "value": value, "records": len(inside),
+                w1, w2 = cell.wins, tally.total.wins - cell.wins
+                p1, p2 = w1 / n1, w2 / n2
+                pooled = (w1 + w2) / (n1 + n2)
+                se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2)) or 1e-9
+                same = sum(1 for wa, na, wb, nb in tally.weeks(cell) if (wa / na - wb / nb) * (p1 - p2) > 0)
+                tests.append({"class": cls, "tag": tag, "value": value, "records": n1,
                               "longer_won_pct": round(p1 * 100, 1), "rest_longer_won_pct": round(p2 * 100, 1),
                               "effect_pct_points": round((p1 - p2) * 100, 1), "weeks_same_direction": same,
                               "p_value": math.erfc(abs(p1 - p2) / se / math.sqrt(2))})

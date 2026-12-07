@@ -931,3 +931,10 @@ First read (dry run, 2026-12-05, the evaluation after that night's run):
 - After a period is judged, Jarvis proposes the next period's lessons from those in shadow: confirmed ones first, then the oldest.
 
 **Caution.** The follow is a filter, not proof: with hundreds of lessons some are confirmed by luck, and many overlap (the same finding once per trader). A confirmed lesson goes live only after a pre-registered test or the owner's explicit decision, with tests.
+
+**Code review 2026-12-07 (code-review session).** The decision is untouched; fixed around it:
+- A yes is bound to the verdict it was given for. Before, a yes to "confirmed, make it live" stayed on the card when the verdict later turned to "not confirmed", took that card's archive action, and Jarvis archived the lesson (reproduced). A changed verdict is now a new question. A lesson whose verdict changed between the page and the pass is left in shadow and reported.
+- A withdrawn proposal returns when its verdict does (before, the same evidence stayed hidden for good). A postponed group keeps waiting when one lesson leaves it. The "next period" places that changed leave the page.
+- A category lesson needs two weeks with at least five records on each side before it can be "not confirmed": the finding itself requires them, so with fewer it could never come out.
+- The category tests count in one pass: identical results on the 20,069 real records, 19.8 s -> 1.5 s; the follow repeats them for every day lessons entered shadow.
+- A "not confirmed" card says how many lessons still point the same way. On a replay of the last 14 sessions (not out of sample for these lessons) 20 of 29 did: with 30 records and a false-discovery control over some 300 tests, "not confirmed" often means "not clear yet". Archiving is final, so whether those should keep collecting is the owner's call; the rule is unchanged.

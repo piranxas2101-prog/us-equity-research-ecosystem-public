@@ -88,19 +88,22 @@ def upsert_proposal(conn: sqlite3.Connection, p: Proposal, *, session_date: str)
     pid = proposal_id(p.source, p.source_key)
     fingerprint = evidence_fingerprint(p.evidence)
     payload = json.dumps(p.evidence, ensure_ascii=False, sort_keys=True)
-    row = conn.execute("SELECT state, fingerprint FROM proposals WHERE proposal_id=?", (pid,)).fetchone()
+    row = conn.execute("SELECT state, fingerprint, evidence_json FROM proposals WHERE proposal_id=?", (pid,)).fetchone()
     if row is None:
         conn.execute("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (pid, p.source, p.source_key, p.title, p.change, p.rules_review, payload, fingerprint, "open",
                       session_date, session_date, None, _now()))
         conn.commit()
         return pid, "created"
-    state, old = row
-    if old == fingerprint:
+    state, old, stored = row
+    if old == fingerprint and state != "withdrawn":
         return pid, "suppressed" if state == "declined" else "unchanged"
-    # new evidence: a declined or withdrawn proposal is open again; a postponed one keeps waiting its sessions with
-    # the new evidence; an approved one keeps its state
-    new_state = "open" if state in {"declined", "withdrawn"} else state
+    if state == "approved" and json.loads(stored or "{}").get("verdict") == p.evidence.get("verdict"):
+        return pid, "unchanged"  # the yes stands on what the owner saw: its evidence and action are never swapped
+    # new evidence, or a withdrawn one whose verdict returned: a declined or withdrawn proposal is open again; a
+    # postponed one keeps waiting its sessions with the new evidence; an approved one whose verdict changed is a new
+    # question (code review 2026-12-07: a yes to "confirmed, make it live" must never carry out "not confirmed, archive")
+    new_state = "later" if state == "later" else "open"
     conn.execute("UPDATE proposals SET title=?, change=?, rules_review=?, evidence_json=?, fingerprint=?, state=?,"
                  " updated_session=?, updated_at=? WHERE proposal_id=?",
                  (p.title, p.change, p.rules_review, payload, fingerprint, new_state, session_date, _now(), pid))

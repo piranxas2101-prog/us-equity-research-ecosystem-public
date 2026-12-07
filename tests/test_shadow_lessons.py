@@ -140,8 +140,43 @@ class LessonSampleTests(unittest.TestCase):
     def test_a_category_counts_its_smaller_side(self):
         rows = self.rows(40, month=True) + self.rows(7, month=True, value="Utilities")
         for criterion in ("holding_by_category:month:sector=Energy:avoid", "category:avoid:yankos:p:long:sector=Energy"):
-            self.assertEqual(pl.lesson_sample(criterion, rows), {"records": 7, "sessions": 12})
+            got = pl.lesson_sample(criterion, rows)
+            self.assertEqual((got["records"], got["sessions"]), (7, 12))
         self.assertEqual(pl.lesson_sample("category:avoid:periklis:p:long:sector=Energy", rows)["records"], 0)
+
+    def test_a_category_without_two_comparable_weeks_keeps_collecting(self):
+        # code review 2026-12-07: a finding must repeat in two weeks with five records on each side; with fewer such
+        # weeks it cannot come out again, so "not confirmed" would be false
+        def row(day, value, won):
+            return {"session_date": day, "agent": "yankos", "playbook": "p", "direction": "long", "holds": {},
+                    "kind": "shadow_candidate", "excess_pct": 1.0 if won else -1.0, "categories": {"sector": value}}
+        one_week = [row("2026-12-08", v, v == "Energy") for v in ("Energy", "Utilities") for _ in range(30)]
+        thin = [row(f"2026-12-{d}", "Energy", True) for d in (14, 15, 16)]
+        got = pl.lesson_sample("category:prefer:yankos:p:long:sector=Energy", one_week + thin)
+        self.assertEqual((got["weeks"], got["same_direction"]), (1, True))
+        self.assertIs(pl.lesson_sample("category:avoid:yankos:p:long:sector=Energy", one_week)["same_direction"], False)
+        second = [row("2026-12-15", v, v == "Energy") for v in ("Energy", "Utilities") for _ in range(5)]
+        self.assertEqual(pl.lesson_sample("category:prefer:yankos:p:long:sector=Energy", one_week + second)["weeks"], 2)
+
+    def test_the_one_pass_category_count_equals_the_plain_one(self):
+        import random
+        from datetime import date, timedelta
+        rng = random.Random(4)
+        items = [({"session_date": (date(2026, 11, 2) + timedelta(days=rng.randrange(40))).isoformat(),
+                   "categories": rng.choice([None, {"a": rng.choice("xyz")}, {"a": "x", "b": rng.choice(["u", None])}])},
+                  rng.random() < 0.5) for _ in range(600)]
+        tally = pl.hs.CategoryTally(items)
+        for tag, cells in tally.values.items():
+            for value, cell in cells.items():
+                inside = [(r, w) for r, w in items if tag in (r["categories"] or {}) and r["categories"][tag] == value]
+                self.assertEqual((cell.n, cell.wins, cell.days),
+                                 (len(inside), sum(w for _, w in inside), {r["session_date"] for r, _ in inside}))
+                weeks: dict = {}
+                for r, w in items:
+                    side = 0 if any(r is x for x, _ in inside) else 1
+                    weeks.setdefault(date.fromisoformat(r["session_date"]).isocalendar()[:2], ([], []))[side].append(w)
+                self.assertEqual(sorted(tally.weeks(cell)), sorted(
+                    (sum(a), len(a), sum(b), len(b)) for a, b in weeks.values() if len(a) >= 5 and len(b) >= 5))
 
     def test_a_lesson_with_its_own_test_is_never_judged_here(self):
         for criterion in ("held_position_class_stop", "hold_compare:yankos:p:long:week_vs_month",

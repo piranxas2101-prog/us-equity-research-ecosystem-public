@@ -164,9 +164,55 @@ class DecisionsTests(unittest.TestCase):
         (group,) = self.follow(ids)
         self.propose(group, "later")
         self.assertEqual([p.source_key for p in self.follow([*ids, "new"])], [group.source_key, "new"])
-        (again,) = self.follow(ids[:6])  # one verdict no longer stands: the old group leaves, the rest are asked anew
-        self.assertNotEqual(again.source_key, group.source_key)
-        self.assertEqual(again.evidence["lessons"], 6)
+        (again,) = self.follow(ids[:6])  # one verdict left: the same question keeps waiting with the other six
+        self.assertEqual((again.source_key, again.evidence["lessons"]), (group.source_key, 6))
+        self.assertEqual(again.evidence["action"], jd.lesson_action(ids[:6], "archived"))
+        with closing(jarvis_state.connect(self.root / "data" / "jarvis" / "proposals.sqlite3")) as conn:
+            jarvis_state.upsert_proposal(conn, again, session_date="2026-12-30")
+            (row,) = jarvis_state.all_proposals(conn)
+        self.assertEqual((row["state"], len(row["evidence"]["lesson_ids"])), ("later", 6))
+        self.assertEqual(self.follow([]), [])  # none stands: withdrawn
+
+    def test_a_group_says_how_many_still_point_the_same_way(self) -> None:
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": f"L{i}", "verdict": "not_confirmed", "proposed_change": "x", "same_direction": i < 4}
+            for i in range(7)]})
+        (group,) = jarvis.paper_learning_proposals(self.root)
+        self.assertEqual(group.evidence["same_direction"], 4)
+        self.assertIn("4 δείχνουν ακόμα προς την ίδια κατεύθυνση", group.change)
+
+    def test_a_yes_skips_a_lesson_whose_verdict_changed_since(self) -> None:
+        # code review 2026-12-07: an evaluation may run between the page and the pass that carries the yes out
+        ids = [self.lesson(f"c{i}") for i in range(7)]
+        (group,) = self.follow(ids)
+        self.propose(group, "yes")
+        moved, rest = ids[0], ids[1:]
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": i, "verdict": "confirmed" if i == moved else "not_confirmed", "proposed_change": "x"} for i in ids]})
+        (done,) = jd.apply_approved(self.root)
+        self.assertEqual((done["result"], self.status(moved), {self.status(i) for i in rest}),
+                         ("partly", "shadow", {"archived"}))
+        md, _ = render({"day": "2026-12-29", "sections": {"applied": {"items": [done]}}})
+        self.assertIn("εφαρμόστηκε εν μέρει", md)
+        self.assertEqual(jd.apply_approved(self.root), [])  # once
+        self.assertEqual([p.source_key for p in self.follow([moved])], [moved])  # it may be asked again
+
+    def test_a_single_yes_whose_verdict_changed_is_withdrawn_and_can_be_answered_again(self) -> None:
+        lesson = self.lesson("c")
+        self.propose(self.follow([lesson])[0], "yes")
+        self.follow([lesson], "collecting")
+        (done,) = jd.apply_approved(self.root)
+        self.assertEqual((done["result"], self.status(lesson)), ("refused", "shadow"))
+        self.assertEqual(jd.apply_approved(self.root), [])
+        self.propose(self.follow([lesson])[0], "yes")
+        (done,) = jd.apply_approved(self.root)
+        self.assertEqual((done["result"], self.status(lesson)), ("applied", "archived"))
+
+    def test_next_period_places_that_changed_leave_the_page(self) -> None:
+        self.write(str(jd.PERIOD_OUTPUT), {"verdict": "judged", "period": {"id": "P1"}})
+        self.assertIn(("next_period", None, set()), jarvis._withdrawals(self.root, {}, []))
+        self.write(str(jd.PERIOD_OUTPUT), {"verdict": "running"})
+        self.assertNotIn("next_period", [w[0] for w in jarvis._withdrawals(self.root, {}, [])])
 
     def test_the_report_lists_what_was_applied(self) -> None:
         md, _ = render({"day": "2026-12-29", "sections": {"applied": {"items": [

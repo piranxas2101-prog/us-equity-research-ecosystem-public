@@ -118,6 +118,19 @@ def conflict_proposals(root: Path) -> list[Proposal]:
     return out
 
 
+FOLLOWED_SOURCES = {"paper_learning", "paper_learning_group"}
+
+
+def _verdict_moved(root: Path, source: str, evidence: dict[str, Any], lesson_ids: list[str]) -> dict[str, str]:
+    """Lessons of an approved "not confirmed" question whose verdict is another one by now (an evaluation ran between
+    the page and this pass). A lesson or an evaluation that cannot be read keeps the owner's yes."""
+    if source not in FOLLOWED_SOURCES or evidence.get("verdict") != "not_confirmed":
+        return {}
+    evaluation = jarvis_health.read_json(root / "output" / "paper_learning" / "evaluation_latest.json") or {}
+    now = {str(i.get("lesson_id")): str(i.get("verdict")) for i in evaluation.get("shadow_follow") or []}
+    return {i: now[i] for i in lesson_ids if i in now and now[i] != "not_confirmed"}
+
+
 def _ensure(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS applied (proposal_id TEXT PRIMARY KEY, at TEXT NOT NULL,"
                  " result TEXT NOT NULL, detail_json TEXT NOT NULL)")
@@ -126,7 +139,8 @@ def _ensure(conn: sqlite3.Connection) -> None:
 
 def apply_approved(root: Path, *, proposals_db: Path | None = None) -> list[dict[str, Any]]:
     """Carry out every approved proposal with a lesson action that was not carried out yet; one row per proposal.
-    A transition the learning store refuses is recorded as refused (never forced) and shown in the report."""
+    A transition the learning store refuses is recorded as refused (never forced) and shown in the report. A lesson
+    whose verdict changed since the question is left in shadow and may be asked again (code review 2026-12-07)."""
     db = proposals_db or root / "data" / "jarvis" / "proposals.sqlite3"
     if not db.exists():
         return []
@@ -139,26 +153,43 @@ def apply_approved(root: Path, *, proposals_db: Path | None = None) -> list[dict
     with closing(sqlite3.connect(db)) as conn:
         _ensure(conn)
         rows = conn.execute(
-            "SELECT p.proposal_id, p.title, p.evidence_json, p.decided_session FROM proposals p"
-            " LEFT JOIN applied a USING(proposal_id) WHERE p.state='approved' AND a.proposal_id IS NULL"
+            "SELECT p.proposal_id, p.title, p.evidence_json, p.decided_session, p.source FROM proposals p"
+            " LEFT JOIN applied a USING(proposal_id) WHERE p.state='approved' AND (a.proposal_id IS NULL OR a.at <"
+            " (SELECT MAX(d.at) FROM decisions d WHERE d.proposal_id=p.proposal_id))"  # asked and answered again
             " ORDER BY p.proposal_id").fetchall()
-        for pid, title, evidence_json, decided in rows:
-            action = (json.loads(evidence_json or "{}") or {}).get("action")
+        for pid, title, evidence_json, decided, source in rows:
+            evidence = json.loads(evidence_json or "{}") or {}
+            action = evidence.get("action")
             if not isinstance(action, dict) or action.get("kind") != ACTION_KIND:
                 continue
             reason = f"owner via Jarvis ({decided}): {title}"
-            results = []
+            lesson_ids = [str(i) for i in action.get("lesson_ids") or []]
+            moved = _verdict_moved(root, source, evidence, lesson_ids)
+            results = [{"lesson_id": i, "to": action.get("to"), "result": "refused",
+                        "why": f"η ετυμηγορία άλλαξε από τότε ({verdict})"} for i, verdict in moved.items()]
+            kept = [i for i in lesson_ids if i not in moved]
+            if moved and not kept:  # nothing of the question stands: it leaves, and returns if the verdict does
+                conn.execute("UPDATE proposals SET state='withdrawn', updated_at=? WHERE proposal_id=?",
+                             (datetime.now(timezone.utc).isoformat(timespec="seconds"), pid))
+                conn.commit()
+                done.append({"proposal_id": pid, "title": title, "result": "refused", "lessons": results})
+                continue
+            if moved:  # the yes covers only the lessons it is carried out for
+                evidence = {**evidence, "lesson_ids": kept, "action": lesson_action(kept, str(action.get("to")))}
+                conn.execute("UPDATE proposals SET evidence_json=? WHERE proposal_id=?",
+                             (json.dumps(evidence, ensure_ascii=False, sort_keys=True), pid))
             with closing(market_intel_db.connect(root / "data" / "market_intel.db")) as intel:
                 learning.init_schema(intel)
-                for lesson_id in action.get("lesson_ids") or []:
+                for lesson_id in kept:
                     try:
                         learning.set_lesson_status(intel, lesson_id, str(action.get("to")), reason=reason)
                         results.append({"lesson_id": lesson_id, "to": action.get("to"), "result": "applied"})
                     except (KeyError, ValueError) as exc:
                         results.append({"lesson_id": lesson_id, "to": action.get("to"), "result": "refused",
                                         "why": str(exc)})
-            outcome = "applied" if results and all(r["result"] == "applied" for r in results) else "refused"
-            conn.execute("INSERT INTO applied VALUES (?,?,?,?)", (pid, datetime.now(timezone.utc).isoformat(),
+            applied = sum(r["result"] == "applied" for r in results)
+            outcome = "refused" if not applied else "applied" if applied == len(results) else "partly"
+            conn.execute("INSERT OR REPLACE INTO applied VALUES (?,?,?,?)", (pid, datetime.now(timezone.utc).isoformat(),
                                                                  outcome, json.dumps(results, ensure_ascii=False)))
             conn.commit()
             done.append({"proposal_id": pid, "title": title, "result": outcome, "lessons": results})

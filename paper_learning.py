@@ -308,11 +308,6 @@ FDR_Q = 0.10              # false-discovery rate across all category tests (Benj
 MIN_WEEKS_SAME_SIGN = 2   # a finding must repeat in at least two different weeks
 
 
-def _beats(rows: list[dict[str, Any]]) -> tuple[int, int]:
-    known = [r["excess_pct"] for r in rows if r.get("excess_pct") is not None]
-    return sum(1 for x in known if x > 0), len(known)
-
-
 def _two_proportion_p(w1: int, n1: int, w2: int, n2: int) -> float:
     pooled = (w1 + w2) / (n1 + n2)
     se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2))
@@ -334,25 +329,16 @@ def category_findings(rows: list[dict[str, Any]]) -> dict[str, Any]:
             strategies.setdefault((row["agent"], row["playbook"], row["direction"]), []).append(row)
     tests = []
     for key, members in strategies.items():
-        for tag in sorted({t for r in members for t in r["categories"]}):
-            for value in sorted({r["categories"].get(tag) for r in members} - {None, "unknown"}):
-                inside = [r for r in members if r["categories"].get(tag) == value]
-                rest = [r for r in members if r["categories"].get(tag) != value]
-                w1, n1 = _beats(inside)
-                w2, n2 = _beats(rest)
-                days1 = len({r["session_date"] for r in inside})
+        tally = hs.CategoryTally((r, r["excess_pct"] > 0) for r in members)
+        for tag in sorted(tally.values):
+            for value in sorted(set(tally.values[tag]) - {None, "unknown"}):
+                cell = tally.values[tag][value]
+                (w1, n1), (w2, n2) = (cell.wins, cell.n), (tally.total.wins - cell.wins, tally.total.n - cell.n)
+                days1 = len(cell.days)
                 if n1 < MIN_TRADES or n2 < MIN_TRADES or days1 < MIN_DAYS:
                     continue
                 effect = round((w1 / n1 - w2 / n2) * 100, 1)
-                weeks: dict[str, list[list[dict[str, Any]]]] = {}
-                for r in members:
-                    week = date.fromisoformat(r["session_date"]).isocalendar()[:2]
-                    weeks.setdefault(str(week), [[], []])[0 if r["categories"].get(tag) == value else 1].append(r)
-                same = 0
-                for a, b in weeks.values():
-                    (wa, na), (wb, nb) = _beats(a), _beats(b)
-                    if na >= 5 and nb >= 5 and (wa / na - wb / nb) * effect > 0:
-                        same += 1
+                same = sum(1 for wa, na, wb, nb in tally.weeks(cell) if (wa / na - wb / nb) * effect > 0)
                 tests.append({"strategy": " · ".join(key), "tag": tag, "value": value, "records": n1, "days": days1,
                               "beat_spy_pct": round(100 * w1 / n1, 1), "rest_beat_spy_pct": round(100 * w2 / n2, 1),
                               "effect_pct_points": effect, "p_value": _two_proportion_p(w1, n1, w2, n2),
@@ -706,6 +692,11 @@ def _shadow_since(evidence: dict[str, Any]) -> str | None:
     return None
 
 
+def _won(record: dict[str, Any], cls: str) -> bool:
+    holds = record["holds"]
+    return holds[cls]["fixed"]["excess_pct"] > holds["day"]["fixed"]["excess_pct"]
+
+
 def _in_cell(rows: list[dict[str, Any]], agent: str, playbook: str, direction: str) -> list[dict[str, Any]]:
     return [r for r in rows if (r.get("agent"), r.get("playbook"), r.get("direction")) == (agent, playbook, direction)]
 
@@ -721,15 +712,21 @@ def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] 
     again" must not mean "had no data"): {"records", "sessions"} of its own group - the smaller side where it compares
     two - counting only results that exist (a month hold counts once its month has passed). ``{}`` when the evaluation
     itself says whether the sample is enough (control team, swing review); None when ``proposals`` never makes this
-    criterion, so only its own test can judge it (stop, re-entry, flip, news, a period's hold comparison)."""
+    criterion, so only its own test can judge it (stop, re-entry, flip, news, a period's hold comparison). A category
+    lesson also says ``weeks`` (with enough records on both sides to compare: a finding must repeat in
+    ``MIN_WEEKS_SAME_SIGN``, so with fewer it cannot come out) and ``same_direction`` (None without a difference)."""
     family, _, rest = str(criterion).partition(":")
     if family in ("control_team", "swing_hold_review"):
         return {}
 
-    def split(items: list[dict[str, Any]], condition: str) -> dict[str, Any]:
+    def split(items: list[tuple[dict[str, Any], bool]], condition: str, lean: str) -> dict[str, Any]:
         tag, _, value = condition.partition("=")
-        inside = [r for r in items if str((r.get("categories") or {}).get(tag)) == value]
-        return {"records": min(len(inside), len(items) - len(inside)), "sessions": len({r["session_date"] for r in inside})}
+        tally = hs.CategoryTally(((r, won) for r, won in items), only=(tag, value))
+        cell = tally.values[tag][value]
+        rest = tally.total.n - cell.n
+        gap = cell.wins / cell.n - (tally.total.wins - cell.wins) / rest if cell.n and rest else 0.0
+        return {"records": min(cell.n, rest), "sessions": len(cell.days), "weeks": len(tally.weeks(cell)),
+                "same_direction": (gap > 0) == (lean == "prefer") if gap else None}
 
     def count(items: list[dict[str, Any]]) -> dict[str, Any]:
         return {"records": len(items), "sessions": len({r["session_date"] for r in items})}
@@ -741,14 +738,15 @@ def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] 
             return count([r for r in _in_cell(rows, agent, playbook, direction) if r.get("kind") == "trade"
                           and r.get("outcome_pct") is not None and maturity(r, as_of) == "mature"])
         if family == "category":
-            _, agent, playbook, direction, condition = rest.split(":", 4)
-            return split([r for r in _in_cell(rows, agent, playbook, direction)
+            lean, agent, playbook, direction, condition = rest.split(":", 4)
+            return split([(r, r["excess_pct"] > 0) for r in _in_cell(rows, agent, playbook, direction)
                           if r.get("excess_pct") is not None and r.get("categories")
                           and (r.get("kind") == "shadow_candidate"
-                               or (r.get("kind") == "trade" and maturity(r, as_of) == "mature"))], condition)
+                               or (r.get("kind") == "trade" and maturity(r, as_of) == "mature"))], condition, lean)
         if family == "holding_by_category":
-            cls, condition = rest.rsplit(":", 1)[0].split(":", 1)
-            return split([r for r in rows if _held(r, ("day", "fixed"), (cls, "fixed"))], condition)
+            where, lean = rest.rsplit(":", 1)
+            cls, condition = where.split(":", 1)
+            return split([(r, _won(r, cls)) for r in rows if _held(r, ("day", "fixed"), (cls, "fixed"))], condition, lean)
         if family == "holding_class":
             agent, playbook, direction, cls, rule = rest.split(":")
             return count([r for r in _in_cell(rows, agent, playbook, direction) if _held(r, ("day", "fixed"), (cls, rule))])
@@ -803,7 +801,8 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
         sessions = len({r["session_date"] for r in after}) if not sample else sample["sessions"]
         if sample is None:
             verdict = "own_test"
-        elif since is None or sessions < MIN_DAYS or (sample and sample["records"] < MIN_TRADES):
+        elif since is None or sessions < MIN_DAYS or (sample and (
+                sample["records"] < MIN_TRADES or sample.get("weeks", MIN_WEEKS_SAME_SIGN) < MIN_WEEKS_SAME_SIGN)):
             verdict = "collecting"
         else:
             if since not in found:
@@ -816,7 +815,7 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
                     "shadow_since": since, "sessions_after": sessions, "minimum_sessions": MIN_DAYS,
                     "records_after": (sample or {}).get("records"), "minimum_records": MIN_TRADES if sample else None,
-                    "verdict": verdict})
+                    "same_direction": (sample or {}).get("same_direction"), "verdict": verdict})
     return out
 
 

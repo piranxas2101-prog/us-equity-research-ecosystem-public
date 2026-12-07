@@ -62,7 +62,8 @@ def _problems(sections: dict[str, Any]) -> list[str]:
                    "εξαρτώνται από αυτές τις βιβλιοθήκες")
     for item in (sections.get("applied") or {}).get("items") or []:
         if item.get("result") != "applied":
-            out.append(f"η απόφασή σου «{item.get('title')}» δεν εφαρμόστηκε")
+            out.append(f"η απόφασή σου «{item.get('title')}» "
+                       + ("εφαρμόστηκε μόνο εν μέρει" if item.get("result") == "partly" else "δεν εφαρμόστηκε"))
     return out
 
 
@@ -306,7 +307,8 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         else:
             lessons = ", ".join(f"{x['lesson_id']} → {x['to']}" + ("" if x["result"] == "applied" else f" (δεν έγινε: {x.get('why')})")
                                 for x in rows)
-        out += [f"- {'εφαρμόστηκε' if item['result'] == 'applied' else 'δεν εφαρμόστηκε'}: {item['title']} ({lessons})"]
+        word = {"applied": "εφαρμόστηκε", "partly": "εφαρμόστηκε εν μέρει"}.get(item["result"], "δεν εφαρμόστηκε")
+        out += [f"- {word}: {item['title']} ({lessons})"]
     if not applied.get("items") and not applied.get("error"):
         out += ["- Τίποτα (εφαρμόζω μόνο ό,τι είπες «ναι» στο Κέντρο Ελέγχου)."]
     out += ["", f"## {SECTIONS[9]}"]

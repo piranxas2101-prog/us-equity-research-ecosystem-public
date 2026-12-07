@@ -173,13 +173,15 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual((row["state"], len(row["evidence"]["lesson_ids"])), ("later", 6))
         self.assertEqual(self.follow([]), [])  # none stands: withdrawn
 
-    def test_a_group_says_how_many_still_point_the_same_way(self) -> None:
-        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
-            {"lesson_id": f"L{i}", "verdict": "not_confirmed", "proposed_change": "x", "same_direction": i < 4}
-            for i in range(7)]})
-        (group,) = jarvis.paper_learning_proposals(self.root)
-        self.assertEqual(group.evidence["same_direction"], 4)
-        self.assertIn("4 δείχνουν ακόμα προς την ίδια κατεύθυνση", group.change)
+    def test_a_lesson_still_leaning_its_way_is_never_proposed_for_archiving(self) -> None:
+        # owner 2026-12-07: it goes on collecting in shadow
+        ids = [self.lesson(f"c{i}") for i in range(7)]
+        self.assertEqual(self.follow(ids, "same_direction"), [])
+        (group,) = self.follow(ids)
+        self.propose(group, "yes")
+        self.follow(ids, "same_direction")  # leaning its way again before the yes is carried out: it stays
+        (done,) = jd.apply_approved(self.root)
+        self.assertEqual((done["result"], {self.status(i) for i in ids}), ("refused", {"shadow"}))
 
     def test_a_yes_skips_a_lesson_whose_verdict_changed_since(self) -> None:
         # code review 2026-12-07: an evaluation may run between the page and the pass that carries the yes out

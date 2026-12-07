@@ -109,7 +109,7 @@ class ShadowFollowTests(unittest.TestCase):
 
         def fake_evaluate(rows, **_):
             seen.append(sorted({r["session_date"] for r in rows}))
-            return {}
+            return {"control_team": [{"check": "koulis", "verdict": "no clear difference", "other_minus_traded_pct": -0.1}]}
 
         with tempfile.TemporaryDirectory() as folder,                 mock.patch.object(pl, "evaluate", fake_evaluate),                 mock.patch.object(pl, "proposals", lambda _: [{"criterion_id": "control_team:miltos"}]):
             got = {f["criterion_id"]: f for f in pl.shadow_follow(self._db(folder, "2026-11-05"), records)}
@@ -177,6 +177,41 @@ class LessonSampleTests(unittest.TestCase):
                     weeks.setdefault(date.fromisoformat(r["session_date"]).isocalendar()[:2], ([], []))[side].append(w)
                 self.assertEqual(sorted(tally.weeks(cell)), sorted(
                     (sum(a), len(a), sum(b), len(b)) for a, b in weeks.values() if len(a) >= 5 and len(b) >= 5))
+
+    def test_every_family_keeps_a_lesson_that_still_leans_its_way(self):
+        # owner 2026-12-07: "not clear yet" keeps collecting; only a lesson leaning the other way is "not confirmed"
+        def evaluation(x):  # x > 0: every lesson below leans its own way
+            cell = {"mean_excess_pct": x}
+            return {"strategies": {"yankos · p · long": {"mean_excess_pct": -x}},
+                    "holding_shadow": {"strategies": {"yankos · p · long": {
+                        "day · fixed": {"mean_excess_pct": 0.0}, "week · fixed": cell,
+                        "month · fixed": {"mean_excess_pct": 0.0}, "month · thesis": cell}}},
+                    "control_team": [{"check": "miltos", "other_minus_traded_pct": x}],
+                    "swing_hold_review": [{"agent": "yankos", "playbook": "p", "vs_same_day": {"mean_gap_pct": -x},
+                                           "vs_longer": {"mean_gap_pct": x}}]}
+        for criterion in ("live_strategy_underperforms:yankos:p:long", "holding_class:yankos:p:long:week:fixed",
+                          "thesis_exit:yankos:p:long:month", "control_team:miltos",
+                          "swing_hold_review:yankos:p:long:close_same_day", "swing_hold_review:yankos:p:long:hold_longer"):
+            self.assertIs(pl.points_same_way(criterion, {}, evaluation(0.1)), True, criterion)
+            self.assertIs(pl.points_same_way(criterion, {}, evaluation(-0.1)), False, criterion)
+            self.assertIsNone(pl.points_same_way(criterion, {}, {}), criterion)  # no figure: unknown
+        self.assertIs(pl.points_same_way("category:avoid:yankos:p:long:a=b", {"same_direction": True}, {}), True)
+
+    def test_the_follow_says_same_direction_or_not_confirmed(self):
+        records = [{"session_date": f"2026-11-{d:02d}", "kind": "trade"} for d in range(1, 21)]
+        for gap, verdict in ((0.1, "same_direction"), (-0.1, "not_confirmed"), (None, "collecting")):
+            found = {"control_team": [{"check": "miltos", "verdict": "no clear difference", "other_minus_traded_pct": gap}]}
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(pl, "evaluate", return_value=found), \
+                    mock.patch.object(pl, "proposals", lambda _: []):
+                db = Path(folder) / "intel.db"
+                with closing(market_intel_db.connect(db)) as conn:
+                    learning.init_schema(conn)
+                    learning.upsert_lesson_candidate(conn, target_agent="miltos", task_id="paper_trading", rubric_version="r",
+                                                     criterion_id="control_team:miltos", support_count=1, proposal={},
+                                                     evidence={})
+                with mock.patch.object(pl, "_shadow_since", lambda _: "2026-11-05"):
+                    (item,) = pl.shadow_follow(db, records)
+            self.assertEqual(item["verdict"], verdict)
 
     def test_a_lesson_with_its_own_test_is_never_judged_here(self):
         for criterion in ("held_position_class_stop", "hold_compare:yankos:p:long:week_vs_month",

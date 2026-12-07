@@ -33,9 +33,11 @@ MARKET_WORDS = ("αγορ", "spy", "κλιμα")
 NIGHTLY_WORDS = ("nightly", "νυχτεριν", "run")
 OWNER_WORDS = ("εγκρισ", "εγκρινω", "εκκρεμ", "αποφασεις", "περιμενουν", "τι περιμενει")  # not "αποφασ":
 # "τι αποφάσισα" asks about a past decision (model + search), "τι αποφάσεις" about open ones (2026-11-17)
-VERDICT_GR = {"collecting": "μαζεύει δείγμα", "confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε",
+VERDICT_GR = {"collecting": "μαζεύει δείγμα", "same_direction": "ίδια κατεύθυνση, όχι καθαρά ακόμα",
+              "confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε",
               "own_test": "κρίνεται από το δικό του τεστ", "agrees": "συμφωνεί ως τώρα", "disagrees": "δεν συμφωνεί ως τώρα"}
-VERDICT_PLURAL_GR = {"collecting": "μαζεύουν δείγμα", "confirmed": "επιβεβαιώθηκαν", "not_confirmed": "δεν επιβεβαιώθηκαν",
+VERDICT_PLURAL_GR = {"collecting": "μαζεύουν δείγμα", "same_direction": "δείχνουν ίδια κατεύθυνση, όχι καθαρά ακόμα",
+                     "confirmed": "επιβεβαιώθηκαν", "not_confirmed": "δεν επιβεβαιώθηκαν",
                      "own_test": "κρίνονται από το δικό τους τεστ", "agrees": "συμφωνούν ως τώρα",
                      "disagrees": "δεν συμφωνούν ως τώρα"}
 

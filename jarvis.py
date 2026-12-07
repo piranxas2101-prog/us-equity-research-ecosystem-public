@@ -209,11 +209,10 @@ def _lesson_group(verdict: str, items: list[jarvis_state.Proposal], source_key: 
     evidence = {"verdict": verdict, "criterion_id": key, "lessons": len(items), "lesson_ids": lesson_ids,
                 "texts": [p.title for p in items], "file": "output/paper_learning/evaluation_latest.json"}
     if verdict == "not_confirmed":
-        same = sum(p.evidence.get("same_direction") is True for p in items)
-        evidence.update(action=jarvis_decisions.lesson_action(lesson_ids, "archived"), same_direction=same)
+        evidence["action"] = jarvis_decisions.lesson_action(lesson_ids, "archived")
         title = f"{len(items)} διδάγματα δεν επιβεβαιώθηκαν στο shadow"
-        change = ("Αν πεις ναι: ο Jarvis τα αποσύρει όλα από το shadow στο επόμενο πέρασμα, οριστικά (μένουν στο ιστορικό)"
-                  + (f". Προσοχή: {same} δείχνουν ακόμα προς την ίδια κατεύθυνση, απλώς όχι αρκετά καθαρά" if same else ""))
+        change = ("Δεν δείχνουν πια προς την κατεύθυνσή τους (όσα δείχνουν ακόμα μένουν στο shadow). Αν πεις ναι: ο Jarvis τα "
+                  "αποσύρει όλα στο επόμενο πέρασμα, οριστικά (μένουν στο ιστορικό)")
     else:
         title = f"{len(items)} διδάγματα επιβεβαιώθηκαν στο shadow"
         change = "Αν πεις ναι: διαλέγουμε με το Claude ποια μπαίνουν σε περίοδο μέτρησης ή γίνονται ενεργά (με tests)"
@@ -272,7 +271,6 @@ def paper_learning_proposals(root: Path) -> list[jarvis_state.Proposal]:
                     "file": "output/paper_learning/evaluation_latest.json"}
         if not confirmed:  # owner 2026-11-18: the yes is carried out by Jarvis
             evidence["action"] = jarvis_decisions.lesson_action([str(item["lesson_id"])], "archived")
-            evidence["same_direction"] = item.get("same_direction")
         out.append(jarvis_state.Proposal(
             source="paper_learning", source_key=str(item["lesson_id"]), title=str(item.get("proposed_change") or ""),
             evidence=evidence,

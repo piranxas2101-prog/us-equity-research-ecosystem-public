@@ -107,6 +107,8 @@ def _ecosystem_lines(section: dict[str, Any] | None) -> list[str]:
         counts = lessons.get("by_verdict") or {}
         lines.append(f"- Διδάγματα του paper learning σε shadow: {counts.get('collecting', 0)} μαζεύουν δείγμα, "
                      f"{counts.get('confirmed', 0)} επιβεβαιώθηκαν, {counts.get('not_confirmed', 0)} δεν επιβεβαιώθηκαν"
+                     + (f", {counts['same_direction']} δείχνουν ακόμα την ίδια κατεύθυνση αλλά όχι καθαρά (συνεχίζουν)"
+                        if counts.get("same_direction") else "")
                      + (f", {counts['own_test']} κρίνονται από το δικό τους τεστ" if counts.get("own_test") else "") + ".")
         for item in lessons.get("closest") or []:
             lines.append(f"  - πιο κοντά σε ετυμηγορία: {item.get('proposed_change')} "

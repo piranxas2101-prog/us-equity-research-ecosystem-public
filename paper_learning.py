@@ -714,7 +714,7 @@ def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] 
     itself says whether the sample is enough (control team, swing review); None when ``proposals`` never makes this
     criterion, so only its own test can judge it (stop, re-entry, flip, news, a period's hold comparison). A category
     lesson also says ``weeks`` (with enough records on both sides to compare: a finding must repeat in
-    ``MIN_WEEKS_SAME_SIGN``, so with fewer it cannot come out) and ``same_direction`` (None without a difference)."""
+    ``MIN_WEEKS_SAME_SIGN``, so with fewer it cannot come out) and ``same_direction`` (its difference leans the way the lesson says)."""
     family, _, rest = str(criterion).partition(":")
     if family in ("control_team", "swing_hold_review"):
         return {}
@@ -726,7 +726,7 @@ def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] 
         rest = tally.total.n - cell.n
         gap = cell.wins / cell.n - (tally.total.wins - cell.wins) / rest if cell.n and rest else 0.0
         return {"records": min(cell.n, rest), "sessions": len(cell.days), "weeks": len(tally.weeks(cell)),
-                "same_direction": (gap > 0) == (lean == "prefer") if gap else None}
+                "same_direction": gap != 0 and (gap > 0) == (lean == "prefer")}
 
     def count(items: list[dict[str, Any]]) -> dict[str, Any]:
         return {"records": len(items), "sessions": len({r["session_date"] for r in items})}
@@ -772,12 +772,43 @@ def _evaluation_collecting(criterion: str, evaluation: dict[str, Any]) -> bool:
     return False
 
 
+def points_same_way(criterion: str, sample: dict[str, Any], evaluation: dict[str, Any]) -> bool | None:
+    """Whether a lesson that did not come out again still leans its way on the new sessions (no margin, no test), from
+    the figures ``proposals`` judges it on; None when the evaluation has no such figure (unknown)."""
+    if "same_direction" in sample:
+        return sample["same_direction"]
+    family, *parts = str(criterion).split(":")
+
+    def above(a: Any, b: Any) -> bool | None:
+        return None if a is None or b is None else a > b
+
+    if family == "live_strategy_underperforms":
+        return above(0, ((evaluation.get("strategies") or {}).get(" · ".join(parts)) or {}).get("mean_excess_pct"))
+    if family in ("holding_class", "thesis_exit"):
+        cells = ((evaluation.get("holding_shadow") or {}).get("strategies") or {}).get(" · ".join(parts[:3])) or {}
+        mine, base = ((f"{parts[3]} · {parts[4]}", "day · fixed") if family == "holding_class"
+                      else (f"{parts[3]} · thesis", f"{parts[3]} · fixed"))
+        return above((cells.get(mine) or {}).get("mean_excess_pct"), (cells.get(base) or {}).get("mean_excess_pct"))
+    if family == "control_team":
+        return above(next((c.get("other_minus_traded_pct") for c in evaluation.get("control_team") or []
+                           if c.get("check") == parts[0]), None), 0)
+    if family == "swing_hold_review":
+        review = next((r for r in evaluation.get("swing_hold_review") or []
+                       if (r.get("agent"), r.get("playbook")) == (parts[0], parts[1])), {})
+        if parts[3] == "hold_longer":
+            return above((review.get("vs_longer") or {}).get("mean_gap_pct"), 0)
+        return above(0, (review.get("vs_same_day") or {}).get("mean_gap_pct"))
+    return None
+
+
 def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None,
                   legacy: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every paper-trading lesson in shadow, checked on the sessions *after* it entered shadow (owner 2026-11-05):
     the same evaluation runs on those sessions only, and the lesson is ``confirmed`` when its criterion comes out
-    again, ``not_confirmed`` when it does not although its own group has enough new results (``lesson_sample``:
-    ``MIN_TRADES`` records from ``MIN_DAYS`` sessions), and ``collecting`` before that. ``own_test``: a lesson only its
+    again. When it does not although its own group has enough new results (``lesson_sample``: ``MIN_TRADES`` records
+    from ``MIN_DAYS`` sessions) it is ``same_direction`` while it still leans its way - it stays in shadow and goes on
+    collecting (owner 2026-12-07: "not clear yet" is not "wrong", and archiving is final) - and ``not_confirmed`` only
+    when it leans the other way or not at all. ``collecting`` before that, or when the lean is unknown. ``own_test``: a lesson only its
     own pre-registered test can judge. ``sessions_after`` counts the sessions that carry a result for the lesson.
     Out-of-sample only, so a lesson cannot confirm itself on the data that created it. Nothing changes
     a decision; the result is taught by Sokratis and shown to the owner, who alone accepts a lesson."""
@@ -809,13 +840,18 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
                 evaluation = evaluate(after, lab=lab, legacy=legacy)
                 found[since] = ({p["criterion_id"] for p in proposals(evaluation)}, evaluation)
             again, evaluation = found[since]
-            verdict = ("confirmed" if criterion in again
-                       else "collecting" if _evaluation_collecting(criterion, evaluation) else "not_confirmed")
+            if criterion in again:
+                verdict = "confirmed"
+            elif _evaluation_collecting(criterion, evaluation):
+                verdict = "collecting"
+            else:
+                verdict = {True: "same_direction", False: "not_confirmed", None: "collecting"}[
+                    points_same_way(criterion, sample, evaluation)]
         out.append({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion,
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
                     "shadow_since": since, "sessions_after": sessions, "minimum_sessions": MIN_DAYS,
                     "records_after": (sample or {}).get("records"), "minimum_records": MIN_TRADES if sample else None,
-                    "same_direction": (sample or {}).get("same_direction"), "verdict": verdict})
+                    "verdict": verdict})
     return out
 
 
@@ -1000,13 +1036,14 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
     follow = evaluation.get("shadow_follow") or []
     if follow:
         verdicts = {"confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε", "collecting": "μαζεύει δείγμα",
+                    "same_direction": "ίδια κατεύθυνση, όχι καθαρά ακόμα",
                     "own_test": "κρίνεται από το δικό του τεστ"}
         counts = {v: sum(1 for f in follow if f["verdict"] == v) for v in verdicts}
         lines += ["", "## Μαθήματα σε σκιώδη δοκιμή (στις συνεδρίες μετά την είσοδό τους)", "",
                   f"Κάθε νέο μάθημα μπαίνει κατευθείαν σε σκιώδη δοκιμή (απόφαση 2026-12-07) και δεν αλλάζει καμία "
                   f"απόφαση. Κρίνεται μόνο στις συνεδρίες μετά την είσοδό του, από {MIN_DAYS} και πάνω: "
                   + " · ".join(f"{verdicts[v]} {counts[v]}" for v in verdicts) + ".", ""]
-        shown = [f for f in follow if f["verdict"] not in ("collecting", "own_test")]
+        shown = [f for f in follow if f["verdict"] in ("confirmed", "not_confirmed")]
         lines += [f"- {verdicts[f['verdict']]}: {f['target_agent']}: {f['proposed_change']} "
                   f"({f['sessions_after']} συνεδρίες από {f['shadow_since']})" for f in shown]
     held = evaluation.get("holding_shadow") or {}

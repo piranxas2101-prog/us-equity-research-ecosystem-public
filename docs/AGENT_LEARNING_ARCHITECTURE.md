@@ -37,7 +37,7 @@ Learning state is stored in the local SQLite control plane:
 - `agent_memory_items` and `agent_memory_versions`: current memory plus complete
   version history;
 - `agent_learning_outcomes`: delayed, evidence-backed labels;
-- `agent_lesson_candidates`: proposals, moved to shadow on creation (owner 2026-11-05);
+- `agent_lesson_candidates`: proposals, in shadow from creation (owner 2026-12-07);
 - `agent_model_registry`: JSON-only model artifacts and manual state changes.
 
 Memory must contain provenance, never credentials. Model promotion follows

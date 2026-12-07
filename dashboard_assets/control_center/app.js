@@ -961,7 +961,7 @@ async function pageJarvis(day) {
   const proposals = d.proposals.map((p) => `<div class="card jarvis-proposal" data-id="${esc(p.proposal_id)}">
       <h2>${esc(p.title)}</h2>
       <div class="small">${esc(p.change || "")}${p.rules_review ? ` · ${pill(p.rules_review, "violet")}` : ""} · ${pill(p.source)}${p.tier ? " · " + pill(p.tier === "REVIEW" ? "REVIEW: απόφαση δική σου" : p.tier, "warn") : ""}</div>
-      ${kv(p.evidence)}
+      ${p.source === "paper_learning_group" ? kv(p.evidence, ["lesson_ids", "action", "criterion_id", "texts"]) + `<details class="small"><summary>Τα διδάγματα (${(p.evidence.texts || []).length})</summary>${value(p.evidence.texts || [])}</details>` : kv(p.evidence)}
       <textarea class="note" placeholder="Σημείωση (προαιρετική)"></textarea>
       <div class="actions">${Object.entries(DECISION_GR).map(([k, v]) => `<button data-decision="${k}" class="${k === "yes" ? "good" : ""}">${v}</button>`).join("")}</div>
     </div>`).join("") || `<p class="muted">Καμία πρόταση δεν περιμένει απόφαση.</p>`;

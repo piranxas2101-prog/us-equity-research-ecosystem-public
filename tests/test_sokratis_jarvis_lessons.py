@@ -45,6 +45,18 @@ class SokratisJarvisLessonsTests(unittest.TestCase):
         self.assertEqual(build_paper_trade_lesson({}, jarvis={})["status"], "unavailable")
 
 
+class ResultsShadowLessonsTests(unittest.TestCase):
+    def test_results_lessons_in_shadow_are_taught_to_the_trader_they_name(self):  # owner 2026-12-07
+        evaluation = {"sessions": 37, "shadow_lessons": [
+            {"lesson_id": "r1", "target_agent": "yankos", "proposed_change": "After results, avoid long.",
+             "shadow_since": "2026-12-07", "verdict": "agrees", "all_sessions": {"with_tag": {"known": 44}}},
+            {"lesson_id": "r2", "target_agent": "giannis", "proposed_change": "x", "verdict": "collecting"}]}
+        traders = build_paper_trade_lesson(evaluation)["traders"]
+        (item,) = traders["yankos"]["shadow_lessons"]
+        self.assertEqual((item["lesson_id"], item["verdict"], item["records_with_tag"]), ("r1", "agrees", 44))
+        self.assertNotIn("periklis", traders)
+
+
 if __name__ == "__main__":
     unittest.main()
 

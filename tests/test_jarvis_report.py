@@ -80,7 +80,7 @@ class OwnerSectionTests(unittest.TestCase):
 
 
 class WaitingLessonsTests(unittest.TestCase):
-    """Owner 2026-11-18: new lessons wait as candidates; the report shows how many, unknown when unreadable."""
+    """Owner 2026-12-07: new lessons go straight to shadow; waiting only those the owner moved back."""
 
     def lines(self, waiting):
         from jarvis_report import _ecosystem_lines
@@ -90,12 +90,21 @@ class WaitingLessonsTests(unittest.TestCase):
 
     def test_counts_per_task(self):
         (line,) = self.lines({"paper_trading": 3, "earnings_journal": 1})
-        self.assertIn("σε αναμονή για επόμενη περίοδο: 4 (earnings_journal 1, paper_trading 3)", line)
-        self.assertIn("μόνο με δική σου απόφαση", line)
+        self.assertIn("σε αναμονή: 4 (earnings_journal 1, paper_trading 3)", line)
 
-    def test_none_waiting_is_zero_and_unreadable_is_unknown(self):
-        self.assertIn(": 0.", self.lines({})[0])
+    def test_none_waiting_prints_nothing_and_unreadable_is_unknown(self):
+        self.assertEqual(self.lines({}), [])
         self.assertIn("άγνωστο", self.lines(None)[0])
+
+    def test_every_lesson_in_shadow_is_counted_per_task(self):
+        from jarvis_report import _ecosystem_lines
+
+        def line(shadow):
+            return next(x for x in _ecosystem_lines({"market": None, "lessons": None, "in_shadow": shadow})
+                        if "Όλα τα διδάγματα σε shadow" in x)
+        self.assertIn("shadow: 4 (earnings_journal 1, paper_trading 3)", line({"paper_trading": 3, "earnings_journal": 1}))
+        self.assertIn("η αποδοχή είναι δική σου", line({}))
+        self.assertIn("άγνωστο", line(None))
 
     def test_older_records_without_the_field_print_nothing(self):
         from jarvis_report import _ecosystem_lines

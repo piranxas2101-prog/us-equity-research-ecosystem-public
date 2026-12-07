@@ -86,6 +86,9 @@ def _learning_lines(section: dict[str, Any] | None) -> list[str]:
     return lines
 
 
+GROUP_TEXTS = 5  # lessons named in the report for a grouped proposal
+
+
 def _ecosystem_lines(section: dict[str, Any] | None) -> list[str]:
     if not section:
         return ["- άγνωστο: δεν διαβάστηκε η εικόνα του οικοσυστήματος"]
@@ -102,21 +105,31 @@ def _ecosystem_lines(section: dict[str, Any] | None) -> list[str]:
     if lessons:
         counts = lessons.get("by_verdict") or {}
         lines.append(f"- Διδάγματα του paper learning σε shadow: {counts.get('collecting', 0)} μαζεύουν δείγμα, "
-                     f"{counts.get('confirmed', 0)} επιβεβαιώθηκαν, {counts.get('not_confirmed', 0)} δεν επιβεβαιώθηκαν.")
+                     f"{counts.get('confirmed', 0)} επιβεβαιώθηκαν, {counts.get('not_confirmed', 0)} δεν επιβεβαιώθηκαν"
+                     + (f", {counts['own_test']} κρίνονται από το δικό τους τεστ" if counts.get("own_test") else "") + ".")
         for item in lessons.get("closest") or []:
             lines.append(f"  - πιο κοντά σε ετυμηγορία: {item.get('proposed_change')} "
-                         f"({item.get('sessions_after')}/{item.get('minimum_sessions')} συνεδρίες)")
+                         f"({item.get('sessions_after')}/{item.get('minimum_sessions')} συνεδρίες"
+                         + (f", {item.get('records_after')}/{item['minimum_records']} εγγραφές"
+                            if item.get("minimum_records") else "") + ")")
     else:
         lines.append("- Διδάγματα σε shadow: άγνωστο (δεν υπάρχει η αξιολόγηση του paper learning)")
+    if "in_shadow" in section:  # owner 2026-12-07: every new lesson goes straight to shadow
+        shadow = section.get("in_shadow")
+        if shadow is None:
+            lines.append("- Όλα τα διδάγματα σε shadow: άγνωστο (δεν διαβάζεται το data/market_intel.db)")
+        else:
+            parts = ", ".join(f"{task} {n}" for task, n in sorted(shadow.items()))
+            lines.append(f"- Όλα τα διδάγματα σε shadow: {sum(shadow.values())}" + (f" ({parts})" if parts else "")
+                         + ". Τα νέα μπαίνουν απευθείας· δεν αλλάζουν καμία εντολή, και η αποδοχή είναι δική σου.")
     if "waiting_lessons" in section:
         waiting = section.get("waiting_lessons")
         if waiting is None:
             lines.append("- Διδάγματα σε αναμονή: άγνωστο (δεν διαβάζεται το data/market_intel.db)")
-        else:
+        elif waiting:
             parts = ", ".join(f"{task} {n}" for task, n in sorted(waiting.items()))
-            lines.append(f"- Διδάγματα σε αναμονή για επόμενη περίοδο: {sum(waiting.values())}"
-                         + (f" ({parts})" if parts else "")
-                         + ". Δεν τα ακολουθεί κανείς· μπαίνουν σε shadow μόνο με δική σου απόφαση.")
+            lines.append(f"- Διδάγματα σε αναμονή: {sum(waiting.values())} ({parts}). Όσα γύρισαν σε αναμονή με δική "
+                         "σου απόφαση· δεν μετριούνται.")
     return lines
 
 
@@ -285,8 +298,14 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if applied.get("error"):
         out += [f"- άγνωστο: η εφαρμογή απέτυχε ({applied['error']})"]
     for item in applied.get("items") or []:
-        lessons = ", ".join(f"{x['lesson_id']} → {x['to']}" + ("" if x["result"] == "applied" else f" (δεν έγινε: {x.get('why')})")
-                            for x in item.get("lessons") or [])
+        rows = item.get("lessons") or []
+        done = [x for x in rows if x["result"] == "applied"]
+        if len(rows) > GROUP_TEXTS:  # a group: how many moved, and every one that did not
+            lessons = ", ".join([f"{len(done)} από {len(rows)} διδάγματα → {rows[0]['to']}"]
+                                + [f"{x['lesson_id']} (δεν έγινε: {x.get('why')})" for x in rows if x["result"] != "applied"])
+        else:
+            lessons = ", ".join(f"{x['lesson_id']} → {x['to']}" + ("" if x["result"] == "applied" else f" (δεν έγινε: {x.get('why')})")
+                                for x in rows)
         out += [f"- {'εφαρμόστηκε' if item['result'] == 'applied' else 'δεν εφαρμόστηκε'}: {item['title']} ({lessons})"]
     if not applied.get("items") and not applied.get("error"):
         out += ["- Τίποτα (εφαρμόζω μόνο ό,τι είπες «ναι» στο Κέντρο Ελέγχου)."]
@@ -294,7 +313,13 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if not proposals:
         out += ["- Καμία."]
     for p in proposals:
-        evidence = ", ".join(f"{k}: {v}" for k, v in sorted((p.get("evidence") or {}).items()))
+        shown = dict(p.get("evidence") or {})
+        if p.get("source") == "paper_learning_group":  # many lessons, one question: a few texts, not every id
+            texts = [str(t) for t in shown.get("texts") or []]
+            shown = {k: shown.get(k) for k in ("verdict", "lessons", "file")}
+            shown["π.χ."] = " / ".join(texts[:GROUP_TEXTS]) + (f" (+{len(texts) - GROUP_TEXTS}, όλα στη σελίδα Jarvis)"
+                                                               if len(texts) > GROUP_TEXTS else "")
+        evidence = ", ".join(f"{k}: {v}" for k, v in sorted(shown.items()))
         out += [f"- **{p['title']}** — {p.get('change') or ''}", f"  - στοιχεία: {evidence or 'άγνωστο'}"]
     out.append("")
     data = {**record, "problems": len(problems), "problem_lines": problems, "open_proposals": len(proposals)}

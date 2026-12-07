@@ -499,10 +499,10 @@ def upsert_lesson_candidate(conn: sqlite3.Connection, *, target_agent: str, task
         )
         conn.commit()
         return lesson_id, False
-    evidence = {**evidence, "decisions": [{"from": None, "to": "candidate", "reason": WAITING_REASON, "at": stamp}]}
+    evidence = {**evidence, "decisions": [{"from": None, "to": "shadow", "reason": SHADOW_REASON, "at": stamp}]}
     conn.execute(
         "INSERT INTO agent_lesson_candidates VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        (lesson_id, target_agent, task_id, rubric_version, criterion_id, "candidate",
+        (lesson_id, target_agent, task_id, rubric_version, criterion_id, "shadow",
          int(support_count), canonical_json(proposal), canonical_json(evidence),
          proposal_hash, stamp, stamp),
     )
@@ -510,12 +510,11 @@ def upsert_lesson_candidate(conn: sqlite3.Connection, *, target_agent: str, task
     return lesson_id, True
 
 
-# Owner's decision 2026-11-18 (ADR-002, RULES_REVIEW section 14), replacing the one of 2026-11-05 ("every new lesson
-# goes straight to shadow"): a new lesson waits as a candidate. Nobody follows or teaches it until the owner puts it
-# in shadow for a measurement period (a decision with a reason, e.g. apply-lesson-decisions); the period's budget of
-# experiments stays the owner's to fill.
-WAITING_REASON = ("owner 2026-11-18: a new lesson waits as a candidate; only the owner puts it in shadow for a "
-                  "measurement period")
+# Owner's decision 2026-12-07 (RULES_REVIEW section 24), replacing the one of 2026-11-18 ("a new lesson waits"): a new
+# lesson goes straight to shadow - followed on the sessions after it entered and taught by Sokratis, changing no score,
+# limit or order. A measurement period's experiments stay the ones pre-registered in period_experiments.json, and
+# shadow -> accepted stays the owner's decision. An existing lesson never moves here (archived stays archived).
+SHADOW_REASON = "owner 2026-12-07: a new lesson goes straight to shadow; it changes nothing, accepting it is the owner's"
 
 
 LEANS = {"better": "worse", "worse": "better", "prefer": "avoid", "avoid": "prefer"}
@@ -561,18 +560,19 @@ def conflicting_lessons(db_path: Path) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: x["lesson_id"])
 
 
-def waiting_lesson_items(db_path: Path, task_ids: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The lessons waiting as candidates for these tasks, read-only, oldest first (owner 2026-11-18: the agents learn
-    them too - Sokratis teaches them as waiting, not yet measured; they change nothing)."""
-    if not Path(db_path).exists() or not task_ids:
+def waiting_lesson_items(db_path: Path, task_ids: tuple[str, ...],
+                         statuses: tuple[str, ...] = ("candidate",)) -> list[dict[str, Any]]:
+    """The lessons of these tasks in ``statuses`` (default: waiting as candidates), read-only, oldest first. Since
+    2026-12-07 a lesson waits only when the owner moved it back; Sokratis still teaches it, as waiting."""
+    if not Path(db_path).exists() or not task_ids or not statuses:
         return []
-    marks = ",".join("?" for _ in task_ids)
+    marks, states = ",".join("?" for _ in task_ids), ",".join("?" for _ in statuses)
     try:
         with closing(sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)) as conn:
             rows = conn.execute(
                 "SELECT lesson_id, task_id, target_agent, criterion_id, proposal_json, created_at FROM"
-                f" agent_lesson_candidates WHERE status='candidate' AND task_id IN ({marks})"
-                " ORDER BY created_at, lesson_id", task_ids).fetchall()
+                f" agent_lesson_candidates WHERE status IN ({states}) AND task_id IN ({marks})"
+                " ORDER BY created_at, lesson_id", (*statuses, *task_ids)).fetchall()
     except sqlite3.Error:
         return []
     return [{"lesson_id": lesson_id, "task_id": task, "target_agent": agent, "criterion_id": criterion,
@@ -580,14 +580,15 @@ def waiting_lesson_items(db_path: Path, task_ids: tuple[str, ...]) -> list[dict[
             for lesson_id, task, agent, criterion, proposal, created in rows]
 
 
-def waiting_lessons(db_path: Path) -> dict[str, int] | None:
-    """How many lessons wait as candidates, per task (read-only; None when the store cannot be read - unknown, not 0)."""
+def waiting_lessons(db_path: Path, status: str = "candidate") -> dict[str, int] | None:
+    """How many lessons are in ``status`` (default: waiting as candidates), per task (read-only; None when the store
+    cannot be read - unknown, not 0)."""
     if not Path(db_path).exists():
         return None
     try:
         with closing(sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)) as conn:
-            rows = conn.execute("SELECT task_id, COUNT(*) FROM agent_lesson_candidates WHERE status='candidate'"
-                                " GROUP BY task_id").fetchall()
+            rows = conn.execute("SELECT task_id, COUNT(*) FROM agent_lesson_candidates WHERE status=?"
+                                " GROUP BY task_id", (status,)).fetchall()
     except sqlite3.Error:
         return None
     return {str(task): int(n) for task, n in rows}
@@ -604,8 +605,8 @@ LESSON_TRANSITIONS = {"candidate": {"shadow", "rejected", "archived"},
 
 def set_lesson_status(conn: sqlite3.Connection, lesson_id: str, status: str, *, reason: str) -> None:
     """A decision on a lesson (candidate -> shadow -> accepted, or rejected), recorded with its reason and only along
-    the allowed transitions. No move is automatic (owner 2026-11-18): a new lesson waits as a candidate until the
-    owner puts it in shadow, and shadow -> accepted is the owner's decision too."""
+    the allowed transitions. A new lesson starts in shadow (owner 2026-12-07); no later move is automatic, and
+    shadow -> accepted is the owner's decision."""
     row = conn.execute("SELECT status, evidence_json FROM agent_lesson_candidates WHERE lesson_id=?",
                        (lesson_id,)).fetchone()
     if row is None:
@@ -687,6 +688,7 @@ def summary(conn: sqlite3.Connection) -> dict[str, Any]:
             "evaluation_count": conn.execute("SELECT COUNT(*) FROM agent_episode_evaluations").fetchone()[0],
             "memory_version_count": conn.execute("SELECT COUNT(*) FROM agent_memory_versions").fetchone()[0],
             "lesson_candidate_count": conn.execute("SELECT COUNT(*) FROM agent_lesson_candidates WHERE status='candidate'").fetchone()[0],
+            "lesson_shadow_count": conn.execute("SELECT COUNT(*) FROM agent_lesson_candidates WHERE status='shadow'").fetchone()[0],
             "model_states": dict(states)}
 
 
@@ -706,7 +708,7 @@ def write_dashboard(conn: sqlite3.Connection, output: Path) -> None:
     page = f"""<!doctype html><html lang='el'><meta charset='utf-8'><title>Agent Learning</title>
     <style>body{{font:16px system-ui;margin:2rem;max-width:1200px;color:#172033}}h1{{margin-bottom:.2rem}}.cards{{display:flex;gap:1rem;flex-wrap:wrap}}.card{{padding:1rem 1.4rem;border:1px solid #ccd5e0;border-radius:12px;background:#f7f9fc}}table{{border-collapse:collapse;width:100%;margin:1rem 0 2rem}}th,td{{border-bottom:1px solid #dde3eb;padding:.65rem;text-align:left;vertical-align:top}}code{{white-space:pre-wrap}}small{{color:#566}}</style>
     <h1>Agent Learning Control Plane</h1><small>Τοπικό, research-only · {html.escape(data['generated_at'])}</small>
-    <div class='cards'><div class='card'><b>{data['episode_count']}</b><br>episodes</div><div class='card'><b>{data['outcome_count']}</b><br>ώριμα outcomes</div><div class='card'><b>{data['evaluation_count']}</b><br>independent evaluations</div><div class='card'><b>{data['memory_version_count']}</b><br>memory versions</div><div class='card'><b>{data['lesson_candidate_count']}</b><br>lesson candidates</div><div class='card'><b>{data['prediction_count']}</b><br>shadow predictions</div><div class='card'><b>{data['feature_count']}</b><br>feature contracts</div><div class='card'><b>{html.escape(str(data['model_states']))}</b><br>model states</div></div>
+    <div class='cards'><div class='card'><b>{data['episode_count']}</b><br>episodes</div><div class='card'><b>{data['outcome_count']}</b><br>ώριμα outcomes</div><div class='card'><b>{data['evaluation_count']}</b><br>independent evaluations</div><div class='card'><b>{data['memory_version_count']}</b><br>memory versions</div><div class='card'><b>{data['lesson_shadow_count']}</b><br>lessons in shadow</div><div class='card'><b>{data['lesson_candidate_count']}</b><br>lessons waiting</div><div class='card'><b>{data['prediction_count']}</b><br>shadow predictions</div><div class='card'><b>{data['feature_count']}</b><br>feature contracts</div><div class='card'><b>{html.escape(str(data['model_states']))}</b><br>model states</div></div>
     <h2>Agents</h2><table><tr><th>Agent</th><th>Episodes</th><th>Runs</th><th>Τελευταία παρατήρηση</th></tr>{agent_rows}</table>
     <h2>Model registry</h2><table><tr><th>Agent</th><th>Task</th><th>Version</th><th>State</th><th>Rows</th><th>Metrics</th></tr>{model_rows}</table>
     <p><b>Όριο ασφαλείας:</b> κανένα μοντέλο δεν προάγεται αυτόματα και το control plane δεν διαθέτει λειτουργία εκτέλεσης συναλλαγών.</p></html>"""

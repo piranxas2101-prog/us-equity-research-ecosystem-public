@@ -53,7 +53,7 @@ class FundamentalLearningEvaluatorTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM agent_learning_episodes WHERE agent_id='sokratis'"
                 ).fetchone()[0], 0)
 
-    def test_repeated_gap_creates_candidate_only(self) -> None:
+    def test_repeated_gap_creates_a_shadow_lesson_only(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             db_path = Path(folder) / "memory.db"
             with closing(market_intel_db.connect(db_path)) as conn:
@@ -75,7 +75,7 @@ class FundamentalLearningEvaluatorTests(unittest.TestCase):
                 statuses = {row[0] for row in conn.execute(
                     "SELECT status FROM agent_lesson_candidates"
                 )}
-            self.assertEqual(statuses, {"candidate"})  # owner 2026-11-18: new lessons wait until the owner decides
+            self.assertEqual(statuses, {"shadow"})  # owner 2026-12-07: straight to shadow
 
     def test_matured_price_outcome_is_linked_without_changing_decision(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

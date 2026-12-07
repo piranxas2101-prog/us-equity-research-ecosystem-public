@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from datetime import date, datetime, timedelta
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -197,8 +198,58 @@ def resume_proposal(root: Path, nightly: dict[str, Any]) -> jarvis_state.Proposa
                 "(το ξεκινάς εσύ· ο Jarvis δεν ξεκινά run)"))
 
 
+LESSON_GROUP_OVER = 5  # more lessons than this with the same verdict become one proposal (owner 2026-12-07)
+LESSON_GROUP_SOURCE = "paper_learning_group"
+
+
+def _group_lessons(root: Path, single: list[jarvis_state.Proposal]) -> list[jarvis_state.Proposal]:
+    """Every new lesson is in shadow (owner 2026-12-07), so dozens can reach a verdict on one day: more than
+    ``LESSON_GROUP_OVER`` with the same verdict are one question, not dozens. A lesson the owner already answered, alone
+    or in a group, is not asked again in a new group; a postponed group waits while its verdicts stand."""
+    path = root / "data" / "jarvis" / "proposals.sqlite3"
+    rows: list[dict[str, Any]] = []
+    if path.exists():
+        with closing(jarvis_state.connect(path)) as conn:
+            rows = [r for r in jarvis_state.all_proposals(conn) if r["state"] in {"declined", "later", "approved"}]
+    out = []
+    for verdict in ("confirmed", "not_confirmed"):
+        items = [p for p in single if p.evidence["verdict"] == verdict]
+        ids = {p.source_key for p in items}
+        same = [r for r in rows if r["evidence"].get("verdict") == verdict]
+        alone = {r["source_key"] for r in same if r["source"] == "paper_learning"} & ids
+        in_group: set[str] = set()
+        for row in (r for r in same if r["source"] == LESSON_GROUP_SOURCE):
+            members = set(row["evidence"].get("lesson_ids") or [])
+            if row["state"] == "later":
+                if not members <= ids:
+                    continue  # a verdict in it no longer stands: it is withdrawn and the rest are grouped again
+                out.append(jarvis_state.Proposal(source=LESSON_GROUP_SOURCE, source_key=row["source_key"],
+                                                 title=row["title"], evidence=row["evidence"], change=row["change"]))
+            in_group |= members
+        fresh = [p for p in items if p.source_key not in alone | in_group]
+        out += [p for p in items if p.source_key in alone]  # still reported, so a postponed one is not withdrawn
+        if len(fresh) <= LESSON_GROUP_OVER:
+            out += fresh
+            continue
+        lesson_ids = sorted(p.source_key for p in fresh)
+        key = f"{verdict}:{hashlib.sha256('|'.join(lesson_ids).encode('utf-8')).hexdigest()[:16]}"
+        evidence = {"verdict": verdict, "criterion_id": key, "lessons": len(fresh), "lesson_ids": lesson_ids,
+                    "texts": [p.title for p in fresh], "file": "output/paper_learning/evaluation_latest.json"}
+        if verdict == "not_confirmed":
+            evidence["action"] = jarvis_decisions.lesson_action(lesson_ids, "archived")
+            title = f"{len(fresh)} διδάγματα δεν επιβεβαιώθηκαν στο shadow"
+            change = "Αν πεις ναι: ο Jarvis τα αποσύρει όλα από το shadow στο επόμενο πέρασμα (μένουν στο ιστορικό)"
+        else:
+            title = f"{len(fresh)} διδάγματα επιβεβαιώθηκαν στο shadow"
+            change = "Αν πεις ναι: διαλέγουμε με το Claude ποια μπαίνουν σε περίοδο μέτρησης ή γίνονται ενεργά (με tests)"
+        out.append(jarvis_state.Proposal(source=LESSON_GROUP_SOURCE, source_key=key, title=title, evidence=evidence,
+                                         change=change))
+    return out
+
+
 def paper_learning_proposals(root: Path) -> list[jarvis_state.Proposal]:
-    """The paper-learning lessons whose out-of-sample follow reached a verdict (read from its JSON, not imported)."""
+    """The paper-learning lessons whose out-of-sample follow reached a verdict (read from its JSON, not imported);
+    many with the same verdict as one proposal (``_group_lessons``)."""
     evaluation = jarvis_health.read_json(root / "output" / "paper_learning" / "evaluation_latest.json") or {}
     in_period = jarvis_decisions.period_lesson_ids(root)  # judged by the period's pre-registered test instead
     out = []
@@ -218,7 +269,7 @@ def paper_learning_proposals(root: Path) -> list[jarvis_state.Proposal]:
             evidence=evidence,
             change=("Να γίνει ενεργό (με tests, μαζί με το Claude)" if confirmed
                     else "Αν πεις ναι: ο Jarvis το αποσύρει από το shadow στο επόμενο πέρασμα")))
-    return out
+    return _group_lessons(root, out)
 
 
 def _withdrawals(root: Path, sections: dict[str, Any],
@@ -240,6 +291,7 @@ def _withdrawals(root: Path, sections: dict[str, Any],
     if evaluation is not None:
         seen = {str(i["lesson_id"]) for i in evaluation.get("shadow_follow") or [] if i.get("lesson_id")}
         out.append(("paper_learning", seen, ready.get("paper_learning", set())))
+        out.append((LESSON_GROUP_SOURCE, None, ready.get(LESSON_GROUP_SOURCE, set())))
     if "steps" in (sections.get("nightly") or {}):
         out.append(("run", None, ready.get("run", set())))
     if "attempts" in (sections.get("coder") or {}):  # a merged, declined or rejected attempt leaves the page
@@ -264,17 +316,20 @@ def ecosystem(root: Path) -> dict[str, Any]:
             counts[str(item.get("verdict"))] = counts.get(str(item.get("verdict")), 0) + 1
 
         def progress(item: dict[str, Any]) -> float:
-            need = item.get("minimum_sessions") or 0
-            return (item.get("sessions_after") or 0) / need if need else 0.0
+            parts = [(item.get(done) or 0) / item[need] for done, need in (
+                ("sessions_after", "minimum_sessions"), ("records_after", "minimum_records")) if item.get(need)]
+            return min(parts, default=0.0)
 
         waiting = sorted((i for i in follow if i.get("verdict") == "collecting"), key=progress, reverse=True)
         lessons = {"by_verdict": counts, "closest": [{k: i.get(k) for k in (
-            "lesson_id", "proposed_change", "sessions_after", "minimum_sessions")} for i in waiting[:CLOSEST_LESSONS]]}
+            "lesson_id", "proposed_change", "sessions_after", "minimum_sessions", "records_after",
+            "minimum_records")} for i in waiting[:CLOSEST_LESSONS]]}
     import agent_learning_control_plane
 
-    # owner 2026-11-18: new lessons wait as candidates until the owner puts them in shadow for a measurement period
-    waiting = agent_learning_control_plane.waiting_lessons(root / "data" / "market_intel.db")
-    return {"market": market, "lessons": lessons, "waiting_lessons": waiting}
+    # owner 2026-12-07: new lessons go straight to shadow; waiting only if the owner moved one back
+    db = root / "data" / "market_intel.db"
+    return {"market": market, "lessons": lessons, "waiting_lessons": agent_learning_control_plane.waiting_lessons(db),
+            "in_shadow": agent_learning_control_plane.waiting_lessons(db, "shadow")}
 
 
 def refresh_search_index(root: Path, embedder: Any = None) -> dict[str, Any]:

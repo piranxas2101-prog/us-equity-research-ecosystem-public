@@ -914,3 +914,20 @@ First read (dry run, 2026-12-05, the evaluation after that night's run):
 - Periklis: "my `momentum_12_1` long beats SPY in only 37.2% of trades while its candidates do in 52.1% - my trades do worse than my signals".
 - Koulis and Miltos: "it does not show yet that my judgement changes the result".
 - Sokratis: "what I said to avoid did +1.06 points a day better than the rest - not right; prefer +0.40 - right".
+
+## 24. Owner's decision, 2026-12-07: new lessons go straight to shadow
+
+(«θέλω αυτά τα διδάγματα να περνούν απευθείας σε shadow», on the 353 waiting lessons of Jarvis's report.) This replaces "new lessons wait" of 2026-11-18 (section 14).
+
+- **New lessons.** Every learning task stores a new lesson in `shadow` (`agent_learning_control_plane.SHADOW_REASON`). An existing lesson keeps its status: new evidence never revives an archived or rejected one.
+- **The waiting ones.** All 353 go to shadow by a recorded decision (`docs/decisions/lesson_decisions_2026-12-07.json`: earnings_journal 110, jarvis_learning 3, paper_trading 240). Each is followed from the session after the move.
+- **What does not change.** Shadow changes no score, limit, order or position. Accepting a lesson stays the owner's decision. Period P1 keeps its six pre-registered tests (`period_experiments.json`): they read their own lesson ids, so more lessons in shadow change neither their sample nor their Holm correction. No release-manifest file is touched.
+
+**Fixed with it, because hundreds of lessons are now followed.**
+- A lesson was "not confirmed" after 10 sessions even when it had no data of its own: a month hold cannot mature in 10 sessions. Each is now judged only on its own group (`paper_learning.lesson_sample`: at least 30 records from 10 sessions with a result; the smaller side where two are compared) and says "collecting" before that.
+- A lesson that only its own test can judge (the held positions' stop, re-entry, P1's hold comparison) says `own_test`. P1's E1a was shown as "not confirmed" by the older follow; its real verdict comes on 2027-01-25.
+- Results-journal lessons on press-release and runway tags looked for a ledger category no record carries; they now read the right one. Sokratis teaches the results lessons in shadow to the trader they name, with "agrees / disagrees / collecting".
+- More than 5 lessons with the same verdict are one question on the Jarvis page, with the full list inside; a lesson the owner already answered is not asked again.
+- After a period is judged, Jarvis proposes the next period's lessons from those in shadow: confirmed ones first, then the oldest.
+
+**Caution.** The follow is a filter, not proof: with hundreds of lessons some are confirmed by luck, and many overlap (the same finding once per trader). A confirmed lesson goes live only after a pre-registered test or the owner's explicit decision, with tests.

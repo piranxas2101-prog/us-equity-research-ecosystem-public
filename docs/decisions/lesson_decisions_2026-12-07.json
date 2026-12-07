@@ -1,0 +1,2832 @@
+{
+ "schema": "ecosystem.lesson_decisions.v1",
+ "decided_by": "owner",
+ "decided_on": "2026-12-07",
+ "source": "docs/RULES_REVIEW.md section 24 (new lessons straight to shadow; the waiting ones with them)",
+ "decisions": [
+  {
+   "lesson_id": "lesson_23149e39561c1149e05a88b2",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0dcd835831fc55843f59841e",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5837df2255e61a325acbd847",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_71b415f808fd4df6b845fc91",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_462c4298fb79aa72d137a778",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_404c0782126165be3179237c",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_617fcfd67c096a32d6bb3ce4",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:growth_bucket=>=25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2b4325d486f39f2587e3e9d8",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=>=25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b0f699b734c275ddf0e2a2fa",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=>=25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_197880be351dbfb84f4a6e2f",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6b764f26faa02f42598a86ba",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_26cb31bf0df122234fdce75a",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:growth_bucket=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ca2ea6b6d3d182f81b930635",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d89983c33af08932b70357d6",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ed6b34ca28652b3a5b7c0ac9",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b2b22e48e6e6e893a0ecd8a7",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b48874cae0f2d9a099a38b2f",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f19285f1fa7fb1c3dc6ee01a",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1ea19942a60f94a24ec2a84d",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6e2d2059cef3447827678486",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b459884f9b03df5dd1a31cb6",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:dilution=True:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9e6f0cf1d61c3b8551e3d4a8",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:losses=widening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9f72e063894fdbc22be7eb48",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:losses=widening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9fafbcdb9c04c95de4d7eb82",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:losses=widening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1e0f7b17ec402653279e33b6",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2861e3f204f23c71c233513e",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6783598276d2016c3a1823c7",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_919bc3c24949881e4a5c92f5",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_de9750cbeb517e3e44741ea8",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fb68522e315767aebcf88644",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:gross_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_182b14f12e667a22e516f115",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2ac949f52008cc67699a4c2c",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_98be2e8a3c70135c49796806",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c520ff27a528711323f9edf4",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:operating_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c6b987a4d867aa8a329705ac",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fb0547f17375855fc1e13183",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fe7875b8359408cf830335f5",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_41888c0b7f47c93fbd4a1a99",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5b8f8b8fbe911021560dc1df",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6cf755afc28483ad1529c6a6",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_79e6e7ca46302caefda7f06d",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c6b324dbcc4e07749b2691f8",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d740a4f1b15832e9197a9449",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:operating_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e43f8add121fff5844f7ec62",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:operating_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_149a3bd58c8d36b943a973c1",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_955b99d95281c2654207f63f",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a61d8b44c18738644c4556fb",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_97ffd87d05094fb0ed0fde15",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:runway_bucket=<12m:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b80417d1e831110a1d130a7f",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_050db934c3edabb29f5e632e",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_37a865bfa3efed81183759b8",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:operating_margin=worsening:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_66d02ba4f22ed814eaa96cd6",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9b7d130d6b4996a4e2b43a5f",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c1b4e73054d6ec3f7fe991d9",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:revenue_trend=decelerating:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_17d41ab986b20b684d43bdb4",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_43643dfa514e7bb53376f779",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1a60aa21af277e46a72c8f3f",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5c920eb091babd493ad3d327",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_79dad9fddb1218b4e4a57915",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:runway_bucket=>=24m:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a19437d6069a3bd8816d8956",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a4a58dde02ab1facaa6c8495",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:controlled_breakout_swing:long:market_cap=mid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a9f1ab1811d451c9266e8bce",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:catalyst=earnings_guidance",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f2fb4c62e55622b965052130",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:short:results_revenue_trend=steady",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b3dbe2bc5a24233e0d903a19",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:results_growth_bucket=0..10%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_93e6d912cbb68752901f7be9",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:returned_after_demotion=no",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_657bc66d53ac3e0169f1e76d",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_70a274a9ed9f852e1612cad9",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_35d6c907e619b4345fe1305f",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_79328534bddfc74a26115835",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_eb5a6292ecde81a857bab9ca",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_245012e8759c0080eb21e97c",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_bc78c44ecf6d23797316db02",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:short:results_revenue_trend=accelerating",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_24fc5008efe2a9f7ebb89c61",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:early_accumulation_swing:long:market_cap=mega",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_10fc558815dd846ba497cd33",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:short:premarket_gap=with",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7109068394285d451ae94078",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:market_cap=mid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_35a81ad5c930d2e0a3167cd9",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:pre_run_breakout_confirmation:long:results_revenue_trend=steady",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6078d793a6ac6f4cb4446235",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8efcfa5bdd5e89e63c71acd0",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6117eea5052e970689350df9",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_60f8c6465d0a0d8aeb819835",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:market_rewards=both",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6512edf13e656fc17a218963",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:market_rewards=both",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_97a3ab6c5bb342933882b4df",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_617db2804af8bad801a4d190",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2065c34c5ae2798544b206be",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:growth_bucket=10..25%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1d55dd17d50d06bd0a4ff378",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_revenue_growth=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f359ab9778a13ae7f6f43600",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7efc69c3440c8dd8456b6654",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=<-10%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a704dfd470d13c7ba93872b8",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_profit=loss:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_679e6986cbe91fb563f35aa8",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_profit=loss:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_467aa80a62b703388ade1aab",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_profit=loss:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_632930a144a22acf660779d4",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:support_bounce_swing:long:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4aa37d2885dfd3108a1b6d36",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:short:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2af0644cc5bd372df75a5c26",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:momentum_12_1:long:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f8040febe3e53e0de39fc0d3",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:sector=Consumer Discretionary:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7f90fe6553e309bc94692433",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:sector=Consumer Discretionary:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d91ac1c462bcb4bea088302d",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_rewards=both:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ac8988e85d08aa10a9913db0",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_rewards=both:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6d77c6b41678c0d3920b9c19",
+   "target_agent": "sokratis",
+   "task_id": "jarvis_learning",
+   "criterion_id": "jarvis_loss_rule:playbook=rsi2_mean_reversion",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_481c50637bae25263d28dbcf",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:results_this_week=no",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_013e0cc53c8e698bcd951f7b",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:results_dilution=False",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4bac8b52d05c4a730e401872",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:results_revenue_trend=decelerating",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_919a7d48f22e417ae107a2b4",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:open_recheck=none",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a247c8bea16f0d885989f676",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:high_52w_breakout:long:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_22b1ed5b6053bc130801cf9f",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:standing=rest:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_83b4fb1f98cd0b55e3e08157",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:standing=rest:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1abdec8c64d09e4b7321c7d8",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:long:market_rewards=both",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b18489403032cbc05730d5b2",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:results_this_week=no",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f2d228c46a9dd741eabd3a37",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:long:volatility=very_high",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_dcce00bb498452e54bc4fb28",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:long:results_growth_bucket=0..10%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_acc142726d1d4ad5797d1011",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:returned_after_demotion=no",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cb97db4f9894c8e868aaabe9",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:open_recheck=none",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6f793aa67301c56bbd3079b8",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:support_bounce_swing:long:returned_after_demotion=after_gap",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b82eb4d19f676f100da45ade",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:long:volatility=normal",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8a6955c023c43412676f41a4",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:early_accumulation_swing:long:sector=Materials",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_17df81756da4247a66c0ffdc",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:gap_continuation:short:sector=Technology",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_de82ba6f524fe04974473618",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:long:catalyst=technical_market_structure",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_499ae750f0a482f4eae421bd",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_gross_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_013d85c5eac601f52b4ba7f4",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_gross_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6fdcae7b59e1c1f96aefc85e",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:long:sector=Technology",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a137665f62f129f7d4843896",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:results_growth_bucket=0..10%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_405cbe97379c1e83c31e8e29",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:long:market_cap=mega",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_01ac9a031673ad913dbc6b0a",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:volatility=normal",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_95cef643f727177adc6b1604",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:high_52w_breakout:long:results_gross_margin=improving",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1c99a962a0be45f16d7109f7",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:volatility_compression_breakout:short:results_revenue_trend=steady",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_144c7ed54d1d8ca55f8ec4bc",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:support_bounce_swing:long:volatility=very_high",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2872f0ba7a1fde8f78d8319c",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:short:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f99aa5b3169a8313910a9935",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:pre_run_breakout_confirmation:short:market_rewards=shorts",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_28beb0502b050c696a7ddda6",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_operating_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_16d7778b115d677e1f200ad1",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_operating_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3b67635875dd79ec412fe401",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:timing=near_lows_reversal:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_35d6117581aadf51743e78f4",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:timing=near_lows_reversal:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_05bdf58c424e31e0bf9bed33",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:volatility=normal",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a48dcc9bdfad0e72ac2a773b",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:early_accumulation_swing:long:volatility=very_high",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ab6949dfa830f30f756f2be7",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:catalyst=dilution_capital_structure:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_89996bbfedfd88f17b6aa47c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:catalyst=dilution_capital_structure:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5ea4876b6b4b40eea04a258e",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:gross_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d377c15d755eeede831c9561",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_42df8c54c128f4fec740f508",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:gross_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4c37bbbf5dc27f57f9d73dad",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift5:gross_margin=steady:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4b53f414f36d49bffff04427",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:early_accumulation_swing:long:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fab6a69835ecbfce6afc9081",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:periklis:early_accumulation_swing:long:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fe46c236b4baa1b379e7239c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:high_52w_breakout:long:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_dc18c77480b200c3e9b73946",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:high_52w_breakout:long:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_381cdcdce8cc769d2293c881",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:pre_run_breakout_confirmation:long:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_bb8e50c2ab8b38a4ed892449",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:pre_run_breakout_confirmation:long:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_16301ecd41a52f9420aacce7",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:periklis:pre_run_breakout_confirmation:long:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d3b10457cadc0c4659e88add",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:volatility_compression_breakout:short:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_85058dea00690d3c62de0e92",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:controlled_breakout_swing:long:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_aaa144ebfca05776ac546a0f",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:controlled_breakout_swing:long:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b66c014df5acaffaab792522",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:rsi2_mean_reversion:short:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6dcc327b4af280ee82bed5b2",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:rsi2_mean_reversion:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b81ba599cf49e567f776fa0f",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:support_bounce_swing:long:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_02f9cfc44d3c3ce043b0aa34",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Financials:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a4cd438613199f4ec1742b7c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Financials:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_79937408a9872f3e6fdc93ea",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Materials:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_15e2c3c96f370927ff62f955",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Materials:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7dfb601aec4e7a6c4f0d7dd2",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Technology:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fe354ef3ee1848985767cb8d",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Technology:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f35a7bbf0eb35249580f6145",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=calm:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_93b214b0399c0e7cc707e15c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=calm:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e372aff77743cb773bd30d0a",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=high:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_dbb70ce4e4b114735784e590",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=high:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_97d70a93c3d243e1843dd89a",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:giannis_tier=Core Watchlist:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7af3e7c6148a6dfa4c77ee16",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:giannis_tier=Core Watchlist:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e4fe65f92bf1813cb56f70f3",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:giannis_tier=Selective Watchlist:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f05b8a6a2661cbb56af7688d",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:giannis_tier=Selective Watchlist:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_74aa7aa47c5592b38a040aa6",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Healthcare:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_083aa1d708f18e46cd2b9901",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Healthcare:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1b7ee8cb09e554bbd5f65b04",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Industrials:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7a4018a95789d1d4d7541e3d",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Industrials:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c12e2448833e37f37b60a71c",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=9:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_00343914fe2fc2d51f896bcd",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=9:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_be4b0a1d4f9d924b25aa5d70",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=mega:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c572c19348cbf308800c7a43",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=mega:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_11ca53e6d4e7883c737ec027",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Consumer Staples:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_37d9610899986600ebcb5b82",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Consumer Staples:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_78c78a47c77015c748c183ce",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=neutral:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1fef23682781c850df79f110",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=neutral:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_579274d16c15633d756dd6cf",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=8:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3662f7d10965db284b752852",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=8:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1cde8fc8ffdccf34f8d6d1b9",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=against_large:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_148d59cebe0fba22ffc78d02",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=against_large:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1a32dd1405a25d064364bd24",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_rewards=shorts:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_912bfd1e3e83afb116be8721",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_rewards=shorts:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9315ca43cfdd6aea02f09b89",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=with:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_776f3d5e149903e2f97aef4b",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=with:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_71350a5ea9d6e9fd9466fab9",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=very_high:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_839c043cb9aaeee2ed81d028",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=very_high:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1e0e74eea8f9e2a42736f6d4",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:piotroski=strong:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_58416564b52bd568ad615afd",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:piotroski=strong:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_01ed134f7b541d8591d6f9f0",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=near_highs_reversal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f74aa09b713352400345c20a",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=near_highs_reversal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_211e6c4457a9f92f2d45e6f2",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=pullback_watch:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7f696e7c3995ef4c225a7f60",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=pullback_watch:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5d476bec77e9181dc9169d80",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:petros_verdict=candidate:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_55768ff214df2819b5cedf68",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:petros_verdict=candidate:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9bfd4267fa170bc518bc0b58",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:petros_verdict=manual_review:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6beb1da584138e7c5296dbb1",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:petros_verdict=manual_review:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5f83157decd2bdc6e75878ed",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=earnings_guidance:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d89231116c3d612aec4ef17f",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=earnings_guidance:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_14bf801b5a3373ab5e2497fc",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=near_lows_reversal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b620409bf5046eea85209750",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=near_lows_reversal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f4d5648a291243341c3c1fdf",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:standing=top_10pct:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b51039eab113c9f1a8876d3b",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:standing=top_10pct:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d9ca22cb02eb13aa320b5601",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Energy:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5005c4de8f947b1a554ec8b9",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Energy:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ced5842c61f1a8dc26dcb0e7",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=commercial_customer:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_63e83cb6f1d02f7cbeda090b",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=commercial_customer:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8561eaf81a2a4abcd4ccfbea",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=normal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5d2a81ad00d066ec27a803ca",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:volatility=normal:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b2542cbb18ab49f046e34615",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=large:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4bfcd11bbb966ba571b5f2d9",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=large:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f85da4070ab0e1bf8d06e5b7",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=10:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_860523937ea51bc2438a2fde",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:score=10:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_29ae0df07e7e667a00f6a651",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:standing=rest:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8c406a91c9e57bd58fede760",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:standing=rest:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_26fca2f1969a7e4ce73b83e7",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=micro:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_af443ff225475b1db0d99f20",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=micro:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ee484437d6e76d1bae5f1571",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=against:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cee2412ec00487c0157a54d1",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:premarket_gap=against:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4558716c71419544acfaa29c",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "swing_hold_review:yankos:support_bounce_swing:long:close_same_day",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d7c4576c955c711dcffbf6f5",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d980155d9ad037ef06d401a2",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_15b65f1141e4f92c03d6270f",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_381bddb83d7b52cfaeef4245",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:pr_revenue_growth=0..10%:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_eb9f31fd0f027c9867d48c0d",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:early_accumulation_swing:long:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8cece354c8648b8e75e5f187",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:controlled_breakout_swing:long:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6bb02fb7f3cca2ffa5acc3df",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:catalyst=listing_compliance:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ec5e7c03aad8ce84f75072fd",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:catalyst=listing_compliance:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_672740c63b30f322ec64d079",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=early_accumulation:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7a430c09e42985ece413992e",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=early_accumulation:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_07c8bab4858d016c1e0f8e84",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=m_and_a_strategic:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f711c714538755c324c2ea5c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=m_and_a_strategic:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a79a3ed307bc0f668effa76e",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=pre_run_watch:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0f1d74529a83f6ab22472f04",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:timing=pre_run_watch:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3ccaa14447140e4afbac2b1e",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:gap_fade:long:volatility=high",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4f19d96dd23837bb74f1a370",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:gap_fade:long:volatility=very_high",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2f0f353b0a4a65a29d963c7f",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:results_growth_bucket=>=25%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_63ea20ec0ba202894d6d41ea",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:gap_fade:long:results_growth_bucket=>=25%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_93845ba8c297bb1a29960b4c",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:results_operating_margin=improving",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cce63ab21259722a570724a7",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:results_this_week=no",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7caeaa3b92a68e0893d1af3c",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:results_gross_margin=improving",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_135ecd22b343f8ea5cb35b01",
+   "target_agent": "sokratis",
+   "task_id": "jarvis_learning",
+   "criterion_id": "jarvis_loss_rule:direction=long|playbook=rsi2_mean_reversion",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ff1f450032711d5319215972",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift5:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c8c1d256dd5c7fbc14e8eb08",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e47af1fa1d48e60114c4a20c",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift5:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d304b63ebd3dab9574c984e9",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift5:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ef2ee0da3e0658f35e7ca08d",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:volatility_compression_breakout:long:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b5cdc1d444b56e9672f3a4d1",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:rsi2_mean_reversion:long:week:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_80a9ffa9a4a4a53b2683a60f",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:rsi2_mean_reversion:long:week:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c7515103e6570688a772b7c0",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:rsi2_mean_reversion:short:month:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d4432ab9d1fbf64a7ec97b4b",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Real Estate:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e6f429e9cc54c40d3c9f8067",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:sector=Real Estate:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_744e7fe68a04db759f8bd0e4",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ffdb516e87fb2523f7a9c673",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_bbf08d9adbb935b395954b69",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e8536840756efaa71f9fc547",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:pr_profit=profit:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_67b0f01eceeb9ec11a0bc938",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_15b335af2a98d6d04b4b439d",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6f93784ddb86860e8cc54909",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5a7d61b5da14814a4d0c4609",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:pr_verified=no:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0bbd85898386ea8b807b4ea6",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:pr_verified=yes:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_31d8bfe44de9983b4cfb4a84",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_verified=yes:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_f9693400b6e46aab303cbf99",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_verified=yes:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0850d85e50d3b71731498440",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:pr_verified=yes:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0194aafc793b940a700c1510",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:operating_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_51448927d951c6ddb24593c6",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:operating_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_98e4ad637b6bdeb552432957",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:operating_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c94794e11d23854933a8ed4d",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:operating_margin=improving:better",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d8920337e9a302ef009b63f8",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:market_appetite=on",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d795eca6e2219e105f3c3932",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:avoid=middle 60%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_944bc157a2bcfde75c17d1d2",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:support_bounce_swing:long:long_quality=middle 60%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6470c68dc335b0e6f098854d",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:long:catalyst=earnings_guidance",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7922d0bd52dc4d8f356f05d2",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:failed_breakdown_reclaim:long:sector=Healthcare",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_316918000efea8835d9db57b",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "held_position_class_stop",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a86d7b1b10a974e668e0dc24",
+   "target_agent": "sokratis",
+   "task_id": "jarvis_learning",
+   "criterion_id": "jarvis_loss_rule:direction=short|playbook=rsi2_mean_reversion",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_04766c5afd9a61b41c5a4376",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:periklis:momentum_12_1:long:market_appetite=neutral",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_fb984fea0fbc68b37457507f",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:avoid:yankos:rsi2_mean_reversion:long:market_appetite=neutral",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d7caf9e8506ff149d3ff752b",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:avoid=middle 60%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_13abdc7da76c1f4c501192df",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:failed_breakdown_reclaim:long:long_quality=middle 60%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d32aabaa741f0b282e1c9f56",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:momentum_12_1:short:timing=near_highs_reversal",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3c7ffd5140d0d78b54c3f8ce",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:high_52w_breakout:long:market_rewards=both",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8cf6fab96c1dd4528b9f5d86",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:early_accumulation_swing:short:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_db0140e8fc1be9d0255ac03d",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:periklis:early_accumulation_swing:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_32431582ec59bbd85592bf1b",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:timing=pullback_watch:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_82a45553e9aad79b0f1fdcf7",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:timing=pullback_watch:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d1ceac75777efdaedd367497",
+   "target_agent": "giannis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results:drift20:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_228ae310a3a3fba0ae6c33a9",
+   "target_agent": "yankos",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_dd3fd82a544e5e444f2d0215",
+   "target_agent": "periklis",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_entry:drift20:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ce47600f83156e7c6ad74662",
+   "target_agent": "position_monitor",
+   "task_id": "earnings_journal",
+   "criterion_id": "results_hold:drift20:pr_revenue_growth=>=25%:worse",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2bb9476280c3937aeb0903ca",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:rsi2_mean_reversion:long:avoid=middle 60%",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1f3e438fc3750f66ea12d5f6",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:controlled_breakout_swing:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_74a58989ef7ef7e6be09f09a",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:gap_continuation:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3a26f036dc0f6028fa27d4f8",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_dilution=False:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cbb50126315faa8250695b78",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_dilution=False:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_572e847da50685363054b969",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0c050b6f92523bfce11e9b8f",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_02bf9119902e354d2b8755ca",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9116e8ddd95a8072d446c4af",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7edeab679df33f0e9461cad4",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_losses=narrowing:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_34e9d75d3dc5498ee199863a",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_losses=narrowing:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e450ebc8c37a55119fcb5741",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=10..25%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b2ac22193c1b0ffe63c774a2",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=10..25%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0170c96fc433cf37973440e4",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_gross_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4c7cecf8d75b58c0342f06e2",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_gross_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_57f05b72c068260362c3d859",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=>=25%:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_a8be959b000b1c0725040e4e",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=>=25%:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_07b1a7a77044e42e7ac065a0",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_this_week=yes:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e86a4605ba90abaf4701bcd8",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_this_week=yes:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_6c581d2b918a34b8d6cb6b78",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_dilution=True:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_98d5b0b4d77e1116d0d291e4",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_dilution=True:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_77ac151222c8d0a89bd2cc5f",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=accelerating:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8d46f8bc57bb6f51c8120405",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=accelerating:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_515722fc7e224215956f9c8c",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_gross_margin=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_84e53388da18b91ca6ccb5c1",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_gross_margin=steady:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_29702023dc47e45b6236eca3",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_81b5b41a117667179c0a7538",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=improving:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1d1836da3fc68de45022b505",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:returned_after_demotion=no:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0dd5745aa37fe2d4085ffbe6",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:returned_after_demotion=no:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4e0a2cc65e0a4bd9333fc1cf",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:open_recheck=none:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_432b3649fbc7d3b16926b8b8",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:open_recheck=none:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_5b9f4e4711eb540cbf4db29e",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=0..10%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e4c26f5552a94c5a6d84aca3",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=0..10%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_811a584cc065bad38f9784be",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=worsening:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4feb00efb61634b7ab9c6aca",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_operating_margin=worsening:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3b334d0a86b667fe68a44459",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=<-10%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_7f019f767615ac3f8d53b45a",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_growth_bucket=<-10%:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d9cc8fb31b3d4548feb22b82",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:pr_profit=profit:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_c80fec124ec9a976ba509a76",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:pr_profit=profit:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_4448009065aa5a906f6da716",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=decelerating:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_e85f4fc9876398d8305228a7",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_revenue_trend=decelerating:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9360cf580f182c97c8e742a8",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=small:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_208056712c1c3fdca6975c99",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:market_cap=small:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d2bbe058f9158c229ae363cd",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_losses=widening:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_ce9ae28aa0698849567f01a6",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:results_losses=widening:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3272b8dd147bd2f5a825abb1",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:returned_after_demotion=after_filing:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_9ab30b116c17c2578fa2f710",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:returned_after_demotion=after_filing:prefer",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_26dc24623d3552eeac56177f",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:periklis:early_accumulation_swing:long:sector=Industrials",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_08429e2df6a12ac52433af20",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:pre_run_breakout_confirmation:short:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_115af8e4cd791bede2365d8e",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:periklis:pre_run_breakout_confirmation:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_48eb33090f210971f4083d51",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:periklis:volatility_compression_breakout:long:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d21cbe429399c64e3aee7817",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:failed_breakdown_reclaim:long:week:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_d8c62267cf043b4760a371a1",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:failed_breakdown_reclaim:long:week:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1f3b6c9582fa081f821b9733",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:gap_fade:long:week:fixed",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cb5d42a3a4b602818710eb83",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:gap_fade:long:week:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_b01529628b791a6050d37d1f",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:support_bounce_swing:short:month:thesis",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_2f7d238a7ab4ccacd598f34c",
+   "target_agent": "position_monitor",
+   "task_id": "paper_trading",
+   "criterion_id": "thesis_exit:yankos:support_bounce_swing:short:month",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_3fd496afff6eee4e9294bf41",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_cap=small:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_1d49f1038902a115266492f3",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:market_cap=small:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_24ab3f1a960cccf1cc8ac900",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=dilution_capital_structure:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_8d2b6dc104f65a1900d45bed",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:month:catalyst=dilution_capital_structure:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_cbd6ab001630d07dc482a603",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_growth_bucket=0..10%:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  },
+  {
+   "lesson_id": "lesson_0c3d480c152a560f9d048e35",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_by_category:week:results_growth_bucket=0..10%:avoid",
+   "status": "shadow",
+   "reason": "owner 2026-12-07 (RULES_REVIEW section 24): the waiting lessons go to shadow; they change nothing, accepting one is the owner's"
+  }
+ ]
+}

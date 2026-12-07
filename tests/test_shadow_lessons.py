@@ -1,4 +1,4 @@
-"""Lessons move along allowed transitions with a recorded reason (new ones straight to shadow, owner 2026-11-05); shadow lessons are followed on our
+"""Lessons move along allowed transitions with a recorded reason (new ones straight to shadow, owner 2026-12-07); shadow lessons are followed on our
 own records by their tag, against the rest, with unknown tags left out."""
 from __future__ import annotations
 
@@ -29,10 +29,11 @@ class StatusTests(unittest.TestCase):
         lesson_id, _ = learning.upsert_lesson_candidate(
             conn, target_agent="giannis", task_id="earnings_journal", rubric_version="r",
             criterion_id="results:reaction:losses=widening:worse", support_count=10, proposal={"p": 1}, evidence={})
-        # owner 2026-11-18: a new lesson waits as a candidate, with the reason recorded
+        # owner 2026-12-07: a new lesson goes straight to shadow, with the reason recorded
         status, evidence = conn.execute("SELECT status, evidence_json FROM agent_lesson_candidates").fetchone()
-        self.assertEqual(status, "candidate")
-        self.assertIn("owner 2026-11-18", evidence)
+        self.assertEqual(status, "shadow")
+        self.assertIn("owner 2026-12-07", evidence)
+        learning.set_lesson_status(conn, lesson_id, "candidate", reason="owner: back to waiting")
         learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner: period P1")
         with self.assertRaises(ValueError):
             learning.set_lesson_status(conn, lesson_id, "shadow", reason="again")
@@ -56,8 +57,7 @@ class FollowTests(unittest.TestCase):
                 lesson_id, _ = learning.upsert_lesson_candidate(
                     conn, target_agent="position_monitor", task_id="earnings_journal", rubric_version="r",
                     criterion_id="results_hold:reaction:losses=widening:worse", support_count=1,
-                    proposal={"p": 2}, evidence={})
-                learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner")
+                    proposal={"proposed_change": "after widening losses, close"}, evidence={})
             records = ([record("widening", -1.0, 1 + i % 12) for i in range(40)]
                        + [record("narrowing", 1.0, 1 + i % 12, week="yes") for i in range(40)]
                        + [record("unknown", 5.0, 3)])
@@ -66,7 +66,22 @@ class FollowTests(unittest.TestCase):
             self.assertEqual((got["tag"], cell["with_tag"]["known"], cell["rest"]["known"]), ("results_losses", 40, 40))
             self.assertEqual((cell["beat_spy_gap_points"], cell["agrees_with_lesson"]), (-100.0, True))
             self.assertEqual(got["results_week"]["with_tag"]["known"], 0)  # none of the widening ones reported that week
+            self.assertEqual((got["verdict"], got["proposed_change"]), ("agrees", "after widening losses, close"))
+            self.assertIsNotNone(got["shadow_since"])
+            self.assertEqual(pl.shadow_lessons(db, records[:3])[0]["verdict"], "collecting")
             self.assertEqual(pl.shadow_lessons(Path(folder) / "none.db", records), [])
+
+    def test_press_release_and_runway_lessons_read_their_own_ledger_category(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "intel.db"
+            with closing(market_intel_db.connect(db)) as conn:
+                learning.init_schema(conn)
+                for tag in ("pr_revenue_growth=>=25%", "runway_bucket=<1y"):
+                    learning.upsert_lesson_candidate(
+                        conn, target_agent="yankos", task_id="earnings_journal", rubric_version="r",
+                        criterion_id=f"results_entry:drift5:{tag}:worse", support_count=1, proposal={}, evidence={})
+            self.assertEqual({i["tag"]: i["value"] for i in pl.shadow_lessons(db, [])},
+                             {"pr_revenue_growth": ">=25%", "results_runway": "<1y"})
 
 
 class ShadowFollowTests(unittest.TestCase):
@@ -77,11 +92,9 @@ class ShadowFollowTests(unittest.TestCase):
         with closing(market_intel_db.connect(db)) as conn:
             learning.init_schema(conn)
             for criterion in ("control_team:miltos", "control_team:koulis"):
-                lesson_id, created = learning.upsert_lesson_candidate(
+                lesson_id, _ = learning.upsert_lesson_candidate(  # straight to shadow (owner 2026-12-07)
                     conn, target_agent=criterion.split(":")[1], task_id="paper_trading", rubric_version="r",
                     criterion_id=criterion, support_count=1, proposal={"proposed_change": criterion}, evidence={})
-                if created:  # the owner's decision (2026-11-18: never automatic)
-                    learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner")
                 evidence = json.loads(conn.execute("SELECT evidence_json FROM agent_lesson_candidates WHERE "
                                                    "lesson_id=?", (lesson_id,)).fetchone()[0])
                 evidence["decisions"][-1]["at"] = entered + "T21:10:00+00:00"
@@ -107,6 +120,55 @@ class ShadowFollowTests(unittest.TestCase):
             got = pl.shadow_follow(self._db(folder, "2026-11-15"), records)
             self.assertEqual({f["verdict"] for f in got}, {"collecting"})
             self.assertEqual(pl.shadow_follow(Path(folder) / "none.db", records), [])
+
+
+class LessonSampleTests(unittest.TestCase):
+    """Owner 2026-12-07: with every lesson in shadow, "did not come out again" must not mean "had no data"."""
+
+    def rows(self, n: int, *, month: bool, value: str = "Energy") -> list[dict]:
+        hold = {"result_pct": 1.0, "excess_pct": 1.0}
+        holds = {"day": {"fixed": hold}, **({"month": {"fixed": hold, "thesis": hold}} if month else {})}
+        return [{"session_date": f"2026-12-{8 + i % 12:02d}", "kind": "shadow_candidate", "agent": "yankos",
+                 "playbook": "p", "direction": "long", "excess_pct": 1.0, "outcome_pct": 1.0,
+                 "categories": {"sector": value}, "holds": holds} for i in range(n)]
+
+    def test_a_month_hold_counts_only_once_it_matured(self):
+        for criterion in ("holding_class:yankos:p:long:month:thesis", "thesis_exit:yankos:p:long:month"):
+            self.assertEqual(pl.lesson_sample(criterion, self.rows(40, month=False)), {"records": 0, "sessions": 0})
+            self.assertEqual(pl.lesson_sample(criterion, self.rows(40, month=True)), {"records": 40, "sessions": 12})
+
+    def test_a_category_counts_its_smaller_side(self):
+        rows = self.rows(40, month=True) + self.rows(7, month=True, value="Utilities")
+        for criterion in ("holding_by_category:month:sector=Energy:avoid", "category:avoid:yankos:p:long:sector=Energy"):
+            self.assertEqual(pl.lesson_sample(criterion, rows), {"records": 7, "sessions": 12})
+        self.assertEqual(pl.lesson_sample("category:avoid:periklis:p:long:sector=Energy", rows)["records"], 0)
+
+    def test_a_lesson_with_its_own_test_is_never_judged_here(self):
+        for criterion in ("held_position_class_stop", "hold_compare:yankos:p:long:week_vs_month",
+                          "reentry_after_stop:class:gated:stop:5"):
+            self.assertIsNone(pl.lesson_sample(criterion, self.rows(40, month=True)))
+
+    def test_follow_keeps_collecting_without_a_sample(self):
+        criteria = ["holding_class:yankos:p:long:month:thesis", "held_position_class_stop",
+                    "category:avoid:yankos:p:long:sector=Energy", "swing_hold_review:yankos:p:long:close_same_day"]
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "intel.db"
+            with closing(market_intel_db.connect(db)) as conn:
+                learning.init_schema(conn)
+                for criterion in criteria:
+                    learning.upsert_lesson_candidate(conn, target_agent="yankos", task_id="paper_trading",
+                                                     rubric_version="r", criterion_id=criterion, support_count=1,
+                                                     proposal={}, evidence={})
+                for lesson_id, evidence in conn.execute("SELECT lesson_id, evidence_json FROM agent_lesson_candidates"
+                                                        ).fetchall():
+                    conn.execute("UPDATE agent_lesson_candidates SET evidence_json=? WHERE lesson_id=?", (
+                        json.dumps({"decisions": [{**json.loads(evidence)["decisions"][0], "at": "2026-12-07T10:00"}]}),
+                        lesson_id))
+                conn.commit()
+            rows = self.rows(40, month=False) + self.rows(40, month=False, value="Utilities")
+            with mock.patch.object(pl, "evaluate", lambda *_, **__: {}), mock.patch.object(pl, "proposals", lambda _: []):
+                got = {f["criterion_id"]: f["verdict"] for f in pl.shadow_follow(db, rows)}
+        self.assertEqual([got[c] for c in criteria], ["collecting", "own_test", "not_confirmed", "collecting"])
 
 
 if __name__ == "__main__":

@@ -315,7 +315,9 @@ class Views:
                                                    "gap_conflict_shadow", "preopen_recheck")} if evaluation else None
         if learning is not None:
             learning["lesson_candidates"] = len(evaluation.get("lesson_candidates") or [])
-            learning["shadow_lessons"] = len(evaluation.get("shadow_lessons") or [])
+            # results-journal lessons and paper-trading lessons in shadow (owner 2026-12-07: every new one)
+            learning["shadow_lessons"] = (len(evaluation.get("shadow_lessons") or [])
+                                          + len(evaluation.get("shadow_follow") or []))
         return {"sessions": names[:TRADING_HISTORY_SESSIONS], "session": chosen, "report": report,
                 "history": history, "learning": learning}
 

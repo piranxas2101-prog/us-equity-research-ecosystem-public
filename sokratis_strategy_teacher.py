@@ -476,6 +476,17 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
             traders.setdefault(agent, {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
                 "shadow_lessons", []).append({k: item.get(k) for k in (
                     "lesson_id", "target_agent", "proposed_change", "shadow_since", "sessions_after", "verdict")})
+    # the results-journal lessons in shadow (owner 2026-12-07: straight to shadow), each to the trader it names, with
+    # whether our own candidates and trades agree so far
+    for item in evaluation.get("shadow_lessons") or []:
+        if item.get("target_agent") in TRADERS:
+            traders.setdefault(item["target_agent"], {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
+                "shadow_lessons", []).append({
+                    "source": "results_journal", "lesson_id": item.get("lesson_id"),
+                    "target_agent": item["target_agent"], "proposed_change": item.get("proposed_change"),
+                    "shadow_since": item.get("shadow_since"), "sessions_after": None,
+                    "records_with_tag": ((item.get("all_sessions") or {}).get("with_tag") or {}).get("known"),
+                    "verdict": item.get("verdict")})
     # Jarvis's loss rules in shadow (owner 2026-11-16): a rule naming a trader goes to him, one naming none to both
     for item in jarvis_items:
         agent = (item.get("conditions") or {}).get("agent")
@@ -486,7 +497,7 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
                     "proposed_change": item.get("proposed_change"), "shadow_since": item.get("shadow_since"),
                     "sessions_after": None, "trades_after": item.get("n"), "losses_after": item.get("losses"),
                     "verdict": item.get("verdict")})
-    # the lessons waiting for a measurement period (owner 2026-11-18: the agents learn them too): taught as waiting -
+    # the lessons the owner moved back to waiting (new ones go to shadow since 2026-12-07): taught as waiting -
     # not yet measured, nothing switched on; one naming a trader goes to him, a Jarvis rule naming none to both
     for item in evaluation.get("waiting_lessons") or []:
         criterion = str(item.get("criterion_id") or "")
@@ -903,6 +914,11 @@ def render_markdown(payload: dict[str, Any]) -> str:
                     lines.append(f"- {trader} | Jarvis shadow lesson | {item.get('proposed_change')} | "
                                  f"{item.get('verdict')}: {item.get('losses_after')}/{item.get('trades_after')} lost "
                                  f"since {item.get('shadow_since')}")
+                    continue
+                if item.get("source") == "results_journal":
+                    lines.append(f"- {trader} | results shadow lesson | {item.get('proposed_change')} | "
+                                 f"{item.get('verdict')} on {item.get('records_with_tag')} of our records | "
+                                 f"in shadow since {item.get('shadow_since')}")
                     continue
                 lines.append(f"- {trader} | shadow lesson | {item.get('proposed_change')} | {item.get('verdict')} "
                              f"after {item.get('sessions_after')} sessions since {item.get('shadow_since')}")

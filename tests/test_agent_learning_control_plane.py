@@ -179,15 +179,13 @@ class AgentLearningControlPlaneTests(unittest.TestCase):
             "SELECT status,support_count FROM agent_lesson_candidates WHERE lesson_id=?",
             (lesson_id,),
         ).fetchone()
-        self.assertEqual(status, "candidate")
+        self.assertEqual(status, "shadow")  # owner 2026-12-07: straight to shadow
         self.assertEqual(support, 25)
         decisions = json.loads(conn.execute("SELECT evidence_json FROM agent_lesson_candidates").fetchone()[0])[
             "decisions"]
-        self.assertEqual([(d["from"], d["to"]) for d in decisions], [(None, "candidate")])
-        self.assertEqual(decisions[0]["reason"], learning.WAITING_REASON)
-        self.assertFalse(hasattr(learning, "shadow_all_candidates"))  # no bulk move to shadow any more
-        learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner: period P1")
-        with self.assertRaises(ValueError):  # never accepted straight from waiting, never twice in shadow
+        self.assertEqual([(d["from"], d["to"]) for d in decisions], [(None, "shadow")])
+        self.assertEqual(decisions[0]["reason"], learning.SHADOW_REASON)
+        with self.assertRaises(ValueError):  # never twice in shadow
             learning.set_lesson_status(conn, lesson_id, "shadow", reason="again")
         # owner 2026-11-18: back to waiting only by a decision (upsert never moves it)
         learning.set_lesson_status(conn, lesson_id, "candidate", reason="owner: out of the period, still taught")
@@ -211,9 +209,13 @@ class AgentLearningControlPlaneTests(unittest.TestCase):
                                                  evidence={})
             lesson_id = conn.execute("SELECT lesson_id FROM agent_lesson_candidates WHERE criterion_id='c'"
                                      ).fetchone()[0]
-            learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner")
+            learning.set_lesson_status(conn, lesson_id, "candidate", reason="owner: back to waiting")
             conn.close()
-            self.assertEqual(learning.waiting_lessons(db), {"paper_trading": 2})
+            self.assertEqual(learning.waiting_lessons(db), {"earnings_journal": 1})
+            self.assertEqual(learning.waiting_lessons(db, "shadow"), {"paper_trading": 2})
+            tasks = ("paper_trading", "earnings_journal")
+            self.assertEqual([i["criterion_id"] for i in learning.waiting_lesson_items(db, tasks)], ["c"])
+            self.assertEqual(len(learning.waiting_lesson_items(db, tasks, ("candidate", "shadow"))), 3)
 
     def _shadow(self, conn: sqlite3.Connection, *ids: str) -> None:
         for lesson_id in ids:
@@ -311,6 +313,18 @@ class AgentLearningControlPlaneTests(unittest.TestCase):
         self.assertFalse([d for d in waiting if d["target_agent"] == "position_monitor"])
         self.assertFalse([d for d in waiting if ":reaction:" in d["criterion_id"]])
         self.assertTrue(all(d["criterion_id"].startswith(("results:drift", "results_entry:drift")) for d in waiting))
+
+    def test_decision_of_2026_12_07_moves_waiting_lessons_to_shadow_outside_the_period(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        items = json.loads((root / "docs" / "decisions" / "lesson_decisions_2026-12-07.json"
+                            ).read_text(encoding="utf-8"))["decisions"]
+        ids = [d["lesson_id"] for d in items]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual({d["status"] for d in items}, {"shadow"})
+        self.assertTrue(all(d["reason"].startswith("owner 2026-12-07") for d in items))
+        period = {i for e in json.loads((root / "period_experiments.json").read_text(encoding="utf-8"))["experiments"]
+                  for i in e["lesson_ids"]}
+        self.assertFalse(period & set(ids))
 
     def test_a_new_wording_never_crashes_and_never_rewrites_the_decided_text(self) -> None:
         # owner 2026-11-18: a changed proposal text used to stop the whole recording with an error

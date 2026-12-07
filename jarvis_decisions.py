@@ -13,8 +13,9 @@ Proposals from the measurement period (``period_experiments.py``):
 
 * an experiment once judged: ``passed`` (make it live, with Claude), ``failed`` (action: the lessons -> rejected),
   ``insufficient_sample`` (one extension, with Claude);
-* once the period is judged: the lessons waiting for a period, oldest first (at most ``NEXT_PERIOD_PROPOSALS``),
-  each "for the next period" - the yes is the owner's choice; the pre-registration is written with Claude.
+* once the period is judged: the open lessons outside it (in shadow since 2026-12-07, or waiting), those confirmed
+  out of sample first, then the oldest (at most ``NEXT_PERIOD_PROPOSALS``), each "for the next period" - the yes is
+  the owner's choice; the pre-registration is written with Claude.
 """
 from __future__ import annotations
 
@@ -76,9 +77,16 @@ def period_proposals(root: Path) -> list[Proposal]:
     if result.get("verdict") == "judged":
         import agent_learning_control_plane
 
-        waiting = agent_learning_control_plane.waiting_lesson_items(
-            root / "data" / "market_intel.db", ("paper_trading", "jarvis_learning", "earnings_journal"))
-        for item in waiting[:NEXT_PERIOD_PROPOSALS]:
+        in_period = period_lesson_ids(root) | {str(i) for e in result.get("experiments") or []
+                                               for i in e.get("lesson_ids") or []}
+        evaluation = jarvis_health.read_json(root / "output" / "paper_learning" / "evaluation_latest.json") or {}
+        follow = {str(i.get("lesson_id")): i.get("verdict") for i in evaluation.get("shadow_follow") or []}
+        items = [i for i in agent_learning_control_plane.waiting_lesson_items(
+            root / "data" / "market_intel.db", ("paper_trading", "jarvis_learning", "earnings_journal"),
+            ("candidate", "shadow")) if str(i["lesson_id"]) not in in_period
+            and follow.get(str(i["lesson_id"])) not in {"not_confirmed", "own_test"}]
+        items.sort(key=lambda i: follow.get(str(i["lesson_id"])) != "confirmed")  # stable: the oldest first in each
+        for item in items[:NEXT_PERIOD_PROPOSALS]:
             out.append(Proposal(
                 source="next_period", source_key=f"{period}:{item['lesson_id']}",
                 title=f"Για την επόμενη περίοδο: {item.get('proposed_change') or item['criterion_id']}",
@@ -95,8 +103,9 @@ def conflict_proposals(root: Path) -> list[Proposal]:
     import agent_learning_control_plane
 
     out = []
+    period = period_lesson_ids(root)
     for item in agent_learning_control_plane.conflicting_lessons(root / "data" / "market_intel.db"):
-        in_period = item["status"] == "shadow"
+        in_period = str(item["lesson_id"]) in period
         out.append(Proposal(
             source="lesson_conflict", source_key=item["lesson_id"],
             title=f"Το εύρημα άλλαξε πρόσημο: «{item.get('proposed_change') or item['criterion_id']}» "
@@ -105,7 +114,7 @@ def conflict_proposals(root: Path) -> list[Proposal]:
                       "newer_criterion_id": item["newer_criterion_id"], "status": item["status"],
                       "action": lesson_action([item["lesson_id"]], "archived")},
             change=("Αν πεις ναι: ο Jarvis αρχειοθετεί το παλιό στο επόμενο πέρασμα"
-                    + (" (είναι σε shadow: βγαίνει από την περίοδο)" if in_period else ""))))
+                    + (" (είναι πείραμα της περιόδου: βγαίνει από αυτήν)" if in_period else ""))))
     return out
 
 

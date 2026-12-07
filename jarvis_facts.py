@@ -33,8 +33,11 @@ MARKET_WORDS = ("αγορ", "spy", "κλιμα")
 NIGHTLY_WORDS = ("nightly", "νυχτεριν", "run")
 OWNER_WORDS = ("εγκρισ", "εγκρινω", "εκκρεμ", "αποφασεις", "περιμενουν", "τι περιμενει")  # not "αποφασ":
 # "τι αποφάσισα" asks about a past decision (model + search), "τι αποφάσεις" about open ones (2026-11-17)
-VERDICT_GR = {"collecting": "μαζεύει δείγμα", "confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε"}
-VERDICT_PLURAL_GR = {"collecting": "μαζεύουν δείγμα", "confirmed": "επιβεβαιώθηκαν", "not_confirmed": "δεν επιβεβαιώθηκαν"}
+VERDICT_GR = {"collecting": "μαζεύει δείγμα", "confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε",
+              "own_test": "κρίνεται από το δικό του τεστ", "agrees": "συμφωνεί ως τώρα", "disagrees": "δεν συμφωνεί ως τώρα"}
+VERDICT_PLURAL_GR = {"collecting": "μαζεύουν δείγμα", "confirmed": "επιβεβαιώθηκαν", "not_confirmed": "δεν επιβεβαιώθηκαν",
+                     "own_test": "κρίνονται από το δικό τους τεστ", "agrees": "συμφωνούν ως τώρα",
+                     "disagrees": "δεν συμφωνούν ως τώρα"}
 
 
 def fold(text: str) -> str:
@@ -157,6 +160,8 @@ def lessons(root: Path, agent: str | None) -> dict[str, Any]:
     if evaluation is None:
         return _unknown(EVALUATION_FILE)
     items = [dict(i, source="paper learning") for i in evaluation.get("shadow_follow") or [] if isinstance(i, dict)]
+    items += [dict(i, source="αποτελέσματα", records=((i.get("all_sessions") or {}).get("with_tag") or {}).get("known"))
+              for i in evaluation.get("shadow_lessons") or [] if isinstance(i, dict)]  # owner 2026-12-07
     sources = [EVALUATION_FILE]
     jarvis = _read(root, JARVIS_REPORT_FILE)
     follow = (((jarvis or {}).get("sections") or {}).get("learning") or {}).get("follow") or []
@@ -181,6 +186,8 @@ def lessons(root: Path, agent: str | None) -> dict[str, Any]:
     for item in sorted(items, key=progress, reverse=True)[:LESSONS_SHOWN]:
         if item.get("minimum_sessions"):
             where = f"{item.get('sessions_after')}/{item.get('minimum_sessions')} συνεδρίες"
+        elif item["source"] == "αποτελέσματα":
+            where = f"{'άγνωστο' if item.get('records') is None else item['records']} εγγραφές, σε shadow"
         else:
             where = f"{item.get('losses')}/{item.get('n')} χαμένες"
         lines.append(f"- {item.get('proposed_change')} — {VERDICT_GR.get(item.get('verdict'), item.get('verdict'))}, "

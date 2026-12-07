@@ -41,8 +41,8 @@ class DecisionsTests(unittest.TestCase):
             lesson_id, _ = learning.upsert_lesson_candidate(
                 conn, target_agent="koulis", task_id="paper_trading", rubric_version="r", criterion_id=criterion,
                 support_count=1, proposal={"proposed_change": criterion}, evidence={})
-            if shadow:
-                learning.set_lesson_status(conn, lesson_id, "shadow", reason="owner")
+            if not shadow:  # a new lesson starts in shadow (owner 2026-12-07); back to waiting is a decision
+                learning.set_lesson_status(conn, lesson_id, "candidate", reason="owner")
         return lesson_id
 
     def status(self, lesson_id: str) -> str:
@@ -71,12 +71,20 @@ class DecisionsTests(unittest.TestCase):
         self.write(str(jd.PERIOD_OUTPUT), {"baseline": True, "experiments": [{**EXP, "verdict": "failed"}]})
         self.assertEqual(jd.period_proposals(self.root), [])
 
-    def test_a_judged_period_proposes_waiting_lessons_for_the_next_one(self) -> None:
+    def test_a_judged_period_proposes_open_lessons_outside_it_confirmed_first(self) -> None:
         waiting = self.lesson("category:prefer:yankos:x:long:market_cap=mid", shadow=False)
-        self.write(str(jd.PERIOD_OUTPUT), {"period": {"id": "P1"}, "verdict": "judged", "experiments": []})
-        (proposal,) = jd.period_proposals(self.root)
-        self.assertEqual((proposal.source, proposal.source_key), ("next_period", f"P1:{waiting}"))
-        self.assertNotIn("action", proposal.evidence)  # the next period's pre-registration is written with Claude
+        confirmed, failed, judged = self.lesson("confirmed"), self.lesson("failed"), self.lesson("in_p1")
+        with closing(sqlite3.connect(self.intel)) as conn:
+            conn.execute("UPDATE agent_lesson_candidates SET created_at='2026-11-02' WHERE lesson_id=?", (waiting,))
+            conn.commit()
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": confirmed, "verdict": "confirmed"}, {"lesson_id": failed, "verdict": "not_confirmed"}]})
+        self.write(str(jd.PERIOD_OUTPUT), {"period": {"id": "P1"}, "verdict": "judged", "experiments": [
+            {"id": "E9", "lesson_ids": [judged], "verdict": "collecting", "final": False}]})
+        got = jd.period_proposals(self.root)
+        self.assertEqual([(p.source, p.source_key) for p in got],
+                         [("next_period", f"P1:{confirmed}"), ("next_period", f"P1:{waiting}")])
+        self.assertTrue(all("action" not in p.evidence for p in got))  # the pre-registration is written with Claude
 
     def test_a_yes_is_carried_out_once_and_nothing_without_it(self) -> None:
         yes, no, later = self.lesson("a"), self.lesson("b"), self.lesson("c")
@@ -121,6 +129,45 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual(got["other"].evidence["action"]["to"], "archived")
         self.assertNotIn("action", got["good"].evidence)
 
+    def follow(self, ids: list[str], verdict: str = "not_confirmed") -> list[jarvis_state.Proposal]:
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": i, "verdict": verdict, "proposed_change": f"text {i}"} for i in ids]})
+        return jarvis.paper_learning_proposals(self.root)
+
+    def test_many_lessons_with_one_verdict_are_one_question(self) -> None:
+        # owner 2026-12-07: every new lesson is in shadow, so dozens reach a verdict together
+        ids = [self.lesson(f"c{i}") for i in range(7)]
+        self.assertEqual(len(self.follow(ids[:5])), 5)
+        (group,) = self.follow(ids)
+        self.assertEqual((group.source, group.evidence["lessons"]), (jarvis.LESSON_GROUP_SOURCE, 7))
+        self.assertEqual(group.evidence["action"], jd.lesson_action(ids, "archived"))
+        (good,) = self.follow(ids, "confirmed")
+        self.assertNotIn("action", good.evidence)
+        self.follow(ids)
+        self.propose(group, "yes")
+        (done,) = jd.apply_approved(self.root)
+        self.assertEqual((done["result"], {self.status(i) for i in ids}), ("applied", {"archived"}))
+        md, _ = render({"day": "2026-12-29", "sections": {"applied": {"items": [done]}, "proposals": {"open": [
+            {"title": group.title, "change": group.change, "source": group.source, "evidence": group.evidence}]}}})
+        self.assertIn("7 από 7 διδάγματα → archived", md)
+        self.assertIn("(+2, όλα στη σελίδα Jarvis)", md)
+        self.assertNotIn("lesson_ids", md)
+
+    def test_a_group_the_owner_answered_is_not_asked_again(self) -> None:
+        ids = [f"L{i}" for i in range(7)]
+        self.propose(self.follow(ids)[0], "no")
+        self.assertEqual(self.follow(ids), [])
+        self.assertEqual([p.source_key for p in self.follow([*ids, "new"])], ["new"])  # only what he has not seen
+
+    def test_a_postponed_group_stays_while_its_verdicts_stand(self) -> None:
+        ids = [f"L{i}" for i in range(7)]
+        (group,) = self.follow(ids)
+        self.propose(group, "later")
+        self.assertEqual([p.source_key for p in self.follow([*ids, "new"])], [group.source_key, "new"])
+        (again,) = self.follow(ids[:6])  # one verdict no longer stands: the old group leaves, the rest are asked anew
+        self.assertNotEqual(again.source_key, group.source_key)
+        self.assertEqual(again.evidence["lessons"], 6)
+
     def test_the_report_lists_what_was_applied(self) -> None:
         md, _ = render({"day": "2026-12-29", "sections": {"applied": {"items": [
             {"title": "Περίοδος P1, E2: Δεν πέρασε", "result": "applied",
@@ -140,7 +187,9 @@ class DecisionsTests(unittest.TestCase):
         (proposal,) = jd.conflict_proposals(self.root)
         self.assertEqual((proposal.source, proposal.source_key), ("lesson_conflict", old))
         self.assertEqual(proposal.evidence["action"], jd.lesson_action([old], "archived"))
-        self.assertIn("βγαίνει από την περίοδο", proposal.change)  # it was in shadow
+        self.assertNotIn("πείραμα της περιόδου", proposal.change)  # in shadow like every lesson, not in the period
+        self.write("period_experiments.json", {"experiments": [{"id": "E2", "lesson_ids": [old]}]})
+        self.assertIn("είναι πείραμα της περιόδου", jd.conflict_proposals(self.root)[0].change)
         self.assertEqual(jd.apply_approved(self.root), [])  # nothing without the owner's yes
         self.propose(proposal, "yes")
         (done,) = jd.apply_approved(self.root)

@@ -511,7 +511,7 @@ def swing_hold_review(records: list[dict[str, Any]], swing: set[str] | None = No
     The shadow holds exist for 1, 5, 20 and 60 sessions, so a planned hold is judged on the class that contains it
     (2-5 sessions: the week).
 
-    A "change" verdict also becomes a lesson (waiting, owner 2026-11-18); the owner decides, nothing changes by itself."""
+    A "change" verdict also becomes a lesson (in shadow, owner 2026-12-07); the owner decides, nothing changes by itself."""
     swing = holding_horizon.swing_long_playbooks() if swing is None else swing
     curve = holding_horizon.load_curve() if curve is None else curve
     estimates = holding_horizon.load_estimates() if estimates is None else estimates
@@ -654,25 +654,28 @@ def shadow_lessons(db_path: Path, records: list[dict[str, Any]]) -> list[dict[st
     """Lessons the owner put in shadow, followed on our own records (owner 2026-10-22): a results-journal lesson
     "tag = value is better / worse" is checked on the candidates and trades whose company carries that tag
     (``results_<tag>`` in the categories, from the feature registry), against the rest - over all sessions and in
-    the week of a results release. Nothing changes a decision; the numbers are for the owner's promotion call."""
+    the week of a results release. ``verdict``: ``agrees`` / ``disagrees`` once both sides are judged, ``collecting``
+    before. Nothing changes a decision; the numbers are for the owner's promotion call."""
     if not db_path.exists():
         return []
     import market_intel_db
+    from sokratis_suggestions import _journal_key  # the ledger category that carries a results-journal tag
 
     try:
         with closing(market_intel_db.connect(db_path)) as conn:
-            rows = conn.execute("SELECT lesson_id, target_agent, criterion_id FROM agent_lesson_candidates"
+            rows = conn.execute("SELECT lesson_id, target_agent, criterion_id, proposal_json, evidence_json"
+                                " FROM agent_lesson_candidates"
                                 " WHERE status='shadow' AND task_id='earnings_journal'").fetchall()
     except Exception:  # noqa: BLE001 - no learning tables yet
         return []
     out = []
-    for lesson_id, agent, criterion in rows:
+    for lesson_id, agent, criterion, proposal_json, evidence_json in rows:
         try:
             _, outcome, condition, lean = criterion.split(":")
             tag, value = condition.split("=", 1)
         except ValueError:
             continue
-        key = f"results_{tag}"
+        key = _journal_key(tag)
         known = [r for r in records if (r.get("categories") or {}).get(key) not in (None, "unknown")]
         week = [r for r in known if (r.get("categories") or {}).get("results_this_week") == "yes"]
 
@@ -684,8 +687,14 @@ def shadow_lessons(db_path: Path, records: list[dict[str, Any]]) -> list[dict[st
                 round(a["beat_spy_pct"] - b["beat_spy_pct"], 1)
             agrees = None if gap is None else (gap > 0) == (lean == "better")
             return {"with_tag": a, "rest": b, "beat_spy_gap_points": gap, "agrees_with_lesson": agrees}
+        overall = compare(known)
+        judged = overall["with_tag"]["status"] == "judged" and overall["rest"]["status"] == "judged"
         out.append({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion, "tag": key,
-                    "value": value, "lean": lean, "all_sessions": compare(known), "results_week": compare(week)})
+                    "value": value, "lean": lean, "all_sessions": overall, "results_week": compare(week),
+                    "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
+                    "shadow_since": _shadow_since(json.loads(evidence_json or "{}")),
+                    "verdict": "collecting" if not judged or overall["agrees_with_lesson"] is None
+                    else "agrees" if overall["agrees_with_lesson"] else "disagrees"})
     return out
 
 
@@ -697,12 +706,82 @@ def _shadow_since(evidence: dict[str, Any]) -> str | None:
     return None
 
 
+def _in_cell(rows: list[dict[str, Any]], agent: str, playbook: str, direction: str) -> list[dict[str, Any]]:
+    return [r for r in rows if (r.get("agent"), r.get("playbook"), r.get("direction")) == (agent, playbook, direction)]
+
+
+def _held(record: dict[str, Any], *cells: tuple[str, str]) -> bool:
+    """The shadow holds of these (class, rule) cells have all matured for this record."""
+    holds = record.get("holds") or {}
+    return all(((holds.get(cls) or {}).get(rule) or {}).get("excess_pct") is not None for cls, rule in cells)
+
+
+def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What a lesson can be judged on in ``rows`` (owner 2026-12-07: every lesson is in shadow, so "did not come out
+    again" must not mean "had no data"): {"records", "sessions"} of its own group - the smaller side where it compares
+    two - counting only results that exist (a month hold counts once its month has passed). ``{}`` when the evaluation
+    itself says whether the sample is enough (control team, swing review); None when ``proposals`` never makes this
+    criterion, so only its own test can judge it (stop, re-entry, flip, news, a period's hold comparison)."""
+    family, _, rest = str(criterion).partition(":")
+    if family in ("control_team", "swing_hold_review"):
+        return {}
+
+    def split(items: list[dict[str, Any]], condition: str) -> dict[str, Any]:
+        tag, _, value = condition.partition("=")
+        inside = [r for r in items if str((r.get("categories") or {}).get(tag)) == value]
+        return {"records": min(len(inside), len(items) - len(inside)), "sessions": len({r["session_date"] for r in inside})}
+
+    def count(items: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"records": len(items), "sessions": len({r["session_date"] for r in items})}
+
+    as_of = max((date.fromisoformat(str(r["session_date"])) for r in rows), default=date.today())
+    try:
+        if family == "live_strategy_underperforms":
+            agent, playbook, direction = rest.split(":")
+            return count([r for r in _in_cell(rows, agent, playbook, direction) if r.get("kind") == "trade"
+                          and r.get("outcome_pct") is not None and maturity(r, as_of) == "mature"])
+        if family == "category":
+            _, agent, playbook, direction, condition = rest.split(":", 4)
+            return split([r for r in _in_cell(rows, agent, playbook, direction)
+                          if r.get("excess_pct") is not None and r.get("categories")
+                          and (r.get("kind") == "shadow_candidate"
+                               or (r.get("kind") == "trade" and maturity(r, as_of) == "mature"))], condition)
+        if family == "holding_by_category":
+            cls, condition = rest.rsplit(":", 1)[0].split(":", 1)
+            return split([r for r in rows if _held(r, ("day", "fixed"), (cls, "fixed"))], condition)
+        if family == "holding_class":
+            agent, playbook, direction, cls, rule = rest.split(":")
+            return count([r for r in _in_cell(rows, agent, playbook, direction) if _held(r, ("day", "fixed"), (cls, rule))])
+        if family == "thesis_exit":
+            agent, playbook, direction, cls = rest.split(":")
+            return count([r for r in _in_cell(rows, agent, playbook, direction)
+                          if _held(r, (cls, "thesis"), (cls, "fixed"))])
+    except ValueError:  # a criterion of another shape: it cannot come out again here
+        return None
+    return None
+
+
+def _evaluation_collecting(criterion: str, evaluation: dict[str, Any]) -> bool:
+    """For the two families judged inside the evaluation: it says itself that the new sessions are not enough."""
+    parts = str(criterion).split(":")
+    if parts[0] == "control_team":
+        return any(c.get("check") == parts[1] and c.get("verdict") == "insufficient_sample"
+                   for c in evaluation.get("control_team") or [])
+    if parts[0] == "swing_hold_review" and len(parts) == 5:
+        side = "vs_longer" if parts[4] == "hold_longer" else "vs_same_day"
+        return not any(r.get("agent") == parts[1] and r.get("playbook") == parts[2] and (r.get(side) or {}).get("judged")
+                       for r in evaluation.get("swing_hold_review") or [])
+    return False
+
+
 def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None,
                   legacy: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every paper-trading lesson in shadow, checked on the sessions *after* it entered shadow (owner 2026-11-05):
     the same evaluation runs on those sessions only, and the lesson is ``confirmed`` when its criterion comes out
-    again, ``not_confirmed`` when it does not although the new sessions are enough (``MIN_DAYS``), and ``collecting``
-    before that. Out-of-sample only, so a lesson cannot confirm itself on the data that created it. Nothing changes
+    again, ``not_confirmed`` when it does not although its own group has enough new results (``lesson_sample``:
+    ``MIN_TRADES`` records from ``MIN_DAYS`` sessions), and ``collecting`` before that. ``own_test``: a lesson only its
+    own pre-registered test can judge. ``sessions_after`` counts the sessions that carry a result for the lesson.
+    Out-of-sample only, so a lesson cannot confirm itself on the data that created it. Nothing changes
     a decision; the result is taught by Sokratis and shown to the owner, who alone accepts a lesson."""
     if not db_path.exists():
         return []
@@ -715,21 +794,28 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
                                 ).fetchall()
     except Exception:  # noqa: BLE001 - no learning tables yet
         return []
-    found: dict[str, set[str]] = {}
+    found: dict[str, tuple[set[str], dict[str, Any]]] = {}
     out = []
     for lesson_id, agent, criterion, proposal_json, evidence_json in rows:
         since = _shadow_since(json.loads(evidence_json or "{}"))
         after = [r for r in records if since is not None and str(r["session_date"]) > since]
-        sessions = len({r["session_date"] for r in after})
-        if since is None or sessions < MIN_DAYS:
+        sample = lesson_sample(criterion, after)
+        sessions = len({r["session_date"] for r in after}) if not sample else sample["sessions"]
+        if sample is None:
+            verdict = "own_test"
+        elif since is None or sessions < MIN_DAYS or (sample and sample["records"] < MIN_TRADES):
             verdict = "collecting"
         else:
             if since not in found:
-                found[since] = {p["criterion_id"] for p in proposals(evaluate(after, lab=lab, legacy=legacy))}
-            verdict = "confirmed" if criterion in found[since] else "not_confirmed"
+                evaluation = evaluate(after, lab=lab, legacy=legacy)
+                found[since] = ({p["criterion_id"] for p in proposals(evaluation)}, evaluation)
+            again, evaluation = found[since]
+            verdict = ("confirmed" if criterion in again
+                       else "collecting" if _evaluation_collecting(criterion, evaluation) else "not_confirmed")
         out.append({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion,
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
                     "shadow_since": since, "sessions_after": sessions, "minimum_sessions": MIN_DAYS,
+                    "records_after": (sample or {}).get("records"), "minimum_records": MIN_TRADES if sample else None,
                     "verdict": verdict})
     return out
 
@@ -914,13 +1000,14 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
                          f"{_v(cell['p_value'])} | **{SWING_VERDICT_GR[r['verdict']]}** |")
     follow = evaluation.get("shadow_follow") or []
     if follow:
-        verdicts = {"confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε", "collecting": "μαζεύει δείγμα"}
+        verdicts = {"confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε", "collecting": "μαζεύει δείγμα",
+                    "own_test": "κρίνεται από το δικό του τεστ"}
         counts = {v: sum(1 for f in follow if f["verdict"] == v) for v in verdicts}
         lines += ["", "## Μαθήματα σε σκιώδη δοκιμή (στις συνεδρίες μετά την είσοδό τους)", "",
-                  f"Κάθε νέο μάθημα μπαίνει κατευθείαν σε σκιώδη δοκιμή (απόφαση 2026-11-05) και δεν αλλάζει καμία "
+                  f"Κάθε νέο μάθημα μπαίνει κατευθείαν σε σκιώδη δοκιμή (απόφαση 2026-12-07) και δεν αλλάζει καμία "
                   f"απόφαση. Κρίνεται μόνο στις συνεδρίες μετά την είσοδό του, από {MIN_DAYS} και πάνω: "
                   + " · ".join(f"{verdicts[v]} {counts[v]}" for v in verdicts) + ".", ""]
-        shown = [f for f in follow if f["verdict"] != "collecting"]
+        shown = [f for f in follow if f["verdict"] not in ("collecting", "own_test")]
         lines += [f"- {verdicts[f['verdict']]}: {f['target_agent']}: {f['proposed_change']} "
                   f"({f['sessions_after']} συνεδρίες από {f['shadow_since']})" for f in shown]
     held = evaluation.get("holding_shadow") or {}
@@ -1097,8 +1184,7 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
     evaluation["lesson_candidates"] = lessons
     evaluation["shadow_lessons"] = shadow_lessons(root / "data" / "market_intel.db", records)
     evaluation["shadow_follow"] = shadow_follow(root / "data" / "market_intel.db", records, lab=lab, legacy=legacy)
-    # owner 2026-11-18: lessons waiting for a measurement period are still taught (Sokratis, traders only), as waiting;
-    # the results-journal ones too (Giannis triage: the drift lessons for Yankos and Periklis)
+    # owner 2026-12-07: new lessons go straight to shadow; one the owner moved back to waiting is still taught, as waiting
     import agent_learning_control_plane
 
     evaluation["waiting_lessons"] = agent_learning_control_plane.waiting_lesson_items(

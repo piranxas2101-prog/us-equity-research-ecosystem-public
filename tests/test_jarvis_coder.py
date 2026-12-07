@@ -298,6 +298,61 @@ class ReviewFixTests(RepoCase):
             jc.merge(self.root, aid)
 
 
+class RepeatedMistakeTests(RepoCase):
+    """2026-12-05 and 2026-12-07: the same task failed twice with the same answer - the placeholder ``path/to/`` of the
+    instructions copied into the path, and a file seen only in excerpts rewritten as if whole."""
+
+    EXCERPT = {**TASK, "allowed_paths": ["x.py"], "context_paths": ["x.py#double"]}
+
+    def test_the_model_is_shown_the_real_paths_never_a_placeholder(self) -> None:
+        self.assertNotIn("path/to", jc.SYSTEM)
+        prompt = jc.build_prompt(self.root, TASK)  # x.py exists and is whole, tests/test_x.py is new
+        self.assertNotIn("path/to", prompt)
+        self.assertIn("\nx.py\n<<<<<<< SEARCH\n", prompt)
+        self.assertIn("\nFILE: tests/test_x.py\n```python\n", prompt)
+        self.assertNotIn("FILE: x.py", prompt)  # an existing file is changed in part
+        self.assertTrue(prompt.rstrip().endswith("add a test"))
+
+    def test_a_file_seen_in_excerpts_is_never_rewritten_whole(self) -> None:
+        answer = "x.py\n```python\ndef double(n):\n    return n + n\n```\n"
+        out = jc.attempt(self.root, self.EXCERPT, FakeClient(answer), "m", checks=self.checks())
+        self.assertEqual((out["status"], out["files"], self.checks_called), ("edit_failed", [], []))
+        self.assertIn("x.py", out["detail"])
+
+    def test_the_second_attempt_is_told_why_the_first_failed(self) -> None:
+        first = {"task_id": "t1", "status": "forbidden", "detail": "path/to/x.py: no", "checks_json": None}
+        note = jc.previous_failure([first], "t1")
+        self.assertIn("path/to/x.py: no", note)
+        prompt = jc.build_prompt(self.root, {**TASK, "previous_failure": note})
+        self.assertIn(note, prompt)
+        self.assertNotEqual(prompt, jc.build_prompt(self.root, TASK))  # temperature 0: the same prompt = the same answer
+        self.assertTrue(prompt.rstrip().endswith("add a test"))
+        failed = {"task_id": "t1", "status": "checks_failed", "detail": "", "checks_json": json.dumps(
+            {"passed": False, "steps": [{"name": "compile", "ok": True, "detail": "fine"},
+                                        {"name": "tests", "ok": False, "detail": "FAIL: test_double"}]})}
+        self.assertIn("FAIL: test_double", jc.previous_failure([first, failed], "t1"))
+        self.assertIsNone(jc.previous_failure([first], "other"))
+        # a slow model says nothing about its code: the reason before it stays the one to tell
+        slow = {"task_id": "t1", "status": "model_failed", "detail": "deadline", "checks_json": None}
+        self.assertIsNone(jc.previous_failure([slow], "t1"))
+        self.assertEqual(jc.previous_failure([first, slow], "t1"), note)
+
+    def test_the_morning_passes_the_reason_on(self) -> None:
+        (self.root / "jarvis_coder_tasks.json").write_text(json.dumps({"tasks": [TASK]}), encoding="utf-8")
+        seen: list[dict] = []
+
+        def fake_attempt(root, task, client, model, **kw):
+            seen.append(task)
+            return {"attempt_id": f"a{len(seen)}", "task_id": task["id"], "status": "edit_failed", "model": model,
+                    "detail": "x.py: SEARCH 0"}
+        for day in ("04", "05"):
+            jc.run_morning(self.root, client=FakeClient(""), config={"enabled": True, "models": ["qwen2.5:7b"]},
+                           now=datetime.fromisoformat(f"2026-12-{day}T09:00").replace(tzinfo=ATHENS),
+                           attempt_fn=fake_attempt)
+        self.assertIsNone(seen[0].get("previous_failure"))
+        self.assertIn("x.py: SEARCH 0", seen[1]["previous_failure"])
+
+
 class JudgmentTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

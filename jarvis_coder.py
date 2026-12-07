@@ -122,10 +122,7 @@ SKIP_GR = {"disabled": "ο πιλότος είναι κλειστός", "late": 
            "no_task": "καμία ανοιχτή δουλειά"}
 SYSTEM = ("You are a careful Python developer making one small change to an existing repository. Follow the task "
           "exactly and change only the files it lists. Keep the repository's style. Unknown values stay unknown, never "
-          "a silent zero. Answer ONLY with edit blocks, no explanations.\n"
-          "To create or fully rewrite a file:\nFILE: path/to/file.py\n```python\n<the whole file>\n```\n"
-          "To change part of an existing file (SEARCH must copy the existing lines exactly, enough of them to be "
-          "unique):\npath/to/file.py\n<<<<<<< SEARCH\n<exact existing lines>\n=======\n<new lines>\n>>>>>>> REPLACE\n")
+          "a silent zero. Answer ONLY with edit blocks in the format shown before the task, no explanations.\n")
 
 
 # ------------------------------------------------------------------------------------------------- parsing and guards
@@ -343,17 +340,19 @@ def _named_lines(text: str, name: str) -> tuple[int, int] | None:
     return None
 
 
+def excerpted_paths(task: dict[str, Any]) -> set[str]:
+    """The files the task shows only in part."""
+    matches = [SPEC.match(spec) for spec in task.get("context_paths") or []]
+    return {m.group("path") for m in matches if m and (m.group("name") or m.group("first"))}
+
+
 def context_blocks(worktree: Path, task: dict[str, Any]) -> list[str]:
     """The files the model sees. ``context_paths`` entries are ``file``, ``file#name`` (a function, class, constant or
     ``Class.method``) or ``file:first-last``; an allowed file is shown whole unless an excerpt of it is listed.
     Raises ``ValueError`` for an excerpt that does not exist (the task is wrong, not the model)."""
     specs = list(task.get("context_paths") or [])
-    excerpted = set()
-    for spec in specs:
-        match = SPEC.match(spec)
-        if match and (match.group("name") or match.group("first")):
-            excerpted.add(match.group("path"))
-    specs +=[p for p in task["allowed_paths"] if p not in excerpted and p not in specs]
+    excerpted = excerpted_paths(task)
+    specs += [p for p in task["allowed_paths"] if p not in excerpted and p not in specs]
     out = []
     for spec in dict.fromkeys(specs):
         match = SPEC.match(spec)
@@ -382,10 +381,49 @@ def context_blocks(worktree: Path, task: dict[str, Any]) -> list[str]:
     return out
 
 
+def answer_format(worktree: Path, task: dict[str, Any]) -> str:
+    """The edit format of each file the task may write, with its real path: the model copies the example, so a
+    placeholder path came back as the path (2026-12-05 and 2026-12-07)."""
+    out = ["ANSWER FORMAT. Copy each path exactly as written here."]
+    for path in task["allowed_paths"]:
+        if (worktree / path).is_file():
+            out.append(f"To change {path}, one block per change; never write the whole file. SEARCH copies the existing "
+                       f"lines exactly, enough of them to be unique, and only the lines around the change:\n{path}\n"
+                       "<<<<<<< SEARCH\n<exact existing lines>\n=======\n<new lines>\n>>>>>>> REPLACE")
+        else:
+            out.append(f"To create {path}:\nFILE: {path}\n```python\n<the whole file>\n```")
+    return "\n".join(out)
+
+
+FAILURE_EN = {"forbidden": "it wrote a path or used a call that is not allowed",
+              "edit_failed": "its edit could not be applied", "checks_failed": "the checks failed",
+              "no_answer": "it had no usable edit block", "reviewed_reject": "the reviewer rejected it"}
+
+
+def previous_failure(attempts: list[dict[str, Any]], task_id: str) -> str | None:
+    """Why the task's last judged attempt failed, for the next one: at temperature 0 the same prompt gives the same
+    answer. None for a first attempt, or when the model never got to answer."""
+    judged = [a for a in attempts if a["task_id"] == task_id and a["status"] in FAILURE_EN]
+    if not judged:
+        return None
+    last = judged[-1]
+    try:
+        steps = (json.loads(last.get("checks_json") or "null") or {}).get("steps") or []
+    except ValueError:
+        steps = []
+    why = [str(last.get("review_note") or ""), str(last.get("detail") or "")]
+    why += [f"{s.get('name')}: {s.get('detail') or ''}" for s in steps if not s.get("ok")]
+    detail = " | ".join(w for w in why if w)[:600]
+    return f"Your previous answer to this task was rejected: {FAILURE_EN[last['status']]}" + (f" ({detail})" if detail
+                                                                                            else "") + "."
+
+
 def build_prompt(worktree: Path, task: dict[str, Any]) -> str:
     """The files first, the task last (a small model follows what it read last)."""
+    previous = task.get("previous_failure")
     return "\n\n".join([*context_blocks(worktree, task),
                         "Files you may create or change: " + ", ".join(task["allowed_paths"]),
+                        answer_format(worktree, task), *([previous] if previous else []),
                         f"TASK ({task['id']}): {task['instruction']}"])
 
 
@@ -394,14 +432,17 @@ def prompt_tokens(system: str, prompt: str) -> int:
 
 
 def apply_edits(worktree: Path, edits: list[dict[str, Any]], allowed: list[str],
-                manifest: set[str]) -> tuple[str | None, str]:
+                manifest: set[str], excerpted: set[str] | None = None) -> tuple[str | None, str]:
     """Apply the edits; returns (failure status or None, detail). A SEARCH that is not found exactly once fails the
-    attempt; an empty SEARCH only creates a file that does not exist yet."""
+    attempt; an empty SEARCH only creates a file that does not exist yet. A file the model saw only in excerpts is
+    never rewritten whole: the rest of it would be lost."""
     for edit in edits:
         path = edit["path"]
         if forbidden(path, manifest) or path not in allowed:
             return "forbidden", f"{path}: εκτός της δουλειάς ή απαγορεύεται"
         target = worktree / path
+        if edit["kind"] == "file" and path in (excerpted or set()) and target.exists():
+            return "edit_failed", f"{path}: ολόκληρο αρχείο ενώ είδε μόνο αποσπάσματα (use SEARCH/REPLACE blocks)"
         if edit["kind"] == "file" or (not edit["search"].strip() and not target.exists()):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(edit["content"] if edit["kind"] == "file" else edit["replace"] + "\n",
@@ -514,7 +555,7 @@ def attempt(root: Path, task: dict[str, Any], client: Any, model: str, *,
             cut = " (κόπηκε στο όριο tokens)" if stats.get("done_reason") == "length" else ""
             out.update(status="no_answer", detail=(answer[:300] + cut))
             return out
-        failure, detail = apply_edits(worktree, edits, task["allowed_paths"], manifest)
+        failure, detail = apply_edits(worktree, edits, task["allowed_paths"], manifest, excerpted_paths(task))
         out["files"] = _changed(worktree)
         if failure:
             out.update(status=failure, detail=detail)
@@ -756,9 +797,11 @@ def run_morning(root: Path, *, client: Any = None, config: dict[str, Any] | None
         return {"skipped": "late"}
     if summary(root)["verdict"] == "stopped":
         return {"skipped": "pilot_stopped"}
-    task = pick_task(load_tasks(root), _attempts(root))
+    attempts = _attempts(root)
+    task = pick_task(load_tasks(root), attempts)
     if task is None:
         return {"skipped": "no_task"}
+    task = {**task, "previous_failure": previous_failure(attempts, task["id"])}
     client = client or OllamaCoder(config)
     installed = client.installed()
     if installed is None:

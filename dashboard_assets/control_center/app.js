@@ -200,6 +200,7 @@ function ownerZone(d) {
   const find = (kind) => groups.find((g) => g.kind === kind) || { count: 0, items: [] };
   const review = d.review || { open: 0, lanes: {} }, lanes = review.lanes || {};
   const proposals = find("proposals"), labs = find("labs"), models = find("models");
+  const restart = d.owner && d.owner.restart && d.owner.restart.text;  // the weekly restart, a reminder (owner 2026-12-07)
   const kinds = groups.filter((g) => g.count > 0).length;
   const checks = (d.jarvis && d.jarvis.checks) || [];
   const waitingChecks = checks.filter((c) => c.state === "waiting").length;
@@ -226,6 +227,7 @@ function ownerZone(d) {
         <div class="card ${proposals.count ? "waiting" : "quiet"}"><h2>Προτάσεις Jarvis</h2>
           <p class="${proposals.count ? "" : "muted"}">${proposals.count ? `${fmt(proposals.count, 0)} περιμένουν Ναι / Όχι / Αργότερα` : "Καμία δεν περιμένει απόφαση."}</p>
           <div class="small muted">Τελευταίο πέρασμα: ${d.jarvis && d.jarvis.finished_at ? `${d.jarvis.kind === "after-session" ? "μετά τη συνεδρία" : "μετά το nightly"}, ${when(d.jarvis.finished_at)}` : "άγνωστο"} · <a class="more" href="#/jarvis">σελίδα Jarvis</a></div></div>
+        ${restart ? `<div class="card waiting"><h2>Επανεκκίνηση</h2><p>${esc(restart)}</p></div>` : ""}
         ${labs.count ? `<div class="card waiting"><h2>Εργαστήρια</h2><p>${labs.items.map(esc).join("<br>")}</p><div class="small muted">${esc(labs.where || "")}</div></div>` : ""}
         ${models.count ? `<div class="card waiting"><h2>Μοντέλα για προαγωγή</h2><p>${fmt(models.count, 0)} αξίζουν μια ματιά</p><div class="small muted">${esc(models.where || "")}</div></div>` : ""}
         <div class="card quiet"><h2>Έλεγχοι σε shadow</h2>

@@ -8,6 +8,8 @@ Every open decision of the ecosystem in one list, read-only:
 * due checks that have no lab yet - built with the owner and Claude;
 * Jarvis's code waiting for review - the owner asks the "Ecosystem code review" conversation (owner 2026-12-05).
 
+Beside the decisions: the weekly restart of the computer, a reminder only (owner 2026-12-07, `jarvis_machine.py`).
+
 A source that cannot be read is reported as unknown, never as "nothing waiting".
 """
 from __future__ import annotations
@@ -104,6 +106,8 @@ def _coder_review(root: Path) -> dict[str, Any]:
 
 
 def pending(root: Path) -> dict[str, Any]:
+    import jarvis_machine
+
     groups = []
     for build in (_proposals, _classification, _models, _labs, _coder_review):
         try:
@@ -112,7 +116,8 @@ def pending(root: Path) -> dict[str, Any]:
             groups.append({"kind": build.__name__.strip("_"), "count": None, "items": [], "where": "",
                            "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
     known = [g["count"] for g in groups if g["count"] is not None]
-    return {"groups": groups, "total": sum(known), "unknown": len(groups) - len(known)}
+    return {"groups": groups, "total": sum(known), "unknown": len(groups) - len(known),
+            "restart": jarvis_machine.current()}
 
 
 def _phrase(group: dict[str, Any]) -> str | None:
@@ -147,8 +152,11 @@ def _phrase(group: dict[str, Any]) -> str | None:
 
 def story(result: dict[str, Any]) -> str:
     parts = [p for p in (_phrase(g) for g in result["groups"]) if p]
+    restart = (result.get("restart") or {}).get("text")
+    if not parts and restart:
+        return restart
     if not parts:
         return "Δεν περιμένει τίποτα από σένα αυτή τη στιγμή."
     waiting = sum(1 for g in result["groups"] if g["count"])
     head = "Περιμένουν εσένα " + ("1 είδος απόφασης" if waiting == 1 else f"{waiting} είδη αποφάσεων")
-    return head + ": " + "; ".join(parts) + "."
+    return head + ": " + "; ".join(parts) + "." + (f" {restart}" if restart else "")

@@ -22,6 +22,23 @@
     {
       "id": "text_flip_shadow_verdict_gr",
       "kind": "text",
+      "state": "closed",
+      "title": "Διόρθωση κειμένου: το συμπέρασμα της αντίθετης θέσης στα ελληνικά",
+      "instruction": "In flip_shadow.py the report line 'Συμπέρασμα: **{result['verdict']}**.' in render() prints the verdict in English. Add a module-level dict VERDICT_GR after DEADLINE with these entries: 'the opposite entry would have helped' -> 'η αντίθετη θέση θα βοηθούσε', 'no clear gain' -> 'κανένα σαφές κέρδος', 'insufficient_sample' -> 'ανεπαρκές δείγμα', 'deadline_insufficient' -> 'έφτασε η προθεσμία χωρίς αρκετό δείγμα (απόφαση του ιδιοκτήτη)'. In render() print VERDICT_GR.get(result['verdict'], result['verdict']) instead. Do not change the 'verdict' values themselves. Use SEARCH/REPLACE blocks.",
+      "allowed_paths": [
+        "flip_shadow.py"
+      ],
+      "context_paths": [
+        "flip_shadow.py#DEADLINE",
+        "flip_shadow.py#render"
+      ],
+      "test_modules": [
+        "tests.test_flip_shadow"
+      ]
+    },
+    {
+      "id": "text_flip_shadow_verdict_gr_2",
+      "kind": "text",
       "state": "open",
       "title": "Διόρθωση κειμένου: το συμπέρασμα της αντίθετης θέσης στα ελληνικά",
       "instruction": "In flip_shadow.py the report line 'Συμπέρασμα: **{result['verdict']}**.' in render() prints the verdict in English. Add a module-level dict VERDICT_GR after DEADLINE with these entries: 'the opposite entry would have helped' -> 'η αντίθετη θέση θα βοηθούσε', 'no clear gain' -> 'κανένα σαφές κέρδος', 'insufficient_sample' -> 'ανεπαρκές δείγμα', 'deadline_insufficient' -> 'έφτασε η προθεσμία χωρίς αρκετό δείγμα (απόφαση του ιδιοκτήτη)'. In render() print VERDICT_GR.get(result['verdict'], result['verdict']) instead. Do not change the 'verdict' values themselves. Use SEARCH/REPLACE blocks.",

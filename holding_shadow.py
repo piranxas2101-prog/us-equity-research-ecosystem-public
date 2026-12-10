@@ -16,6 +16,14 @@ and the shadow candidates), each holding class is replayed on the daily bars of 
 
 A class whose last session is not stored yet stays pending (unknown) and is filled on a later run. SPY over the
 same window gives the excess. Research only: nothing reads this to decide; it is shown in the learning reports.
+
+Beta-adjusted excess (owner 2026-12-10, docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md section 5B): the excess over SPY
+alone lets a calm stock "beat" a falling SPY with no edge (high_52w_breakout candidates: +3.0 a month against SPY,
++1.0 beta-adjusted, mean beta 0.45, SPY -3.8 over the windows). Every hold also stores the stock's beta to SPY over
+the ``BETA_SESSIONS`` sessions before the entry (at least ``BETA_MIN`` daily returns, else unknown) and
+``beta_excess_pct`` = result minus beta x SPY's move (a short: result plus beta x SPY's move). Unknown beta, unknown
+beta-adjusted excess - never a beta of 1 or 0. Rows stored before this existed are completed on the next run; their
+excess is never rewritten.
 """
 from __future__ import annotations
 
@@ -23,12 +31,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import numpy as np
 import pandas as pd
 
 CLASSES = {"day": 1, "week": 5, "month": 20, "quarter": 60}
 RULES = ("fixed", "atr_bracket")
 THESIS_CLASSES = ("week", "month", "quarter")
 DEFAULT_STOP, DEFAULT_TAKE = 0.03, 0.06
+BETA_SESSIONS, BETA_MIN = 252, 120
 
 Frames = Callable[[str], "pd.DataFrame | None"]
 
@@ -80,6 +90,49 @@ def hold(frame: pd.DataFrame, session: date, sessions: int, direction: str, rule
             "result_pct": round(float(result), 3)}
 
 
+def _returns(frame: pd.DataFrame, cache: dict[int, tuple[np.ndarray, np.ndarray]] | None
+             ) -> tuple[np.ndarray, np.ndarray]:
+    """(session days as datetime64[D], daily close-to-close returns) of one frame, computed once per frame."""
+    key = id(frame)
+    if cache is not None and key in cache:
+        return cache[key]
+    close = frame["Close"].astype(float)
+    days = np.array(frame.index.date, dtype="datetime64[D]")
+    out = (days, close.pct_change(fill_method=None).to_numpy(dtype=float))
+    if cache is not None:
+        cache[key] = out
+    return out
+
+
+def beta(frame: pd.DataFrame | None, spy: pd.DataFrame | None, session: date,
+         cache: dict[int, tuple[np.ndarray, np.ndarray]] | None = None) -> float | None:
+    """The stock's beta to SPY from the daily close-to-close returns of the ``BETA_SESSIONS`` sessions before
+    ``session`` (the entry session itself excluded); None with fewer than ``BETA_MIN`` common returns. ``cache``:
+    the returns of each frame kept between calls (``fill`` computes many betas on the same frames)."""
+    if frame is None or spy is None:
+        return None
+    stock_days, stock = _returns(frame, cache)
+    spy_days, market = _returns(spy, cache)
+    end = int(np.searchsorted(stock_days, np.datetime64(session, "D")))
+    start = max(0, end - 2 * BETA_SESSIONS)  # room for days SPY lacks; trimmed to BETA_SESSIONS below
+    _, a, b = np.intersect1d(stock_days[start:end], spy_days, assume_unique=True, return_indices=True)
+    x, y = stock[start:end][a], market[b]
+    keep = np.isfinite(x) & np.isfinite(y)
+    x, y = x[keep][-BETA_SESSIONS:], y[keep][-BETA_SESSIONS:]
+    if len(x) < BETA_MIN:
+        return None
+    variance = float(np.var(y, ddof=1))
+    if not variance > 0:
+        return None
+    return round(float(np.cov(x, y, ddof=1)[0, 1]) / variance, 4)
+
+
+def beta_excess(result: float, bench: float, direction: str, b: float | None) -> float | None:
+    if b is None:
+        return None
+    return round(result - b * bench if direction == "long" else result + b * bench, 3)
+
+
 def _spy(frame: pd.DataFrame | None, entry_date: str, exit_date: str) -> float | None:
     if frame is None:
         return None
@@ -95,7 +148,11 @@ def ensure_table(conn: Any) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS paper_holding_shadows (record_id TEXT NOT NULL, holding_class TEXT NOT NULL,"
                  " rule TEXT NOT NULL, entry_date TEXT NOT NULL, exit_date TEXT NOT NULL, sessions_held INTEGER NOT NULL,"
                  " result_pct REAL NOT NULL, spy_pct REAL NOT NULL, excess_pct REAL NOT NULL, computed_at TEXT NOT NULL,"
-                 " PRIMARY KEY (record_id, holding_class, rule))")
+                 " beta REAL, beta_excess_pct REAL, PRIMARY KEY (record_id, holding_class, rule))")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(paper_holding_shadows)").fetchall()}
+    for column in ("beta", "beta_excess_pct"):  # a table stored before the beta measure (owner 2026-12-10)
+        if column not in columns:
+            conn.execute(f"ALTER TABLE paper_holding_shadows ADD COLUMN {column} REAL")
 
 
 def _cells() -> list[tuple[str, str]]:
@@ -134,17 +191,24 @@ def fill(conn: Any, records: list[dict[str, Any]], frames: Frames, runs_dir: Pat
     known = {(r[0], r[1], r[2]) for r in
              conn.execute("SELECT record_id, holding_class, rule FROM paper_holding_shadows").fetchall()}
     spy = frames("SPY")
-    stamp, added = datetime.now(timezone.utc).isoformat(), 0
+    no_beta = {r[0] for r in conn.execute("SELECT DISTINCT record_id FROM paper_holding_shadows WHERE beta IS NULL")}
+    stamp, added, returns = datetime.now(timezone.utc).isoformat(), 0, {}
     for record in records:
         if record.get("direction") not in ("long", "short"):
             continue
         missing = [(c, r) for c, r in _cells() if (record["record_id"], c, r) not in known]
-        if not missing:
+        if not missing and record["record_id"] not in no_beta:
             continue
         frame = frames(record["ticker"])
         if frame is None:
             continue
         session = date.fromisoformat(record["session_date"])
+        b = beta(frame, spy, session, returns)
+        if record["record_id"] in no_beta and b is not None:
+            # rows stored before the beta measure: completed, their excess never rewritten
+            conn.execute("UPDATE paper_holding_shadows SET beta = ?, beta_excess_pct = ROUND(CASE WHEN ? = 'long'"
+                         " THEN result_pct - ? * spy_pct ELSE result_pct + ? * spy_pct END, 3)"
+                         " WHERE record_id = ? AND beta IS NULL", (b, record["direction"], b, b, record["record_id"]))
         stop = record.get("stop_loss_pct") or DEFAULT_STOP
         take = record.get("take_profit_pct") or DEFAULT_TAKE
         for cls, rule in missing:
@@ -167,22 +231,28 @@ def fill(conn: Any, records: list[dict[str, Any]], frames: Frames, runs_dir: Pat
             if bench is None:
                 continue
             excess = out["result_pct"] - bench if record["direction"] == "long" else out["result_pct"] + bench
-            conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?,?,?,?,?,?,?)",
+            conn.execute("INSERT INTO paper_holding_shadows (record_id, holding_class, rule, entry_date, exit_date,"
+                         " sessions_held, result_pct, spy_pct, excess_pct, computed_at, beta, beta_excess_pct)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (record["record_id"], cls, rule, record["session_date"], out["exit_date"], out["sessions_held"],
-                          out["result_pct"], bench, round(excess, 3), stamp))
+                          out["result_pct"], bench, round(excess, 3), stamp, b,
+                          beta_excess(out["result_pct"], bench, record["direction"], b)))
             added += 1
     conn.commit()
     return added
 
 
 def attach(conn: Any, records: list[dict[str, Any]]) -> None:
-    """``record['holds'][class][rule]`` = {result_pct, excess_pct, sessions_held}; absent while pending."""
+    """``record['holds'][class][rule]`` = {result_pct, excess_pct, beta, beta_excess_pct, sessions_held}; absent while
+    pending (beta and beta_excess_pct None while unknown)."""
     ensure_table(conn)
     table: dict[str, dict[str, dict[str, Any]]] = {}
-    for rid, cls, rule, result, excess, held in conn.execute(
-            "SELECT record_id, holding_class, rule, result_pct, excess_pct, sessions_held FROM paper_holding_shadows"):
+    for rid, cls, rule, result, excess, held, b, b_excess in conn.execute(
+            "SELECT record_id, holding_class, rule, result_pct, excess_pct, sessions_held, beta, beta_excess_pct"
+            " FROM paper_holding_shadows"):
         table.setdefault(rid, {}).setdefault(cls, {})[rule] = {"result_pct": result, "excess_pct": excess,
-                                                               "sessions_held": held}
+                                                               "sessions_held": held, "beta": b,
+                                                               "beta_excess_pct": b_excess}
     for record in records:
         record["holds"] = table.get(record["record_id"], {})
 
@@ -251,16 +321,28 @@ def category_findings(records: list[dict[str, Any]], *, min_records: int, min_da
     the same direction in at least ``min_weeks`` weeks; "unknown" is never a category to act on."""
     import math
 
-    def longer_won(record: dict[str, Any], cls: str) -> bool | None:
+    def longer_won(record: dict[str, Any], cls: str, field: str = "excess_pct") -> bool | None:
         holds = record.get("holds") or {}
         day, longer = (holds.get("day") or {}).get("fixed"), (holds.get(cls) or {}).get("fixed")
-        if not day or not longer:
+        if not day or not longer or day.get(field) is None or longer.get(field) is None:
             return None
-        return longer["excess_pct"] > day["excess_pct"]
+        return longer[field] > day[field]
+
+    def beta_effect(tally: CategoryTally, tag: str, value: str) -> float | None:
+        """The same comparison beta-adjusted (owner 2026-12-10); None when either side is too small to tell."""
+        cell = (tally.values.get(tag) or {}).get(value)
+        if cell is None:
+            return None
+        n1, n2 = cell.n, tally.total.n - cell.n
+        if n1 < min_records or n2 < min_records:
+            return None
+        return round((cell.wins / n1 - (tally.total.wins - cell.wins) / n2) * 100, 1)
 
     tests = []
     for cls in ("week", "month", "quarter"):
         tally = CategoryTally(((r, w) for r in records if (w := longer_won(r, cls)) is not None), text=True)
+        beta_tally = CategoryTally(((r, w) for r in records if (w := longer_won(r, cls, "beta_excess_pct")) is not None),
+                                   text=True)
         for tag in sorted(tally.values):
             for value in sorted(set(tally.values[tag]) - {"unknown", "None"}):
                 cell = tally.values[tag][value]
@@ -275,6 +357,7 @@ def category_findings(records: list[dict[str, Any]], *, min_records: int, min_da
                 tests.append({"class": cls, "tag": tag, "value": value, "records": n1,
                               "longer_won_pct": round(p1 * 100, 1), "rest_longer_won_pct": round(p2 * 100, 1),
                               "effect_pct_points": round((p1 - p2) * 100, 1), "weeks_same_direction": same,
+                              "beta_effect_pct_points": beta_effect(beta_tally, tag, value),
                               "p_value": math.erfc(abs(p1 - p2) / se / math.sqrt(2))})
     tests.sort(key=lambda t: t["p_value"])
     running = 1.0
@@ -282,7 +365,9 @@ def category_findings(records: list[dict[str, Any]], *, min_records: int, min_da
         running = min(running, tests[i]["p_value"] * len(tests) / (i + 1))
         tests[i]["q_value"] = round(running, 4)
         tests[i]["p_value"] = round(tests[i]["p_value"], 5)
-    found = [t for t in tests if t["q_value"] <= fdr_q and t["weeks_same_direction"] >= min_weeks]
+    # second condition (owner 2026-12-10): beta-adjusted, the difference points the same way; unknown finds nothing
+    found = [t for t in tests if t["q_value"] <= fdr_q and t["weeks_same_direction"] >= min_weeks
+             and t["beta_effect_pct_points"] is not None and t["beta_effect_pct_points"] * t["effect_pct_points"] > 0]
     return {"tests": len(tests), "findings": found, "fdr_q": fdr_q}
 
 
@@ -295,15 +380,23 @@ def summarize(records: list[dict[str, Any]], metrics: Callable[[list[dict[str, A
             cell = (r.get("holds") or {}).get(cls, {}).get(rule)
             out.append({"session_date": r["session_date"],
                         "outcome_pct": None if cell is None else cell["result_pct"],
-                        "excess_pct": None if cell is None else cell["excess_pct"]})
+                        "excess_pct": None if cell is None else cell["excess_pct"],
+                        "beta_excess_pct": None if cell is None else cell.get("beta_excess_pct")})
         return out
+
+    def measured(cls: str, rule: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """The learning metrics plus the beta-adjusted mean (owner 2026-12-10) and how many records it rests on."""
+        found = rows(cls, rule, items)
+        values = [r["beta_excess_pct"] for r in found if r["outcome_pct"] is not None and r["beta_excess_pct"] is not None]
+        return {**metrics(found), "beta_known": len(values),
+                "mean_beta_excess_pct": round(sum(values) / len(values), 3) if values else None}
 
     strategies: dict[str, list[dict[str, Any]]] = {}
     for r in records:
         strategies.setdefault(f"{r.get('agent')} · {r.get('playbook')} · {r.get('direction')}", []).append(r)
     cells = sorted(_cells(), key=lambda cell: list(CLASSES).index(cell[0]))
-    overall = {f"{cls} · {rule}": metrics(rows(cls, rule, records)) for cls, rule in cells}
-    per_strategy = {name: {f"{cls} · {rule}": metrics(rows(cls, rule, items)) for cls, rule in cells
+    overall = {f"{cls} · {rule}": measured(cls, rule, records) for cls, rule in cells}
+    per_strategy = {name: {f"{cls} · {rule}": measured(cls, rule, items) for cls, rule in cells
                            if rule in ("fixed", "thesis", "thesis_shock")}
                     for name, items in sorted(strategies.items())}
     return {"classes": CLASSES, "rules": list(RULES) + ["thesis"], "overall": overall, "strategies": per_strategy,

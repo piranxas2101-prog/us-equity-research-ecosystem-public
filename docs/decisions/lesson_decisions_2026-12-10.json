@@ -1,0 +1,24 @@
+{
+ "schema": "ecosystem.lesson_decisions.v1",
+ "decided_by": "owner",
+ "decided_on": "2026-12-10",
+ "source": "docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md sections 2.2, 3 and 5A (owner: \"ναι\")",
+ "decisions": [
+  {
+   "lesson_id": "lesson_fe46c236b4baa1b379e7239c",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:high_52w_breakout:long:month:fixed",
+   "status": "rejected",
+   "reason": "owner 2026-12-10 (HIGH_52W_BREAKOUT_REVIEW 5A): the month's +3.0 over SPY is mostly beta (mean beta 0.45, SPY -3.8 over the windows; beta-adjusted +0.99 [-0.77, +2.75]); five years: +0.07 against the universe and -0.87 against a random entry at 20 sessions"
+  },
+  {
+   "lesson_id": "lesson_dc18c77480b200c3e9b73946",
+   "target_agent": "periklis",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:periklis:high_52w_breakout:long:month:thesis",
+   "status": "rejected",
+   "reason": "owner 2026-12-10 (HIGH_52W_BREAKOUT_REVIEW 5A): the same evidence as the fixed month hold - one falling autumn and low-beta names; no five-year edge at 20 sessions"
+  }
+ ]
+}

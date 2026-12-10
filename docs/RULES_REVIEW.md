@@ -1053,8 +1053,16 @@ bias turns the other way: it favours high-beta names, and shorts of low-beta nam
 universe and −0.87 against a random entry of the same stock at 20 sessions. The strategy itself stays as it is (same
 day). No filter passed Holm out of sample.
 
+**Checked on a copy of the paper-learning database (2026-12-10).**
+- The first run completes beta on 151,474 stored holds in about 6.5 minutes, once. 302 stay unknown (too little
+  history). Later nights add only the new holds.
+- Of the 38 hold proposals the old rule would make, 3 drop out: high_52w_breakout long month fixed and month thesis
+  (+1.87 over SPY, −0.07 beta-adjusted, against −0.13 the same day), and yankos gap_fade short month fixed.
+- The correction also cuts the other way. support_bounce_swing long month fixed: −0.47 over SPY, +0.47
+  beta-adjusted. High-beta names looked worse in the November fall.
+
 Tests: `tests/test_holding_shadow.py`, `tests/test_owner_notes_shadow.py`, `tests/test_trader_advice.py`,
-`tests/test_sokratis_suggestions.py`.
+`tests/test_sokratis_suggestions.py`, `tests/test_shadow_lessons.py`.
 
 **Beta check (the same day, after the high_52w analysis found the excess over SPY is not beta-adjusted).**
 - Momentum betas are close to 1, so little moves.

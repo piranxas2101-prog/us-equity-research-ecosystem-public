@@ -20,14 +20,44 @@ AVOID = {"lesson_id": "L1", "action": "avoid", "created": "2026-10-01", "text": 
          "status": "candidate"}
 
 
-def idea(day: str, vol: str, excess: float, agent: str = "periklis", same_day: float | None = None) -> dict:
+def idea(day: str, vol: str, excess: float, agent: str = "periklis", same_day: float | None = None,
+         beta: float | None | str = "same", same_day_beta: float | None | str = "same") -> dict:
+    """``beta`` / ``same_day_beta``: the beta-adjusted figures (owner 2026-12-10); by default the same as the plain ones."""
     return {"record_id": f"{day}{vol}{excess}{agent}", "session_date": day, "agent": agent, "playbook": "pb",
             "direction": "long", "ticker": "T", "categories": {"volatility": vol}, "excess_pct": excess,
-            "same_day_pct": same_day}
+            "same_day_pct": same_day, "beta_excess_pct": excess if beta == "same" else beta,
+            "same_day_beta_pct": same_day if same_day_beta == "same" else same_day_beta}
 
 
 def days(n: int) -> list[str]:
     return [f"2026-11-{d:02d}" for d in range(1, n + 1)]
+
+
+class BetaTests(unittest.TestCase):
+    """Owner 2026-12-10: a proposal is proven only if it is also right beta-adjusted (stock minus beta x SPY)."""
+
+    def test_a_proposal_right_only_through_beta_is_not_followed(self) -> None:
+        # avoid very high volatility: right against SPY in a falling market, but not once beta is taken out
+        ideas = [x for i, d in enumerate(days(14)) for x in (idea(d, "very_high", -2.0 - i % 3, beta=0.5 + i % 2),
+                                                               idea(d, "normal", 1.0, beta=0.5))]
+        rec = ta.track_record("periklis", [AVOID], ideas, set())["L1"]
+        self.assertFalse(rec["proven"])
+        self.assertIn("beta", rec["reason"])
+        self.assertEqual(rec["beta_sessions"], 14)
+
+    def test_hold_week_is_judged_on_the_beta_adjusted_gain_too(self) -> None:
+        hold = {**AVOID, "lesson_id": "H1", "action": "hold_week", "condition": {"volatility": "calm"}}
+        right = [idea(d, "calm", 2.0 + i % 3, same_day=0.0) for i, d in enumerate(days(14))]
+        self.assertTrue(ta.track_record("periklis", [hold], right, set())["H1"]["proven"])
+        beta_only = [idea(d, "calm", 2.0 + i % 3, same_day=0.0, beta=0.1 * (i % 3), same_day_beta=0.0)
+                     for i, d in enumerate(days(14))]
+        self.assertFalse(ta.track_record("periklis", [hold], beta_only, set())["H1"]["proven"])
+
+    def test_with_beta_unknown_a_proposal_cannot_be_proven(self) -> None:
+        ideas = [x for i, d in enumerate(days(14)) for x in (idea(d, "very_high", -2.0 - i % 3, beta=None),
+                                                               idea(d, "normal", 1.0, beta=None))]
+        rec = ta.track_record("periklis", [AVOID], ideas, set())["L1"]
+        self.assertEqual((rec["proven"], rec["beta_sessions"]), (False, 0))
 
 
 class TrackRecordTests(unittest.TestCase):
@@ -77,7 +107,7 @@ class DecideAndEvaluateTests(unittest.TestCase):
             conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT, complete INT,"
                          " record_json TEXT, recorded_at TEXT)")
             conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT,"
-                         " excess_pct REAL)")
+                         " excess_pct REAL, beta_excess_pct REAL)")  # beta-adjusted the same (owner 2026-12-10)
             k = 0
             for i, d in enumerate(days(16)):
                 for vol, excess in (("very_high", -2.0 - i % 3), ("normal", 1.0)):
@@ -86,7 +116,8 @@ class DecideAndEvaluateTests(unittest.TestCase):
                            "ticker": f"T{k}", "categories": {"volatility": vol}}
                     conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?,?,?)",
                                  (f"r{k}", d, "shadow_candidate", 1, json.dumps(rec), "t"))
-                    conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?)", (f"r{k}", "week", "fixed", excess))
+                    conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?,?)",
+                                 (f"r{k}", "week", "fixed", excess, excess))
             conn.commit()
         proposals = {"session_date": "2026-11-15", "rows": [
             {"agent": "periklis", "ticker": "T29", "playbook": "pb", "direction": "long",

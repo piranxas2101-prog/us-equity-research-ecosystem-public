@@ -37,6 +37,11 @@ LIVE_FROM = date(2026, 12, 21)
 # his ideas, a mean daily effect in its own direction of at least 0.5 points, and a one-sided t-test that passes Holm
 # over all the trader's proposals tested that day (alpha 0.05) - many proposals, so luck must be ruled out.
 TEST = {"min_sessions": 10, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm"}
+# Second condition (owner 2026-12-10, docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md section 5B): the same test passed again
+# on the beta-adjusted yardstick (stock minus beta x SPY, ``beta_excess_pct``), with its own Holm. Against SPY alone a
+# calm stock "beats" a falling market with no edge, so a proposal like "prefer calm" or "hold a week" could be proven by
+# the market's fall. An idea whose beta is unknown is left out of that test (unknown stays unknown).
+YARDSTICKS = {"excess_pct": "same_day_pct", "beta_excess_pct": "same_day_beta_pct"}
 LEAN = {"avoid": -1, "prefer": 1, "one_slot": -1, "hold_week": 1, "close_same_day": 1}
 EFFECT_GR = {"avoid": "δεν μπαίνει", "prefer": "το ανεβάζει στη σειρά", "one_slot": "κρατά μόνο την πιο δυνατή ιδέα "
              "της στρατηγικής", "hold_week": "σχεδιάζει κράτηση περίπου μιας εβδομάδας",
@@ -56,10 +61,12 @@ def _p_one_sided(values: list[float], lean: int) -> float | None:
 
 
 def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str, Any]], swing: set[str],
-                  before: str | None = None) -> list[float]:
-    """One number per session for this proposal on this trader's ideas, out of sample (and before ``before``)."""
+                  before: str | None = None, field: str = "excess_pct") -> list[float]:
+    """One number per session for this proposal on this trader's ideas, out of sample (and before ``before``), on the
+    yardstick ``field`` (an idea without it is left out)."""
+    same_day = YARDSTICKS[field]
     mine = [i for i in ideas if i.get("agent") == trader and i["session_date"] > suggestion["created"]
-            and (before is None or i["session_date"] < before)]
+            and (before is None or i["session_date"] < before) and i.get(field) is not None]
     action = suggestion["action"]
     by: dict[str, tuple[list[float], list[float]]] = {}
     for idea in mine:
@@ -67,7 +74,7 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
             if not ss.in_scope({**idea, "agent": trader}, {**suggestion, "scope": {"agent": trader}}, swing):
                 continue
             inside = all(idea.get(k) == v for k, v in suggestion["scope"].items())
-            by.setdefault(idea["session_date"], ([], []))[0 if inside else 1].append(idea["excess_pct"])
+            by.setdefault(idea["session_date"], ([], []))[0 if inside else 1].append(idea[field])
             continue
         if not ss.in_scope(idea, suggestion, swing):
             continue
@@ -75,11 +82,11 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
         if state == "unknown":
             continue  # unknown stays unknown: in neither group
         if action in ("hold_week", "close_same_day"):
-            if state == "met" and idea.get("same_day_pct") is not None:
-                gain = idea["excess_pct"] - idea["same_day_pct"]
+            if state == "met" and idea.get(same_day) is not None:
+                gain = idea[field] - idea[same_day]
                 by.setdefault(idea["session_date"], ([], []))[0].append(gain if action == "hold_week" else -gain)
             continue
-        by.setdefault(idea["session_date"], ([], []))[0 if state == "met" else 1].append(idea["excess_pct"])
+        by.setdefault(idea["session_date"], ([], []))[0 if state == "met" else 1].append(idea[field])
     out = []
     for flagged, rest in by.values():
         if action in ("hold_week", "close_same_day"):
@@ -92,32 +99,44 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
 
 def track_record(trader: str, suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swing: set[str],
                  before: str | None = None) -> dict[str, dict[str, Any]]:
-    """{lesson_id: {sessions, mean, p, p_holm, proven, reason}} for this trader."""
+    """{lesson_id: {sessions, mean, p, p_holm, proven, reason, beta_*}} for this trader. Proven only when the test
+    passes on the excess over SPY and again beta-adjusted (``beta_sessions``, ``beta_mean_pct``, ``beta_p_holm``)."""
     rows: dict[str, dict[str, Any]] = {}
     for s in suggestions:
         if s["action"] not in LEAN:
             continue
-        values = daily_effects(trader, s, ideas, swing, before)
         lean = LEAN[s["action"]]
-        rows[s["lesson_id"]] = {"action": s["action"], "sessions": len(values),
-                                "mean_pct": round(statistics.fmean(values), 3) if values else None,
-                                "p": _p_one_sided(values, lean)}
-    tested = sorted(((r["p"], k) for k, r in rows.items() if r["p"] is not None))
-    m, running = len(tested), 0.0
-    for i, (p, k) in enumerate(tested):
-        running = max(running, min(1.0, (m - i) * p))
-        rows[k]["p_holm"] = round(running, 6)
-    for k, r in rows.items():
-        r.setdefault("p_holm", None)
+        row: dict[str, Any] = {"action": s["action"]}
+        for prefix, field in (("", "excess_pct"), ("beta_", "beta_excess_pct")):
+            values = daily_effects(trader, s, ideas, swing, before, field)
+            row.update({f"{prefix}sessions": len(values),
+                        f"{prefix}mean_pct": round(statistics.fmean(values), 3) if values else None,
+                        f"{prefix}p": _p_one_sided(values, lean)})
+        rows[s["lesson_id"]] = row
+    for prefix in ("", "beta_"):
+        tested = sorted(((r[f"{prefix}p"], k) for k, r in rows.items() if r[f"{prefix}p"] is not None))
+        m, running = len(tested), 0.0
+        for i, (p, k) in enumerate(tested):
+            running = max(running, min(1.0, (m - i) * p))
+            rows[k][f"{prefix}p_holm"] = round(running, 6)
+
+    def passes(r: dict[str, Any], prefix: str) -> tuple[bool, bool, bool]:
+        r.setdefault(f"{prefix}p_holm", None)
         lean = LEAN[r["action"]]
-        enough = r["sessions"] >= TEST["min_sessions"]
-        direction = r["mean_pct"] is not None and r["mean_pct"] * lean >= TEST["margin_pct"]
-        luck = r["p_holm"] is not None and r["p_holm"] < TEST["alpha"]
-        r["proven"] = enough and direction and luck
+        enough = r[f"{prefix}sessions"] >= TEST["min_sessions"]
+        direction = r[f"{prefix}mean_pct"] is not None and r[f"{prefix}mean_pct"] * lean >= TEST["margin_pct"]
+        luck = r[f"{prefix}p_holm"] is not None and r[f"{prefix}p_holm"] < TEST["alpha"]
+        return enough, direction, luck
+
+    for r in rows.values():
+        enough, direction, luck = passes(r, "")
+        beta_ok = all(passes(r, "beta_"))
+        r["proven"] = enough and direction and luck and beta_ok
         r["reason"] = ("αποδείχθηκε σωστή για μένα" if r["proven"] else
                        f"λίγο δείγμα για μένα ({r['sessions']} συνεδρίες, χρειάζονται {TEST['min_sessions']})"
                        if not enough else "δεν βγαίνει σωστή για μένα" if not direction else
-                       "δεν ξεχωρίζει από την τύχη")
+                       "δεν ξεχωρίζει από την τύχη" if not luck else
+                       f"σωστή μόνο έναντι SPY: με διόρθωση για το beta δεν περνά ({r['beta_sessions']} συνεδρίες)")
     return rows
 
 

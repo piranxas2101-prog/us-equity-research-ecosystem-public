@@ -605,8 +605,11 @@ def proposals(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
 def holding_proposals(holding: dict[str, Any]) -> list[dict[str, Any]]:
     """Lessons from the shadow multi-day holds (owner's decision 2026-10-17): a longer class that beat the same-day
     class, or a thesis exit that beat holding to the end, for one strategy. Both sides must be judged (>= MIN_TRADES
-    records from >= MIN_DAYS sessions) and the gap at least MARGIN_PCT per trade with most records beating SPY.
-    Candidates only: Sokratis teaches them to the trader; nothing changes until the owner promotes one."""
+    records from >= MIN_DAYS sessions) and the gap at least MARGIN_PCT per trade with most records beating SPY - and,
+    second condition (owner 2026-12-10), the same gap of at least MARGIN_PCT beta-adjusted, on at least MIN_TRADES
+    records with a known beta on each side: a calm stock "beats" a falling SPY with no edge, so a longer hold must not
+    win through beta alone (unknown beta: not proposed). Candidates only: Sokratis teaches them to the trader; nothing
+    changes until the owner promotes one."""
     out = []
     for name, cells in (holding.get("strategies") or {}).items():
         agent, playbook, direction = name.split(" · ")
@@ -616,7 +619,10 @@ def holding_proposals(holding: dict[str, Any]) -> list[dict[str, Any]]:
             return (cell.get("status") == "judged" and base.get("status") == "judged"
                     and cell.get("mean_excess_pct") is not None and base.get("mean_excess_pct") is not None
                     and cell["mean_excess_pct"] - base["mean_excess_pct"] >= MARGIN_PCT
-                    and cell.get("beat_spy_pct") is not None and cell["beat_spy_pct"] > 50)
+                    and cell.get("beat_spy_pct") is not None and cell["beat_spy_pct"] > 50
+                    and (cell.get("beta_known") or 0) >= MIN_TRADES and (base.get("beta_known") or 0) >= MIN_TRADES
+                    and cell.get("mean_beta_excess_pct") is not None and base.get("mean_beta_excess_pct") is not None
+                    and cell["mean_beta_excess_pct"] - base["mean_beta_excess_pct"] >= MARGIN_PCT)
 
         for cls in ("week", "month", "quarter"):
             for rule in ("fixed", "thesis"):
@@ -794,7 +800,12 @@ def points_same_way(criterion: str, sample: dict[str, Any], evaluation: dict[str
         cells = ((evaluation.get("holding_shadow") or {}).get("strategies") or {}).get(" · ".join(parts[:3])) or {}
         mine, base = ((f"{parts[3]} · {parts[4]}", "day · fixed") if family == "holding_class"
                       else (f"{parts[3]} · thesis", f"{parts[3]} · fixed"))
-        return above((cells.get(mine) or {}).get("mean_excess_pct"), (cells.get(base) or {}).get("mean_excess_pct"))
+        plain = above((cells.get(mine) or {}).get("mean_excess_pct"), (cells.get(base) or {}).get("mean_excess_pct"))
+        if not plain:
+            return plain
+        # owner 2026-12-10: it leans its way only if it also does beta-adjusted (unknown beta: unknown)
+        return above((cells.get(mine) or {}).get("mean_beta_excess_pct"),
+                     (cells.get(base) or {}).get("mean_beta_excess_pct"))
     if family == "control_team":
         return above(next((c.get("other_minus_traded_pct") for c in evaluation.get("control_team") or []
                            if c.get("check") == parts[0]), None), 0)
@@ -1125,20 +1136,25 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
     lines += ["", "## Σκιώδη κρατήματα πολλών ημερών (χωρίς εντολές)", "",
               "Κάθε εγγραφή κρατημένη από το άνοιγμα της συνεδρίας της για ημέρα / εβδομάδα / μήνα / τρίμηνο: fixed (ως το "
               "τέλος), atr_bracket (τα δικά της stop/take-profit) και thesis (όσο ισχύει ο λόγος, για εβδομάδα/μήνα/τρίμηνο). Μια διάρκεια μετρά μόλις υπάρχει η τελευταία της "
-              "συνεδρία στην αποθήκη τιμών.", "",
-              "| διάρκεια · κανόνας | με αποτέλεσμα | μέρες | μέσο % | υπέρβαση SPY % | νίκησαν SPY % | κατάσταση |",
-              "|---|---|---|---|---|---|---|"]
+              "συνεδρία στην αποθήκη τιμών. Με beta (απόφαση 2026-12-10): απόδοση μείον beta × SPY, ώστε μια ήρεμη μετοχή "
+              "να μη «νικά» ένα SPY που πέφτει χωρίς πλεονέκτημα· ένα μάθημα κράτησης προτείνεται μόνο αν κερδίζει και "
+              "έτσι.", "",
+              "| διάρκεια · κανόνας | με αποτέλεσμα | μέρες | μέσο % | υπέρβαση SPY % | με beta % | νίκησαν SPY % | κατάσταση |",
+              "|---|---|---|---|---|---|---|---|"]
     for name, cell in (held.get("overall") or {}).items():
         cls, rule = name.split(" · ")
         lines.append(f"| {names_cls.get(cls, cls)} · {rule} | {cell['known']} | {cell['days']} | {_v(cell['mean_pct'])} | "
-                     f"{_v(cell['mean_excess_pct'])} | {_v(cell['beat_spy_pct'])} | {cell['status']} |")
-    lines += ["", "| trader · στρατηγική · κατεύθυνση (fixed) | ημέρα | εβδομάδα | μήνας | τρίμηνο |", "|---|---|---|---|---|"]
+                     f"{_v(cell['mean_excess_pct'])} | {_v(cell.get('mean_beta_excess_pct'))} | "
+                     f"{_v(cell['beat_spy_pct'])} | {cell['status']} |")
+    lines += ["", "| trader · στρατηγική · κατεύθυνση (fixed: υπέρβαση SPY / με beta) | ημέρα | εβδομάδα | μήνας | τρίμηνο |",
+              "|---|---|---|---|---|"]
     for name, cells in (held.get("strategies") or {}).items():
         if not any(c["known"] for c in cells.values()):
             continue
         lines.append(f"| {name} | " + " | ".join(
             "—" if not cells[f"{cls} · fixed"]["known"] else
-            f"{_v(cells[f'{cls} · fixed']['mean_excess_pct'])} ({cells[f'{cls} · fixed']['known']})"
+            f"{_v(cells[f'{cls} · fixed']['mean_excess_pct'])} / {_v(cells[f'{cls} · fixed'].get('mean_beta_excess_pct'))} "
+            f"({cells[f'{cls} · fixed']['known']})"
             for cls in names_cls) + " |")
     lines += ["", "## Sokratis · ανασκόπηση trades", ""]
     for agent, view in review.items():

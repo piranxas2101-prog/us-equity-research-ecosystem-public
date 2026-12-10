@@ -139,6 +139,21 @@ class RunTests(unittest.TestCase):
                          ["met", "met"])
         self.assertEqual(ss.load_ideas(self.root / "data" / "paper_learning.db")[0]["categories"], {})  # no root
 
+    def test_ideas_carry_the_beta_adjusted_figures_and_unknown_without_them(self) -> None:
+        # owner 2026-12-10: the yardstick also beta-adjusted; a table stored before beta existed gives unknown
+        self._ledger([("2026-11-12", {}, -2.0)])
+        self.assertEqual([(i["beta_excess_pct"], i["same_day_beta_pct"])
+                          for i in ss.load_ideas(self.root / "data" / "paper_learning.db")], [(None, None)])
+        db = self.root / "data" / "paper_learning.db"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("ALTER TABLE paper_holding_shadows ADD COLUMN beta_excess_pct REAL")
+            conn.execute("UPDATE paper_holding_shadows SET beta_excess_pct = -0.5")
+            conn.execute("INSERT INTO paper_holding_shadows VALUES ('r0','day','fixed',1.0, 0.25)")
+            conn.commit()
+        idea = ss.load_ideas(db)[0]
+        self.assertEqual((idea["excess_pct"], idea["beta_excess_pct"], idea["same_day_pct"], idea["same_day_beta_pct"]),
+                         (-2.0, -0.5, 1.0, 0.25))
+
     def test_a_runway_lesson_uses_the_ledgers_name(self) -> None:
         entry = ss.parse(lesson("results_entry:drift5:runway_bucket=<12m:worse", agent="yankos"))
         self.assertEqual(entry["condition"], {"results_runway": "<12m", "results_this_week": "yes"})

@@ -317,26 +317,32 @@ def render_suggestions(result: dict[str, Any]) -> str:
 
 def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     """Every ledger idea with its matured 5-session shadow hold (read-only; an idea without it is left out), and its
-    same-day close when matured (``same_day_pct``, None while unknown). With ``root``, each idea also carries the
-    market's five sides as learning reads them (``attach_market``)."""
+    same-day close when matured (``same_day_pct``, None while unknown). Both also beta-adjusted (owner 2026-12-10:
+    ``beta_excess_pct``, ``same_day_beta_pct``; None while unknown, and for a table stored before the beta measure).
+    With ``root``, each idea also carries the market's five sides as learning reads them (``attach_market``)."""
     if not db.exists():
         return []
     try:
         with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(paper_holding_shadows)").fetchall()}
+            beta = ("w.beta_excess_pct", "d.beta_excess_pct") if "beta_excess_pct" in columns else ("NULL", "NULL")
             rows = conn.execute(
-                "SELECT l.session_date, l.record_json, w.excess_pct, d.excess_pct FROM paper_trade_ledger l "
+                f"SELECT l.session_date, l.record_json, w.excess_pct, d.excess_pct, {beta[0]}, {beta[1]}"
+                " FROM paper_trade_ledger l "
                 "JOIN paper_holding_shadows w ON w.record_id=l.record_id AND w.holding_class=? AND w.rule=? "
                 "LEFT JOIN paper_holding_shadows d ON d.record_id=l.record_id AND d.holding_class=? AND d.rule=?",
                 (*MEASURE, *SAME_DAY)).fetchall()
     except sqlite3.Error:
         return []
     out = []
-    for session, payload, excess, same_day in rows:
+    for session, payload, excess, same_day, beta_excess, same_day_beta in rows:
         if excess is None:
             continue
         record = json.loads(payload)
         out.append({**record, "session_date": str(session), "excess_pct": float(excess),
-                    "same_day_pct": None if same_day is None else float(same_day)})
+                    "same_day_pct": None if same_day is None else float(same_day),
+                    "beta_excess_pct": None if beta_excess is None else float(beta_excess),
+                    "same_day_beta_pct": None if same_day_beta is None else float(same_day_beta)})
     if root is not None:
         attach_market(root, out)
     return out

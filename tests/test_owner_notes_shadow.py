@@ -44,13 +44,33 @@ class HoldingByCategoryTests(unittest.TestCase):
             longer_better = (i % 10 != 0) if strong else (i % 10 == 0)  # 90% for strong, 10% for weak
             records.append({"session_date": str(day),
                             "categories": {"piotroski": "strong" if strong else "weak", "sector": "x"},
-                            "holds": {"day": {"fixed": {"excess_pct": 0.0}},
-                                      "week": {"fixed": {"excess_pct": 1.0 if longer_better else -1.0}}}})
+                            "holds": {"day": {"fixed": {"excess_pct": 0.0, "beta_excess_pct": 0.0}},
+                                      "week": {"fixed": {"excess_pct": 1.0 if longer_better else -1.0,
+                                                         "beta_excess_pct": 1.0 if longer_better else -1.0}}}})
         result = hs.category_findings(records, min_records=30, min_days=10)
         found = {(f["class"], f["tag"], f["value"]) for f in result["findings"]}
         self.assertIn(("week", "piotroski", "strong"), found)
         self.assertNotIn(("week", "sector", "x"), found)  # one value only: no rest to compare with
         self.assertEqual(hs.category_findings([], min_records=30, min_days=10)["findings"], [])
+
+    def test_a_kind_of_company_that_wins_only_through_beta_is_not_a_finding(self):
+        # owner 2026-12-10: calm companies "win" a longer hold in a falling market; beta-adjusted they do not
+        records = []
+        start = date(2026, 9, 1)
+        for i in range(240):
+            day = start + timedelta(days=i % 30)
+            calm = i % 2 == 0
+            longer_better = (i % 10 != 0) if calm else (i % 10 == 0)
+            beta_better = i % 4 in (0, 3)  # half and half in both groups: no difference once beta is taken out
+            records.append({"session_date": str(day), "categories": {"volatility": "calm" if calm else "high"},
+                            "holds": {"day": {"fixed": {"excess_pct": 0.0, "beta_excess_pct": 0.0}},
+                                      "week": {"fixed": {"excess_pct": 1.0 if longer_better else -1.0,
+                                                         "beta_excess_pct": 1.0 if beta_better else -1.0}}}})
+        found = hs.category_findings(records, min_records=30, min_days=10)["findings"]
+        self.assertEqual(found, [])
+        for r in records:  # unknown beta: the second condition cannot be checked, so nothing is found
+            r["holds"]["week"]["fixed"]["beta_excess_pct"] = None
+        self.assertEqual(hs.category_findings(records, min_records=30, min_days=10)["findings"], [])
 
 
 if __name__ == "__main__":

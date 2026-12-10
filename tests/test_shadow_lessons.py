@@ -181,11 +181,11 @@ class LessonSampleTests(unittest.TestCase):
     def test_every_family_keeps_a_lesson_that_still_leans_its_way(self):
         # owner 2026-12-07: "not clear yet" keeps collecting; only a lesson leaning the other way is "not confirmed"
         def evaluation(x):  # x > 0: every lesson below leans its own way
-            cell = {"mean_excess_pct": x}
+            cell = {"mean_excess_pct": x, "mean_beta_excess_pct": x}  # beta-adjusted too (owner 2026-12-10)
+            zero = {"mean_excess_pct": 0.0, "mean_beta_excess_pct": 0.0}
             return {"strategies": {"yankos · p · long": {"mean_excess_pct": -x}},
                     "holding_shadow": {"strategies": {"yankos · p · long": {
-                        "day · fixed": {"mean_excess_pct": 0.0}, "week · fixed": cell,
-                        "month · fixed": {"mean_excess_pct": 0.0}, "month · thesis": cell}}},
+                        "day · fixed": zero, "week · fixed": cell, "month · fixed": zero, "month · thesis": cell}}},
                     "control_team": [{"check": "miltos", "other_minus_traded_pct": x}],
                     "swing_hold_review": [{"agent": "yankos", "playbook": "p", "vs_same_day": {"mean_gap_pct": -x},
                                            "vs_longer": {"mean_gap_pct": x}}]}

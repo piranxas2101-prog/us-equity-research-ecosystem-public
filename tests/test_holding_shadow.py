@@ -67,13 +67,104 @@ class FillTests(unittest.TestCase):
         self.assertEqual(summary["overall"]["day · fixed"]["status"], "insufficient_sample")
 
 
-if __name__ == "__main__":
-    unittest.main()
+def walk(returns, start="2025-08-01", base=100.0):
+    """A flat-bar frame whose closes follow ``returns`` (open = high = low = close)."""
+    closes = [base]
+    for r in returns:
+        closes.append(closes[-1] * (1 + r))
+    return frame(closes, closes, closes, closes, start=start)
+
+
+class BetaTests(unittest.TestCase):
+    """Owner 2026-12-10: the holds are also measured beta-adjusted (stock minus beta x SPY), because a calm stock
+    "beats" a falling SPY with no edge at all (high_52w_breakout: +3.0 a month against SPY, +1.0 beta-adjusted)."""
+
+    def market(self, n=300):
+        return [0.01 if i % 2 == 0 else -0.008 for i in range(n)]
+
+    def test_a_stock_that_moves_half_as_much_as_spy_has_beta_one_half(self):
+        spy = walk(self.market())
+        stock = walk([r * 0.5 for r in self.market()])
+        session = spy.index[-1].date()
+        self.assertAlmostEqual(hs.beta(stock, spy, session), 0.5, places=2)
+
+    def test_beta_uses_only_sessions_before_the_entry_and_is_unknown_with_too_little_history(self):
+        spy = walk(self.market())
+        stock = walk([r * 0.5 for r in self.market(250)] + [r * 3 for r in self.market(50)])
+        # the last 50 sessions (beta 3) are after the entry: they must not count
+        self.assertAlmostEqual(hs.beta(stock, spy, stock.index[251].date()), 0.5, places=2)
+        short = walk([r * 0.5 for r in self.market(60)], start="2026-07-01")
+        self.assertIsNone(hs.beta(short, spy, short.index[-1].date()))
+        self.assertIsNone(hs.beta(None, spy, short.index[-1].date()))
+
+    def frames(self):
+        market = self.market(300) + [-0.02] * 10          # SPY falls about 18% over the next 10 sessions
+        spy = walk(market)
+        stock = walk([r * 0.5 for r in market])          # a calm stock falls half as much: no edge
+        return spy, stock
+
+    def test_fill_stores_the_beta_adjusted_excess_and_attach_shows_it(self):
+        spy, stock = self.frames()
+        conn = sqlite3.connect(":memory:")
+        session = spy.index[301].date()
+        record = {"record_id": "r1", "ticker": "ABC", "session_date": session.isoformat(), "direction": "long",
+                  "stop_loss_pct": 0.5, "take_profit_pct": 0.9}
+        hs.fill(conn, [record], {"ABC": stock, "SPY": spy}.get)
+        hs.attach(conn, [record])
+        week = record["holds"]["week"]["fixed"]
+        self.assertGreater(week["excess_pct"], 3.0)                   # "beats" the falling SPY ...
+        self.assertAlmostEqual(week["beta_excess_pct"], 0.0, delta=0.3)  # ... but not beta-adjusted
+        self.assertAlmostEqual(week["beta"], 0.5, places=2)
+        short = {**record, "record_id": "r2", "direction": "short"}
+        hs.fill(conn, [short], {"ABC": stock, "SPY": spy}.get)
+        hs.attach(conn, [short])
+        self.assertAlmostEqual(short["holds"]["week"]["fixed"]["beta_excess_pct"], 0.0, delta=0.3)
+
+    def test_without_history_the_beta_adjusted_excess_stays_unknown(self):
+        conn = sqlite3.connect(":memory:")
+        record = {"record_id": "r1", "ticker": "ABC", "session_date": "2026-10-15", "direction": "long",
+                  "stop_loss_pct": None, "take_profit_pct": None}
+        hs.fill(conn, [record], {"ABC": FLAT, "SPY": FLAT}.get)
+        hs.attach(conn, [record])
+        self.assertEqual(record["holds"]["week"]["fixed"]["excess_pct"], 0.0)
+        self.assertIsNone(record["holds"]["week"]["fixed"]["beta_excess_pct"])
+
+    def test_rows_stored_before_beta_existed_are_completed(self):
+        spy, stock = self.frames()
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT NOT NULL, holding_class TEXT NOT NULL,"
+                     " rule TEXT NOT NULL, entry_date TEXT NOT NULL, exit_date TEXT NOT NULL, sessions_held INTEGER"
+                     " NOT NULL, result_pct REAL NOT NULL, spy_pct REAL NOT NULL, excess_pct REAL NOT NULL,"
+                     " computed_at TEXT NOT NULL, PRIMARY KEY (record_id, holding_class, rule))")
+        session = spy.index[301].date()
+        record = {"record_id": "r1", "ticker": "ABC", "session_date": session.isoformat(), "direction": "long",
+                  "stop_loss_pct": 0.5, "take_profit_pct": 0.9}
+        conn.execute("INSERT INTO paper_holding_shadows VALUES ('r1','week','fixed',?,?,5,-9.0,-18.0,9.0,'t')",
+                     (session.isoformat(), session.isoformat()))
+        hs.fill(conn, [record], {"ABC": stock, "SPY": spy}.get)
+        hs.attach(conn, [record])
+        old = record["holds"]["week"]["fixed"]
+        self.assertEqual(old["excess_pct"], 9.0)                    # never rewritten
+        self.assertAlmostEqual(old["beta_excess_pct"], 0.0, delta=0.01)  # -9 - 0.5 x -18
+
+    def test_the_summary_carries_the_beta_adjusted_mean_and_how_many_are_known(self):
+        records = [{"record_id": "a", "session_date": "2026-10-15", "agent": "yankos", "playbook": "p",
+                    "direction": "long", "holds": {"day": {"fixed": {"result_pct": 1.0, "excess_pct": 0.5,
+                                                                      "beta_excess_pct": 0.2, "sessions_held": 1}}}},
+                   {"record_id": "b", "session_date": "2026-10-15", "agent": "yankos", "playbook": "p",
+                    "direction": "long", "holds": {"day": {"fixed": {"result_pct": 1.0, "excess_pct": 0.5,
+                                                                      "beta_excess_pct": None, "sessions_held": 1}}}}]
+        cell = hs.summarize(records, pl.metrics)["overall"]["day · fixed"]
+        self.assertEqual((cell["beta_known"], cell["mean_beta_excess_pct"]), (1, 0.2))
+        self.assertEqual(hs.summarize(records, pl.metrics)["overall"]["week · fixed"]["mean_beta_excess_pct"], None)
+
 
 
 class LessonTests(unittest.TestCase):
-    def cell(self, excess, known=40, days=12, beat=60.0):
+    def cell(self, excess, known=40, days=12, beat=60.0, beta=None, beta_known=None):
         return {"known": known, "days": days, "mean_excess_pct": excess, "beat_spy_pct": beat,
+                "mean_beta_excess_pct": excess if beta is None else beta,
+                "beta_known": known if beta_known is None else beta_known,
                 "status": "judged" if known >= pl.MIN_TRADES and days >= pl.MIN_DAYS else "insufficient_sample"}
 
     def test_a_longer_hold_or_thesis_exit_becomes_a_candidate_only_with_judged_evidence(self):
@@ -88,3 +179,33 @@ class LessonTests(unittest.TestCase):
         self.assertFalse(any(":quarter:" in k for k in items))                                # sample too small
         self.assertEqual(items["holding_class:yankos:support_bounce_swing:long:month:fixed"]["target_agent"], "yankos")
         self.assertEqual(pl.holding_proposals({}), [])
+
+
+class BetaLessonTests(unittest.TestCase):
+    """Owner 2026-12-10: a longer hold is proposed (and confirmed in shadow) only when it also wins beta-adjusted."""
+
+    cell = LessonTests.cell
+
+    def test_a_longer_hold_that_wins_only_through_beta_is_not_proposed(self):
+        holding = {"strategies": {"periklis · high_52w_breakout · long": {
+            "day · fixed": self.cell(0.1, beta=0.1), "month · fixed": self.cell(3.0, beta=0.3),
+            "month · thesis": self.cell(2.5, beta=None, beta_known=5), "week · fixed": self.cell(1.0, beta=0.8)}}}
+        items = {i["criterion_id"] for i in pl.holding_proposals(holding)}
+        self.assertNotIn("holding_class:periklis:high_52w_breakout:long:month:fixed", items)   # beta-adjusted +0.2
+        self.assertNotIn("holding_class:periklis:high_52w_breakout:long:month:thesis", items)  # beta mostly unknown
+        self.assertIn("holding_class:periklis:high_52w_breakout:long:week:fixed", items)       # +0.7 both ways
+
+    def test_a_shadow_hold_lesson_leans_its_way_only_if_it_also_does_beta_adjusted(self):
+        def evaluation(month, month_beta):
+            return {"holding_shadow": {"strategies": {"periklis · p · long": {
+                "day · fixed": {"mean_excess_pct": 0.0, "mean_beta_excess_pct": 0.0},
+                "month · fixed": {"mean_excess_pct": month, "mean_beta_excess_pct": month_beta}}}}}
+        crit = "holding_class:periklis:p:long:month:fixed"
+        self.assertTrue(pl.points_same_way(crit, {"records": 40, "sessions": 12}, evaluation(2.0, 0.5)))
+        self.assertFalse(pl.points_same_way(crit, {"records": 40, "sessions": 12}, evaluation(2.0, -0.5)))
+        self.assertFalse(pl.points_same_way(crit, {"records": 40, "sessions": 12}, evaluation(-1.0, None)))
+        self.assertIsNone(pl.points_same_way(crit, {"records": 40, "sessions": 12}, evaluation(2.0, None)))
+
+
+if __name__ == "__main__":
+    unittest.main()

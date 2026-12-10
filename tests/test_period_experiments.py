@@ -195,13 +195,28 @@ class PeriodExperimentsTests(unittest.TestCase):
         self.assertEqual((p2["min_sessions"], p2["alpha"], p2["correction"]), (15, 0.05, "holm"))
         self.assertEqual(pe.measure(p2["yardstick"]), WEEK)
         exps = {e["id"]: e for e in p2["experiments"]}
-        self.assertEqual(set(exps), {"P2-A1", "P2-A2", "P2-B"})
+        # other experiments may join P2 before it starts (owner's yes each time): check the ones named here
+        self.assertLessEqual({"P2-A1", "P2-A2", "P2-B"}, set(exps))
         self.assertEqual((exps["P2-A1"]["short"], exps["P2-A1"]["long"], exps["P2-A1"]["lean"]),
                          ({"holding_class": "day", "rule": "fixed"}, {"holding_class": "week", "rule": "atr_bracket"},
                           "worse"))
         self.assertEqual((exps["P2-B"]["direction"], exps["P2-B"]["tag"], exps["P2-B"]["value"]),
                          ("short", "volatility", "very_high"))
-        self.assertEqual(pe.measures(p2), {WEEK, ("day", "fixed"), ("week", "atr_bracket")})
+        self.assertLessEqual({WEEK, ("day", "fixed"), ("week", "atr_bracket")}, pe.measures(p2))
+
+    def test_p2_holds_rsi2_same_day_against_the_sma5_exit(self) -> None:
+        """Owner 2026-12-10 (RULES_REVIEW section 30): rsi2_mean_reversion same day vs the Connors exit, both sides."""
+        p2 = pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))[1]
+        exps = {e["id"]: e for e in p2["experiments"]}
+        for exp_id, direction, lesson in (("P2-R1", "long", "lesson_d4fdeb057186fe40f6a9020a"),
+                                          ("P2-R2", "short", "lesson_3b50dc75d402e1d8f6391d5f")):
+            exp = exps[exp_id]
+            self.assertEqual((exp["kind"], exp["agent"], exp["playbook"], exp["direction"], exp["lean"]),
+                             ("hold_in_cell", "yankos", "rsi2_mean_reversion", direction, "worse"))
+            self.assertEqual((exp["short"], exp["long"]),
+                             ({"holding_class": "day", "rule": "fixed"}, {"holding_class": "week", "rule": "sma5"}))
+            self.assertEqual(exp["lesson_ids"], [lesson])
+        self.assertIn(("week", "sma5"), pe.measures(p2))
 
     def test_next_periods_refused_when_ids_repeat_or_windows_overlap(self) -> None:
         nxt = {**config({**TAG, "id": "N", "lesson_ids": ["n1"]}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
@@ -286,6 +301,23 @@ class PeriodExperimentsTests(unittest.TestCase):
         real = {e["id"]: e for b in pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))
                 for e in b["experiments"]}
         self.assertEqual(real["P2-A2"]["repeats"], "E1b")
+
+    def test_jarvis_reminds_to_merge_the_rsi2_short_sma5_exit_after_p1_until_it_is_in_the_config(self) -> None:
+        """Owner 2026-12-10 (RULES_REVIEW section 30): the branch claude/rsi2-short-sma5-exit goes to main after P1."""
+        import jarvis_checks
+
+        check = next(c for c in jarvis_checks.load_registry(ROOT / "jarvis_checks.json")
+                     if c["id"] == "rsi2_short_sma5_exit")
+        self.assertFalse(jarvis_checks.is_due(check, today=date(2026, 12, 18), is_saturday_nightly=False,
+                                              sessions_since=lambda _d: 0))
+        self.assertTrue(jarvis_checks.is_due(check, today=date(2026, 12, 19), is_saturday_nightly=False,
+                                             sessions_since=lambda _d: 0))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(jarvis_checks.is_done(check, root=root))
+            (root / "scanner_config.json").write_text(json.dumps(
+                {"paper_session": {"mean_reversion_exit": ["rsi2_mean_reversion:short"]}}), encoding="utf-8")
+            self.assertTrue(jarvis_checks.is_done(check, root=root))
 
     def test_the_pause_reminder_ends_once_the_pause_is_in_the_config(self) -> None:
         # code review 2026-12-10: an after_date reminder stayed due after its work was merged

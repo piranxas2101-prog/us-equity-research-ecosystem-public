@@ -1101,3 +1101,43 @@ Fixed around them:
   `momentum_12_1:long` as shadow only (`done_when` in `jarvis_checks.json`).
 
 Tests: `tests/test_jarvis_decisions.py`, `tests/test_period_experiments.py`, `tests/test_jarvis.py`.
+
+## 30. Owner's decisions, 2026-12-10: rsi2_mean_reversion, the short holds to the 5-day average after P1
+
+The review `docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md` found that the signal is the book's (Connors & Alvarez 2009)
+but the hold is not. Closed the same day, it has no edge on either side over five years. Held to the first close
+beyond the 5-day average (about 4 sessions, at most 10), it passes Holm out of sample: long +0.16, short +0.24 per
+trade against a random entry. Paper 2026-10-15..12-09: long 29 trades −0.24, short 27 trades −1.02 against SPY,
+every one closed the same day.
+
+The owner: "ναι στο 1 και 2, short με έξοδο SMA5 μετά το P1"; the monitor checks it "λίγο πριν το κλείσιμο";
+"Ναι, με P2-R1/R2". Not approved: entry at the open without the 15-minute confirmation, and the review's lessons for
+Sokratis beyond the two below. Design: `docs/superpowers/specs/2026-12-10-rsi2-sma5-exit-design.md`.
+
+- **Every record measured with the SMA5 exit, in shadow.** `holding_shadow.py` rule `sma5` in class `week`:
+  - entry at the open;
+  - out at the first close beyond the 5-day average in the position's favour, at most `SMA5_MAX_SESSIONS` (10);
+  - no stop;
+  - pending until the exit or the cap is stored;
+  - a day with fewer than 5 closes has no known average and is no exit.
+- **P2-R1 and P2-R2** (`period_experiments.json`, added before P2 starts): Yankos `rsi2_mean_reversion` long and
+  short, `hold_in_cell` day/fixed against week/sma5, lean "the same day worse". Their lessons go straight to shadow
+  (section 24): `holding_class:yankos:rsi2_mean_reversion:{long,short}:week:sma5`
+  (`docs/decisions/rsi2_lessons_2026-12-10.json`). Holm in P2 counts every P2 test.
+- **The short in orders from 2026-12-21.** Branch `claude/rsi2-short-sma5-exit`, merged after P1 with Claude, only
+  if the five-year recheck with Yankos's protections passes. The criterion is fixed in the design: out of sample, the
+  edge against a random entry keeps a 95% lower bound above 0, and it stays above today's way. The branch holds:
+  - `paper_session.mean_reversion_exit` lists `rsi2_mean_reversion:short`;
+  - `holding_horizon` gives it 10 sessions with `exit_signal`;
+  - in its last 15 minutes `alpaca_multi_day_monitor` closes the position when the price crosses the 5-day average
+    of the 4 earlier closes and the current price;
+  - unknown bars or price hold the position;
+  - the stop, market shock, results step-aside and the owner's close stay as they are.
+
+  Jarvis reminds from 2026-12-19 (`rsi2_short_sma5_exit` in `jarvis_checks.json`) until the config holds it.
+- **The long sends no new kind of order.** It changes only if the shadow shows it (P2-R1), with a new yes.
+
+Open: when `trader_advice.py` is wired into the traders after P1, a "close the same day" proposal must not shorten a
+hold the owner decided. One exists today for shorts ("market_rewards = shorts").
+
+Tests: `tests/test_holding_shadow.py`, `tests/test_period_experiments.py`.

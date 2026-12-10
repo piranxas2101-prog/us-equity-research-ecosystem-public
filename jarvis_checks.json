@@ -324,6 +324,22 @@
       },
       "producer": null,
       "output": null
+    },
+    {
+      "id": "rsi2_short_sma5_exit",
+      "title": "Έξοδος SMA5 για τα rsi2_mean_reversion short από 21/12: συγχώνευση του κλαδιού claude/rsi2-short-sma5-exit στο main (μαζί με το Claude, αφού περάσει ο έλεγχος της πενταετίας με το stop, τελείωσε η P1)",
+      "rules_review": "section 30 (owner 2026-12-10)",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.mean_reversion_exit",
+        "contains": "rsi2_mean_reversion:short"
+      },
+      "producer": null,
+      "output": null
     }
   ]
 }

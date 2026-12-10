@@ -75,7 +75,7 @@
   ],
   "next_periods": [
     {
-      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over P2's three tests only.",
+      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30).",
       "period": {
         "id": "P2",
         "start": "2026-12-21",
@@ -119,6 +119,28 @@
           "kind": "tag_in_cell",
           "agent": "periklis", "playbook": "momentum_12_1", "direction": "short",
           "tag": "volatility", "value": "very_high",
+          "lean": "worse"
+        },
+        {
+          "id": "P2-R1",
+          "title": "Yankos rsi2_mean_reversion long: ίδια μέρα έναντι εξόδου στον μέσο 5 ημερών (Connors)",
+          "note": "owner 2026-12-10 (RULES_REVIEW section 30, docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md): the long is measured in shadow before any order change. Five years out of sample (2024-07..2026-12): same day -0.02 against a random entry, the SMA5 exit +0.16 [+0.06, +0.27], +0.14 over today's way; but only +0.09 over SPY, and the exit lab (same-stock random day) finds nothing. Paper 2026-10-15..12-09: 29 same-day trades, -0.24 against SPY.",
+          "lesson_ids": ["lesson_d4fdeb057186fe40f6a9020a"],
+          "kind": "hold_in_cell",
+          "agent": "yankos", "playbook": "rsi2_mean_reversion", "direction": "long",
+          "short": {"holding_class": "day", "rule": "fixed"},
+          "long": {"holding_class": "week", "rule": "sma5"},
+          "lean": "worse"
+        },
+        {
+          "id": "P2-R2",
+          "title": "Yankos rsi2_mean_reversion short: ίδια μέρα έναντι εξόδου στον μέσο 5 ημερών (Connors)",
+          "note": "owner 2026-12-10 (RULES_REVIEW section 30): the short holds to the SMA5 exit in orders from 2026-12-21 (branch claude/rsi2-short-sma5-exit); this checks it live on every candidate. Five years out of sample: same day +0.05 against a random entry, the SMA5 exit +0.24 [+0.12, +0.36], +0.17 over today's way. Paper: 27 same-day trades, -1.02 against SPY.",
+          "lesson_ids": ["lesson_3b50dc75d402e1d8f6391d5f"],
+          "kind": "hold_in_cell",
+          "agent": "yankos", "playbook": "rsi2_mean_reversion", "direction": "short",
+          "short": {"holding_class": "day", "rule": "fixed"},
+          "long": {"holding_class": "week", "rule": "sma5"},
           "lean": "worse"
         }
       ]

@@ -212,8 +212,9 @@ def _lesson_group(verdict: str, items: list[jarvis_state.Proposal], source_key: 
         evidence["action"] = jarvis_decisions.lesson_action(lesson_ids, "archived")
         title = f"{len(items)} διδάγματα δεν επιβεβαιώθηκαν στο shadow"
         limit = sum(p.evidence.get("why") == "time_limit" for p in items)
-        evidence.update(time_limit=limit, texts=[p.title + (" (έφτασε στο όριο χρόνου)" if p.evidence.get("why") == "time_limit"
-                                                           else "") for p in items])
+        evidence.update(time_limit=limit, texts=[p.title + (
+            (" (έφτασε στο όριο χρόνου, άγνωστη κλίση)" if p.evidence.get("lean_unknown") else " (έφτασε στο όριο χρόνου)")
+            if p.evidence.get("why") == "time_limit" else "") for p in items])
         reasons = ([f"{len(items) - limit} δεν δείχνουν πια προς την κατεύθυνσή τους"] if limit < len(items) else []) + (
             [f"{limit} έφτασαν στο όριο χρόνου χωρίς να βγουν καθαρά"] if limit else [])
         change = (" και ".join(reasons) + ". Αν πεις ναι: ο Jarvis τα αποσύρει όλα από το shadow στο επόμενο πέρασμα, "
@@ -277,11 +278,14 @@ def paper_learning_proposals(root: Path) -> list[jarvis_state.Proposal]:
         if not confirmed:  # owner 2026-11-18: the yes is carried out by Jarvis
             evidence["action"] = jarvis_decisions.lesson_action([str(item["lesson_id"])], "archived")
             evidence["why"] = item.get("not_confirmed_why")
+            evidence["lean_unknown"] = bool(item.get("lean_unknown"))
         out.append(jarvis_state.Proposal(
             source="paper_learning", source_key=str(item["lesson_id"]), title=str(item.get("proposed_change") or ""),
             evidence=evidence,
             change=("Να γίνει ενεργό (με tests, μαζί με το Claude)" if confirmed
-                    else ("Έφτασε στο όριο χρόνου χωρίς να βγει καθαρά. " if evidence["why"] == "time_limit" else "")
+                    else ("Έφτασε στο όριο χρόνου χωρίς να βγει καθαρά"
+                          + (" (η κλίση του έμεινε άγνωστη, π.χ. χωρίς beta). " if evidence["lean_unknown"] else ". ")
+                          if evidence["why"] == "time_limit" else "")
                     + "Αν πεις ναι: ο Jarvis το αποσύρει από το shadow στο επόμενο πέρασμα")))
     return _group_lessons(root, out)
 

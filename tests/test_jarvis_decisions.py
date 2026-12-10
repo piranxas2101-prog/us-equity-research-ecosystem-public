@@ -183,6 +183,23 @@ class DecisionsTests(unittest.TestCase):
         (done,) = jd.apply_approved(self.root)
         self.assertEqual((done["result"], {self.status(i) for i in ids}), ("refused", {"shadow"}))
 
+    def test_a_lesson_whose_lean_stayed_unknown_says_so_at_the_limit(self) -> None:
+        # owner 2026-12-10: an unknown lean (e.g. no beta) counts for the 30 sessions; the card says it stayed unknown
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": "U", "verdict": "not_confirmed", "proposed_change": "u", "not_confirmed_why": "time_limit",
+             "lean_unknown": True},
+            {"lesson_id": "K", "verdict": "not_confirmed", "proposed_change": "k", "not_confirmed_why": "time_limit",
+             "lean_unknown": False}]})
+        got = {p.source_key: p for p in jarvis.paper_learning_proposals(self.root)}
+        self.assertIn("η κλίση του έμεινε άγνωστη", got["U"].change)
+        self.assertNotIn("άγνωστη", got["K"].change)
+        self.assertTrue(got["U"].evidence["lean_unknown"])
+        self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [
+            {"lesson_id": f"L{i}", "verdict": "not_confirmed", "proposed_change": f"t{i}",
+             "not_confirmed_why": "time_limit", "lean_unknown": i == 0} for i in range(7)]})
+        (group,) = jarvis.paper_learning_proposals(self.root)
+        self.assertEqual(sum("άγνωστη κλίση" in t for t in group.evidence["texts"]), 1)
+
     def test_the_card_says_who_turned_and_who_ran_out_of_time(self) -> None:
         def card(limit):
             self.write("output/paper_learning/evaluation_latest.json", {"shadow_follow": [

@@ -204,7 +204,9 @@ class LessonSampleTests(unittest.TestCase):
         self.assertEqual(limit, 30)  # owner 2026-12-07: with a limit in time
         for gap, n, verdict, why in (
                 (0.1, 15, "same_direction", None), (-0.1, 15, "not_confirmed", "other_way"), (None, 15, "collecting", None),
-                (0.1, limit - 1, "same_direction", None), (0.1, limit, "not_confirmed", "time_limit")):
+                (0.1, limit - 1, "same_direction", None), (0.1, limit, "not_confirmed", "time_limit"),
+                # owner 2026-12-10: an unknown lean (e.g. no beta) counts for the limit too, then he is asked
+                (None, limit - 1, "collecting", None), (None, limit, "not_confirmed", "time_limit")):
             records = days(n)
             found = {"control_team": [{"check": "miltos", "verdict": "no clear difference", "other_minus_traded_pct": gap}]}
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(pl, "evaluate", return_value=found), \
@@ -218,6 +220,7 @@ class LessonSampleTests(unittest.TestCase):
                 with mock.patch.object(pl, "_shadow_since", lambda _: "2026-11-05"):
                     (item,) = pl.shadow_follow(db, records)
             self.assertEqual((item["verdict"], item["not_confirmed_why"], item["sessions_after"]), (verdict, why, n))
+            self.assertEqual(item.get("lean_unknown"), gap is None and verdict == "not_confirmed")
 
     def test_a_lesson_with_its_own_test_is_never_judged_here(self):
         for criterion in ("held_position_class_stop", "hold_compare:yankos:p:long:week_vs_month",

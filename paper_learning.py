@@ -826,7 +826,8 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
     from ``MIN_DAYS`` sessions) it is ``same_direction`` while it still leans its way - it stays in shadow and goes on
     collecting (owner 2026-12-07: "not clear yet" is not "wrong", and archiving is final), up to
     ``SAME_DIRECTION_MAX_DAYS`` sessions - and ``not_confirmed`` when it leans the other way or not at all, or at that
-    limit (``not_confirmed_why``: ``other_way`` / ``time_limit``). ``collecting`` before that, or when the lean is unknown. ``own_test``: a lesson only its
+    limit (``not_confirmed_why``: ``other_way`` / ``time_limit``). ``collecting`` before that, or while the lean is unknown; an unknown lean reaches the same limit (owner
+    2026-12-10, ``lean_unknown``: e.g. a hold without beta). ``own_test``: a lesson only its
     own pre-registered test can judge. ``sessions_after`` counts the sessions that carry a result for the lesson.
     Out-of-sample only, so a lesson cannot confirm itself on the data that created it. Nothing changes
     a decision; the result is taught by Sokratis and shown to the owner, who alone accepts a lesson."""
@@ -844,7 +845,7 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
     found: dict[str, tuple[set[str], dict[str, Any]]] = {}
     out = []
     for lesson_id, agent, criterion, proposal_json, evidence_json in rows:
-        why = None
+        why, leans = None, None
         since = _shadow_since(json.loads(evidence_json or "{}"))
         after = [r for r in records if since is not None and str(r["session_date"]) > since]
         sample = lesson_sample(criterion, after)
@@ -865,17 +866,18 @@ def shadow_follow(db_path: Path, records: list[dict[str, Any]], *, lab: dict[str
                 verdict = "collecting"
             else:
                 leans = points_same_way(criterion, sample, evaluation)
-                if leans is None:
+                if leans is None and sessions < SAME_DIRECTION_MAX_DAYS:
                     verdict = "collecting"
                 elif leans and sessions < SAME_DIRECTION_MAX_DAYS:
                     verdict = "same_direction"
-                else:
-                    verdict, why = "not_confirmed", "time_limit" if leans else "other_way"
+                else:  # owner 2026-12-10: an unknown lean (e.g. no beta) counts for the limit too
+                    verdict, why = "not_confirmed", "other_way" if leans is False else "time_limit"
         out.append({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion,
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
                     "shadow_since": since, "sessions_after": sessions, "minimum_sessions": MIN_DAYS,
                     "records_after": (sample or {}).get("records"), "minimum_records": MIN_TRADES if sample else None,
-                    "verdict": verdict, "not_confirmed_why": why})
+                    "verdict": verdict, "not_confirmed_why": why,
+                    "lean_unknown": verdict == "not_confirmed" and leans is None})
     return out
 
 

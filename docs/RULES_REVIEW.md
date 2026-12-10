@@ -979,6 +979,13 @@ First read (dry run, 2026-12-05, the evaluation after that night's run):
 
 **With a limit in time (owner 2026-12-07: «Ναι, 30 συνεδρίες»).** A `same_direction` lesson goes on collecting up to 30 sessions with a result of its own (`paper_learning.SAME_DIRECTION_MAX_DAYS`, three times the minimum; about six weeks for a lesson with results every day, later for a month hold, which counts from when it matures, or for a rare category). Then it is `not_confirmed` and the owner is asked; nothing is archived by itself, and the card says which lessons turned and which ran out of time. Looking again at every pass until the limit gives luck more chances, so more lessons are "confirmed" by chance than one look would give: as in the caution above, confirmed is a filter, not proof, and a lesson goes live only after a pre-registered test or the owner's explicit decision.
 
+**An unknown lean counts for the limit too (owner 2026-12-10: «ναι, να μετρά και το άγνωστο beta για το όριο»).**
+A lesson whose lean cannot be read kept "collecting" forever. For example, a hold lesson leans its way only if it
+also does beta-adjusted, and a hold without beta has no such figure. Such a lesson now reaches the same 30 sessions
+and is then `not_confirmed` (`time_limit`, `lean_unknown`). The owner is asked, and the Jarvis card says the lean
+stayed unknown. Before the limit it still says "collecting": unknown is never read as a lean either way. Nothing is
+archived by itself. Tests: `tests/test_shadow_lessons.py`, `tests/test_jarvis_decisions.py`.
+
 ## 25. Owner's decisions, 2026-12-10: momentum_12_1, period P2, the long paused, four lessons
 
 («φτιαξε τωρα E1b, E4 και E5 το P2 που θελεις γραψε το στο p1. 3 ναι. και αυτο που λες», on

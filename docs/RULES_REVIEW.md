@@ -978,3 +978,93 @@ First read (dry run, 2026-12-05, the evaluation after that night's run):
 **Owner's decision, 2026-12-07 («Ναι, να συνεχίζουν»).** A paper-trading lesson with enough new results that does not come out again, but still leans its own way, is `same_direction`: it stays in shadow, goes on collecting and is never proposed for archiving. `not_confirmed` (the question to archive) is only for a lesson that leans the other way, or not at all; an unknown lean keeps collecting (`paper_learning.points_same_way`, every lesson family). "Confirmed" is as strict as before, so this only delays archiving, never eases acceptance. Jarvis's own loss rules keep their own standard (the loss rate after they entered shadow).
 
 **With a limit in time (owner 2026-12-07: «Ναι, 30 συνεδρίες»).** A `same_direction` lesson goes on collecting up to 30 sessions with a result of its own (`paper_learning.SAME_DIRECTION_MAX_DAYS`, three times the minimum; about six weeks for a lesson with results every day, later for a month hold, which counts from when it matures, or for a rare category). Then it is `not_confirmed` and the owner is asked; nothing is archived by itself, and the card says which lessons turned and which ran out of time. Looking again at every pass until the limit gives luck more chances, so more lessons are "confirmed" by chance than one look would give: as in the caution above, confirmed is a filter, not proof, and a lesson goes live only after a pre-registered test or the owner's explicit decision.
+
+## 25. Owner's decisions, 2026-12-10: momentum_12_1, period P2, the long paused, four lessons
+
+(«φτιαξε τωρα E1b, E4 και E5 το P2 που θελεις γραψε το στο p1. 3 ναι. και αυτο που λες», on
+`docs/MOMENTUM_12_1_REVIEW_2026-12.md`. Clarified the same day: P2 goes in the same file, from 2026-12-21; the pause
+starts on 2026-12-21.) Design: `docs/superpowers/specs/2026-12-10-momentum-p2-design.md`.
+
+**What the review found.**
+- The momentum long (265 trades, all closed the same day) lost 0.28 points a trade against SPY. Its entries came
+  after a median +1.36% rise from the open; from the entry to the close it made nothing. The same candidates, bought
+  at the open, did +0.36 a day over a week with the plan's stop/take.
+- The momentum short (58 trades) lost 1.22 points a trade, most of it on very-high-volatility names (−49.5 of −70.5).
+- Over five years neither side of the rule as written has a proven edge.
+
+**P1 is unchanged.** E1b, E4 and E5 are judged on 2026-12-29 as pre-registered. A test pins P1's fields.
+
+**Period P2 (pre-registered in `period_experiments.json`, `next_periods`).**
+- Window 2026-12-21 to 2027-01-22, judged on 2027-02-02.
+- Same yardstick as P1 (a fixed week), 15 sessions minimum, Holm over P2's three tests.
+- `period_experiments.py` judges every period on its own window. P1 keeps its output files; P2 writes
+  `period_experiments_P2_latest.*` and reads `not_started` before 2026-12-21.
+- The three tests:
+  - **P2-A1**: momentum long, the same-day hold against a week with the plan's stop/take (lean: the same day is
+    worse).
+  - **P2-A2**: the momentum long cell against every other candidate of the day (E1b's lesson; it backs the pause).
+  - **P2-B**: momentum short, `volatility = very_high` against the other known values (lean: worse).
+- The Giannis v2 half of the short filter is already pre-registered in `trader_v2_shadow.py` and is not repeated.
+- A filter on the market's volatility cannot be a period test: every candidate of a day shares the day's market,
+  so no day has both groups. It is taught as a lesson instead.
+
+**The long paused from 2026-12-21.**
+- `paper_session.shadow_only_strategies` gains `momentum_12_1:long`. Koulis leaves these candidates out with
+  `shadow_only_strategy`, and the ledger keeps measuring them in shadow.
+- The config key is in the release manifest, so the change waits on branch `claude/momentum-long-pause-p2` (tested)
+  and reaches `main` on 2026-12-19/20, after P1 ends. The manifest's period moves to P2 in the same change.
+- Jarvis check `momentum_long_pause` reminds from 2026-12-19.
+
+**Four lessons for Periklis, straight to shadow (§24), taught by Sokratis:**
+- `holding_class:periklis:momentum_12_1:long:week:atr_bracket`
+- `category:avoid:periklis:momentum_12_1:short:volatility=very_high`
+- `momentum_review:periklis:momentum_12_1:short:market_volatility` (weak; its own test)
+- `momentum_review:periklis:momentum_12_1:short:no_reentry_after_loss_10` (its own test)
+
+The lessons change no score, limit or order. Accepting one stays the owner's decision.
+
+## 26. Owner's decisions, 2026-12-10: high_52w_breakout, and holds and proposals judged beta-adjusted too
+
+("ναι και στα δύο"; review: `docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md`.)
+
+**The problem.** The shadow holds, the hold lessons and `trader_advice.py` measured only the excess over SPY. A stock
+with beta 0.45 "beats" a falling SPY with no edge. Live sample 2026-10-15..12-09: the month windows of the
+high_52w_breakout candidates had SPY at -3.8% on average. The candidates made +3.0 a month over SPY, but only +0.99
+[-0.77, +2.75] beta-adjusted. Two month-hold lessons were close to passing on that alone. In a rising market the
+bias turns the other way: it favours high-beta names, and shorts of low-beta names look worse.
+
+**The measure (no order changes; none of these files is in the release manifest).**
+- `holding_shadow.py` stores each record's beta to SPY (252 sessions before the entry, at least 120 daily returns,
+  else unknown) and `beta_excess_pct` = result − beta × SPY's move (a short: + beta × SPY's move). Rows stored before
+  this are completed on the next run; their excess is never rewritten. Unknown beta stays unknown, never 1 or 0.
+- `paper_learning.holding_proposals`: a longer hold or thesis exit is proposed only if it also wins by
+  `MARGIN_PCT` beta-adjusted, with `MIN_TRADES` records of known beta on each side. Shadow follow uses the same
+  rule. A hold lesson "leans its way" only if it also does so beta-adjusted.
+- `holding_shadow.category_findings` (holding by category): a finding also needs its difference to point the same
+  way beta-adjusted.
+- `sokratis_suggestions.load_ideas` carries the beta-adjusted 5-session and same-day figures. `trader_advice.py`
+  proves a proposal only if the pre-registered test (≥ 10 sessions, ≥ 0.5, Holm) passes on the excess over SPY
+  *and* again on the beta-adjusted yardstick, with its own Holm. Without beta a proposal cannot be proven.
+- The learning report shows the beta-adjusted mean next to the excess in the hold tables.
+
+**The two month-hold lessons of high_52w_breakout long are rejected**
+(`docs/decisions/lesson_decisions_2026-12-10.json`):
+`holding_class:periklis:high_52w_breakout:long:month:fixed` and `...:month:thesis`. Five years: +0.07 against the
+universe and −0.87 against a random entry of the same stock at 20 sessions. The strategy itself stays as it is (same
+day). No filter passed Holm out of sample.
+
+Tests: `tests/test_holding_shadow.py`, `tests/test_owner_notes_shadow.py`, `tests/test_trader_advice.py`,
+`tests/test_sokratis_suggestions.py`.
+
+**Beta check (the same day, after the high_52w analysis found the excess over SPY is not beta-adjusted).**
+- Momentum betas are close to 1, so little moves.
+- A fixed week beats the same day by only +0.12 beta-adjusted [−0.34, +0.58] (P2-A1 is a weak lean).
+- Inside the day, the very-high-volatility short candidates do not do worse than the rest: −0.20 [−1.77, +1.37]
+  beta-adjusted (P2-B is a weak lean).
+- About half of the healthcare shorts' loss is their low beta (0.51).
+- The pause rests on the real trades' loss and on the five-year lab, not on a better week.
+- Details: `docs/MOMENTUM_12_1_REVIEW_2026-12.md` §8.
+
+Branch with the pause: `claude/momentum-long-pause-p2` (1b879e4). The four lessons were recorded on 2026-12-10 in
+`data/market_intel.db`, in shadow: `lesson_630e77a651a544ef05821ac7`, `lesson_1e84312a1484981eba3a9df0`,
+`lesson_cdc667283768621a3a4f70e2`, `lesson_9871187fddc6dbd518b95a9d`.

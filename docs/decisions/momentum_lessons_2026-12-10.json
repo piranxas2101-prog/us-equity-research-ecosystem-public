@@ -1,0 +1,42 @@
+{
+  "schema": "ecosystem.lesson_items.v1",
+  "decided_by": "owner",
+  "decided_at": "2026-12-10",
+  "decision": "RULES_REVIEW section 25: the momentum_12_1 review's findings become shadow lessons that Sokratis teaches (\"3 ναι\"); recorded with paper_learning.record_lessons (task paper_trading, straight to shadow, section 24)",
+  "source": "docs/MOMENTUM_12_1_REVIEW_2026-12.md",
+  "items": [
+    {
+      "target_agent": "periklis",
+      "criterion_id": "holding_class:periklis:momentum_12_1:long:week:atr_bracket",
+      "proposed_change": "In periklis momentum_12_1 (long), a 12-1 month signal is not a same-day trade: hold about a week with the plan's stop/take, entered at the open, instead of entering after the confirmation candle and closing the same day.",
+      "support": 265,
+      "evidence": {"trades": 265, "mean_excess_pct": -0.28, "beat_spy_pct": 39, "median_open_to_entry_pct": 1.36,
+                   "median_entry_to_close_pct": 0.0, "candidates_week_atr_bracket_daily_mean_pct": 0.36,
+                   "window": "2026-10-15..2026-12-09", "period_test": "P2-A1"}
+    },
+    {
+      "target_agent": "periklis",
+      "criterion_id": "category:avoid:periklis:momentum_12_1:short:volatility=very_high",
+      "proposed_change": "In periklis momentum_12_1 (short), avoid candidates with volatility = very_high: high-volatility losers rebound hardest (Daniel & Moskowitz 2016; Barroso & Santa-Clara 2015).",
+      "support": 10,
+      "evidence": {"trades": 10, "mean_excess_pct": -4.95, "points": -49.5, "cell_points": -70.5,
+                   "five_year_lab": "no top-third volatility + low Giannis v2: worst month -4.3 vs -8.8",
+                   "window": "2026-10-15..2026-12-09", "period_test": "P2-B"}
+    },
+    {
+      "target_agent": "periklis",
+      "criterion_id": "momentum_review:periklis:momentum_12_1:short:market_volatility",
+      "proposed_change": "In periklis momentum_12_1 (short), open fewer shorts when the market itself is volatile (SPY's 6-month volatility above its median): momentum crashes come from the short side in such markets. Weak evidence: five years +0.89 vs -0.36 a month, not significant, and the paper shorts so far lean the other way.",
+      "support": 49,
+      "evidence": {"months": 49, "calm_market_month_pct": 0.89, "volatile_market_month_pct": -0.36,
+                   "note": "cannot be a period test: every candidate of a day shares the day's market"}
+    },
+    {
+      "target_agent": "periklis",
+      "criterion_id": "momentum_review:periklis:momentum_12_1:short:no_reentry_after_loss_10",
+      "proposed_change": "In periklis momentum_12_1 (short), do not short the same name again for 10 sessions after a losing exit (scaled stop, market shock or weaker fundamentals): CRMD was shorted three times in 11 days for -33.9 points.",
+      "support": 3,
+      "evidence": {"example": "CRMD 2026-11-06 / 11-13 / 11-17: -5.8, -9.1, -19.0"}
+    }
+  ]
+}

@@ -25,6 +25,11 @@ Nothing here changes a score, limit, order or lesson status; a passed lesson is 
 
     python period_experiments.py                 # the period's window, as pre-registered
     python period_experiments.py --baseline      # the same test on the sessions before the period (in sample)
+
+Next periods (owner 2026-12-10, RULES_REVIEW section 25): ``next_periods`` in the same file pre-registers the periods
+that follow, each with the shape of the top-level period (its own window, yardstick, experiments and Holm family). The
+top-level period stays where it was, so its pre-registration and its output files (read by Jarvis) are unchanged; a
+next period is written to ``period_experiments_<id>_latest.*`` and is ``not_started`` before its first session.
 """
 from __future__ import annotations
 
@@ -49,8 +54,32 @@ KINDS = {"cell_vs_book", "tag_in_cell", "hold_in_cell"}
 UNKNOWN = {None, "", "unknown"}
 
 
+PERIOD_KEYS = ("period", "yardstick", "min_sessions", "alpha", "correction", "experiments")
+
+
 def load_config(path: Path = CONFIG) -> dict[str, Any]:
     config = json.loads(path.read_text(encoding="utf-8-sig"))
+    blocks = period_configs(config)
+    ids = [exp["id"] for block in blocks for exp in block["experiments"]]
+    if len(ids) != len(set(ids)):
+        raise ValueError("an experiment id repeats across the periods")
+    if len({block["period"]["id"] for block in blocks}) != len(blocks):
+        raise ValueError("a period id repeats")
+    for block in blocks:
+        _check_period(block)
+    for before, after in zip(blocks, blocks[1:]):
+        if date.fromisoformat(after["period"]["start"]) <= date.fromisoformat(before["period"]["end"]):
+            raise ValueError(f"period {after['period']['id']} must start after {before['period']['id']} ends")
+    return config
+
+
+def period_configs(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """The top-level period and every next period, each as a standalone period config ``judge`` accepts."""
+    first = {k: config[k] for k in PERIOD_KEYS if k in config}
+    return [first, *[dict(block) for block in config.get("next_periods") or []]]
+
+
+def _check_period(config: dict[str, Any]) -> None:
     period = config["period"]
     start, end, judge = (date.fromisoformat(period[k]) for k in ("start", "end", "judge_date"))
     if not start <= end < judge:
@@ -72,7 +101,6 @@ def load_config(path: Path = CONFIG) -> dict[str, Any]:
                 raise ValueError(f"experiment {exp['id']}: hold_in_cell needs two different holds")
         if exp.get("judge_date") and date.fromisoformat(exp["judge_date"]) <= end:
             raise ValueError(f"experiment {exp['id']}: its judge_date must come after the period's end")
-    return config
 
 
 def measure(spec: dict[str, Any]) -> tuple[str, str]:
@@ -176,6 +204,16 @@ def holm(pvalues: dict[str, float | None]) -> dict[str, float | None]:
     return out
 
 
+def not_started(config: dict[str, Any]) -> dict[str, Any]:
+    """A pre-registered period whose first session has not come: nothing is measured or counted yet."""
+    return {"schema": "ecosystem.period_experiments_result.v1", "generated_at": datetime.now(timezone.utc).isoformat(),
+            "period": config["period"], "window": {"start": config["period"]["start"], "end": config["period"]["end"]},
+            "baseline": False, "yardstick": config["yardstick"], "min_sessions": config["min_sessions"],
+            "alpha": config["alpha"], "verdict": "not_started",
+            "experiments": [{"id": e["id"], "title": e["title"], "lesson_ids": e["lesson_ids"], "lean": e["lean"],
+                             "kind": e["kind"], "verdict": "not_started"} for e in config["experiments"]]}
+
+
 def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, start: date, end: date,
           baseline: bool = False) -> dict[str, Any]:
     window = [r for r in rows if start.isoformat() <= r["session_date"] <= end.isoformat()]
@@ -219,7 +257,7 @@ def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, st
             "experiments": results}
 
 
-VERDICT_GR = {"baseline": "—", "collecting": "μαζεύει δείγμα", "passed": "πέρασε", "failed": "δεν πέρασε",
+VERDICT_GR = {"not_started": "δεν ξεκίνησε", "baseline": "—", "collecting": "μαζεύει δείγμα", "passed": "πέρασε", "failed": "δεν πέρασε",
               "insufficient_sample": "λίγο δείγμα (μία παράταση: απόφαση του ιδιοκτήτη)"}
 
 
@@ -234,6 +272,9 @@ def markdown(result: dict[str, Any]) -> str:
              "| Πείραμα | Συνεδρίες | Μέση διαφορά/μέρα | Μέρες προς το δίδαγμα | p | p Holm | Ετυμηγορία |",
              "|---|---:|---:|---:|---:|---:|---|"]
     for e in result["experiments"]:
+        if e["verdict"] == "not_started":
+            lines.append(f"| {e['id']} {e['title']} | — | — | — | — | — | {VERDICT_GR['not_started']} |")
+            continue
         lines.append(f"| {e['id']} {e['title']} | {e['sessions']} | {e['mean_daily_difference_pct']} | "
                      f"{e['days_in_lesson_direction']} | {e['p_one_sided']} | {e['p_holm']} | "
                      f"{VERDICT_GR[e['verdict']]} |")
@@ -251,20 +292,25 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     config = load_config(root / CONFIG.name)
     today = date.fromisoformat(args.today) if args.today else datetime.now(NEW_YORK).date()
-    rows = load_rows(args.db or root / "data" / DB.name, measures(config))
-    start, end = date.fromisoformat(config["period"]["start"]), date.fromisoformat(config["period"]["end"])
-    if args.baseline:
-        start, end = date.min, date.fromordinal(start.toordinal() - 1)
-    result = judge(config, rows, today=today, start=start, end=end, baseline=args.baseline)
+    blocks = period_configs(config)
+    rows = load_rows(args.db or root / "data" / DB.name, set().union(*(measures(b) for b in blocks)))
     out_json = root / OUT_JSON.relative_to(ROOT)
     out_md = root / OUT_MD.relative_to(ROOT)
-    if args.baseline:
-        out_json = out_json.with_name("period_experiments_baseline.json")
-        out_md = out_md.with_name("period_experiments_baseline.md")
     out_json.parent.mkdir(parents=True, exist_ok=True)
-    out_json.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    out_md.write_text(markdown(result), encoding="utf-8")
-    print(f"PERIOD {result['verdict']} " + " ".join(f"{e['id']}={e['verdict']}" for e in result["experiments"]))
+    for index, block in enumerate(blocks):
+        if args.baseline and index:
+            break  # the baseline is the first period's in-sample check only
+        start, end = date.fromisoformat(block["period"]["start"]), date.fromisoformat(block["period"]["end"])
+        if args.baseline:
+            start, end = date.min, date.fromordinal(start.toordinal() - 1)
+        result = (not_started(block) if index and today < start
+                  else judge(block, rows, today=today, start=start, end=end, baseline=args.baseline))
+        name = "period_experiments_baseline" if args.baseline else (
+            "period_experiments_latest" if not index else f"period_experiments_{block['period']['id']}_latest")
+        out_json.with_name(f"{name}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        out_md.with_name(f"{name}.md").write_text(markdown(result), encoding="utf-8")
+        print(f"PERIOD {block['period']['id']} {result['verdict']} "
+              + " ".join(f"{e['id']}={e['verdict']}" for e in result["experiments"]))
     return 0
 
 

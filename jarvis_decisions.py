@@ -42,12 +42,14 @@ def lesson_action(lesson_ids: list[str], to: str) -> dict[str, Any]:
 
 
 def period_lesson_ids(root: Path) -> set[str]:
-    """The lessons the current measurement period judges (they are not judged again by the older follow)."""
+    """The lessons the measurement periods judge - the current one and the pre-registered next ones (owner
+    2026-12-10, ``next_periods``) - so they are not judged again by the older follow."""
     try:
         config = json.loads((root / PERIOD_CONFIG).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return set()
-    return {str(i) for e in config.get("experiments") or [] for i in e.get("lesson_ids") or []}
+    blocks = [config, *(config.get("next_periods") or [])]
+    return {str(i) for block in blocks for e in block.get("experiments") or [] for i in e.get("lesson_ids") or []}
 
 
 def period_proposals(root: Path) -> list[Proposal]:

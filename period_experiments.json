@@ -72,5 +72,55 @@
       "tag": "results_growth_bucket", "value": "0..10%",
       "lean": "worse"
     }
+  ],
+  "next_periods": [
+    {
+      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over P2's three tests only.",
+      "period": {
+        "id": "P2",
+        "start": "2026-12-21",
+        "end": "2027-01-22",
+        "judge_date": "2027-02-02"
+      },
+      "yardstick": {
+        "holding_class": "week",
+        "rule": "fixed",
+        "description": "excess over SPY of a fixed 5-session hold from paper_holding_shadows, the same measure for every candidate (traded or not)"
+      },
+      "min_sessions": 15,
+      "alpha": 0.05,
+      "correction": "holm",
+      "experiments": [
+        {
+          "id": "P2-A1",
+          "title": "Periklis momentum_12_1 long: ίδια μέρα αντί για εβδομάδα με stop/take",
+          "note": "the same-day hold of a 12-1 month signal against a week with the plan's stop/take. In sample (2026-10-15..12-09, every candidate from the open): same day +0.10, a fixed week +0.22, week minus same day +0.11 [-0.38, +0.60] against SPY and +0.12 [-0.34, +0.58] beta-adjusted (mean beta 0.9): a weak lean, not a finding",
+          "lesson_ids": ["lesson_630e77a651a544ef05821ac7"],
+          "kind": "hold_in_cell",
+          "agent": "periklis", "playbook": "momentum_12_1", "direction": "long",
+          "short": {"holding_class": "day", "rule": "fixed"},
+          "long": {"holding_class": "week", "rule": "atr_bracket"},
+          "lean": "worse"
+        },
+        {
+          "id": "P2-A2",
+          "title": "Periklis momentum_12_1 long έναντι όλων των άλλων υποψηφίων (στηρίζει την παύση)",
+          "lesson_ids": ["lesson_6848d767151663163d23ba2e"],
+          "kind": "cell_vs_book",
+          "agent": "periklis", "playbook": "momentum_12_1", "direction": "long",
+          "lean": "worse"
+        },
+        {
+          "id": "P2-B",
+          "title": "Periklis momentum_12_1 short: απόφυγε την πολύ υψηλή μεταβλητότητα",
+          "note": "paper 2026-10-15..12-09: the 10 very_high short trades lost 49.5 of the cell's 70.5 points; five-year lab: no top-third volatility halves the worst month. But the candidates do not show it: inside the day very_high minus the rest +0.09 [-1.49, +1.67] against SPY, -0.20 [-1.77, +1.37] beta-adjusted (week hold, 34 sessions). A test with a weak in-sample lean. The Giannis v2 half is already pre-registered in trader_v2_shadow.py (not repeated here).",
+          "lesson_ids": ["lesson_1e84312a1484981eba3a9df0"],
+          "kind": "tag_in_cell",
+          "agent": "periklis", "playbook": "momentum_12_1", "direction": "short",
+          "tag": "volatility", "value": "very_high",
+          "lean": "worse"
+        }
+      ]
+    }
   ]
 }

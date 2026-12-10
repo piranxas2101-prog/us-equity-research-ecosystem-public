@@ -180,5 +180,91 @@ class PeriodExperimentsTests(unittest.TestCase):
             self.assertEqual(base["verdict"], "baseline")
 
 
+    # ----- next periods (owner 2026-12-10, RULES_REVIEW section 25) -----
+
+    P1_FROZEN = {"id": "P1", "start": "2026-11-23", "end": "2026-12-18", "judge_date": "2026-12-29"}
+
+    def test_p1_block_unchanged_and_p2_registered(self) -> None:
+        cfg = pe.load_config(ROOT / "period_experiments.json")
+        self.assertEqual(cfg["period"], self.P1_FROZEN)
+        self.assertEqual([e["id"] for e in cfg["experiments"]], ["E1a", "E1b", "E2", "E3", "E4", "E5"])
+        p1, p2 = pe.period_configs(cfg)
+        self.assertEqual(p1["experiments"], cfg["experiments"])
+        self.assertEqual(p2["period"], {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
+                                        "judge_date": "2027-02-02"})
+        self.assertEqual((p2["min_sessions"], p2["alpha"], p2["correction"]), (15, 0.05, "holm"))
+        self.assertEqual(pe.measure(p2["yardstick"]), WEEK)
+        exps = {e["id"]: e for e in p2["experiments"]}
+        self.assertEqual(set(exps), {"P2-A1", "P2-A2", "P2-B"})
+        self.assertEqual((exps["P2-A1"]["short"], exps["P2-A1"]["long"], exps["P2-A1"]["lean"]),
+                         ({"holding_class": "day", "rule": "fixed"}, {"holding_class": "week", "rule": "atr_bracket"},
+                          "worse"))
+        self.assertEqual((exps["P2-B"]["direction"], exps["P2-B"]["tag"], exps["P2-B"]["value"]),
+                         ("short", "volatility", "very_high"))
+        self.assertEqual(pe.measures(p2), {WEEK, ("day", "fixed"), ("week", "atr_bracket")})
+
+    def test_next_periods_refused_when_ids_repeat_or_windows_overlap(self) -> None:
+        nxt = {**config({**TAG, "id": "N"}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
+                                                        "judge_date": "2027-02-02"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            for bad in ({**config(TAG), "next_periods": [{**nxt, "experiments": [TAG]}]},  # id T in both
+                        {**config(TAG), "next_periods": [{**nxt, "period": {**nxt["period"], "start": "2026-12-18"}}]},
+                        {**config(TAG), "next_periods": [{**nxt, "period": {**nxt["period"], "id": "P"}}]}):
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    pe.load_config(path)
+            path.write_text(json.dumps({**config(TAG), "next_periods": [nxt]}), encoding="utf-8")
+            self.assertEqual(len(pe.period_configs(pe.load_config(path))), 2)
+
+    def test_next_period_judged_on_its_own_window_with_its_own_holm(self) -> None:
+        nxt = {**config({**TAG, "id": "N"}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
+                                                        "judge_date": "2027-02-02"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "period_experiments.json").write_text(
+                json.dumps({**config(TAG, BOOK), "next_periods": [nxt]}), encoding="utf-8")
+            self.assertEqual(pe.main(["--root", str(root), "--today", "2026-12-10"]), 0)
+            out = root / "output" / "paper_learning"
+            first = json.loads((out / "period_experiments_latest.json").read_text(encoding="utf-8"))
+            second = json.loads((out / "period_experiments_P2_latest.json").read_text(encoding="utf-8"))
+            self.assertEqual((first["period"]["id"], len(first["experiments"])), ("P", 2))
+            self.assertEqual((second["verdict"], [e["verdict"] for e in second["experiments"]]),
+                             ("not_started", ["not_started"]))
+            self.assertTrue((out / "period_experiments_P2_latest.md").exists())
+        # judged inside its own window only: sessions of the first period do not count, m = its own experiments
+        rows = [r for d in days(18) for r in (row(d, -2.0 - d % 3, cap="mega"), row(d, 1.0))]
+        later = [{**r, "session_date": "2027-01-%02d" % int(r["session_date"][-2:])} for r in rows]
+        result = pe.judge(nxt, rows + later, today=date(2027, 2, 2), start=date(2026, 12, 21), end=date(2027, 1, 22))
+        self.assertEqual(result["experiments"][0]["sessions"], 18)
+        self.assertEqual(result["experiments"][0]["verdict"], "passed")
+        alone = pe.judge(config(TAG), later, today=date(2027, 2, 2), start=date(2026, 12, 21), end=date(2027, 1, 22))
+        self.assertEqual(result["experiments"][0]["p_holm"], alone["experiments"][0]["p_holm"])
+
+    def test_the_first_period_result_is_the_same_with_or_without_next_periods(self) -> None:
+        cfg = pe.load_config(ROOT / "period_experiments.json")
+        plain = {k: v for k, v in cfg.items() if k != "next_periods"}
+        rows = [r for d in days(18) for r in (row(d, -2.0 - d % 3, cap="mega"), row(d, 1.0))]
+        kwargs = {"today": date(2026, 12, 29), "start": date(2026, 11, 23), "end": date(2026, 12, 18)}
+        strip = lambda res: [{k: v for k, v in e.items()} for e in res["experiments"]]  # noqa: E731
+        self.assertEqual(strip(pe.judge(pe.period_configs(cfg)[0], rows, **kwargs)), strip(pe.judge(plain, rows, **kwargs)))
+
+    def test_jarvis_leaves_next_period_lessons_to_their_test(self) -> None:
+        import jarvis_decisions
+
+        ids = jarvis_decisions.period_lesson_ids(ROOT)
+        self.assertIn("lesson_f4019a11aca913eba87adc8a", ids)  # P1 E4
+        self.assertIn("lesson_630e77a651a544ef05821ac7", ids)  # P2-A1
+        self.assertIn("lesson_1e84312a1484981eba3a9df0", ids)  # P2-B
+
+    def test_jarvis_reminds_to_pause_momentum_long_after_p1(self) -> None:
+        import jarvis_checks
+
+        check = next(c for c in jarvis_checks.load_registry(ROOT / "jarvis_checks.json")
+                     if c["id"] == "momentum_long_pause")
+        self.assertEqual(check["due"], {"kind": "after_date", "date": "2026-12-19"})
+        self.assertFalse(jarvis_checks.is_due(check, today=date(2026, 12, 18), is_saturday_nightly=False, sessions_since=lambda _d: 0))
+        self.assertTrue(jarvis_checks.is_due(check, today=date(2026, 12, 19), is_saturday_nightly=False, sessions_since=lambda _d: 0))
+
 if __name__ == "__main__":
     unittest.main()

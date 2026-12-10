@@ -70,7 +70,26 @@ def load_config(path: Path = CONFIG) -> dict[str, Any]:
     for before, after in zip(blocks, blocks[1:]):
         if date.fromisoformat(after["period"]["start"]) <= date.fromisoformat(before["period"]["end"]):
             raise ValueError(f"period {after['period']['id']} must start after {before['period']['id']} ends")
+    _check_repeats(blocks)
     return config
+
+
+def _check_repeats(blocks: list[dict[str, Any]]) -> None:
+    """A lesson measured again in a later period (code review 2026-12-10: E1b's lesson in P2-A2) is allowed only when
+    that experiment names the earlier one it repeats (``repeats``), which must hold the lesson; Jarvis then changes no
+    status on the earlier verdict (``jarvis_decisions.period_proposals``)."""
+    owner: dict[str, str] = {}  # lesson -> the earlier period's experiment that holds it
+    for block in blocks:
+        here: dict[str, str] = {}
+        for exp in block["experiments"]:
+            earlier = {owner[i] for i in exp["lesson_ids"] if i in owner}
+            declared = exp.get("repeats")
+            if earlier and declared not in earlier:
+                raise ValueError(f"experiment {exp['id']}: a lesson of {sorted(earlier)} needs \"repeats\" naming it")
+            if declared is not None and declared not in earlier:
+                raise ValueError(f"experiment {exp['id']}: repeats {declared!r}, which holds none of its lessons")
+            here.update({i: exp["id"] for i in exp["lesson_ids"]})
+        owner.update(here)
 
 
 def period_configs(config: dict[str, Any]) -> list[dict[str, Any]]:

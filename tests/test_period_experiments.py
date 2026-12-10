@@ -204,7 +204,7 @@ class PeriodExperimentsTests(unittest.TestCase):
         self.assertEqual(pe.measures(p2), {WEEK, ("day", "fixed"), ("week", "atr_bracket")})
 
     def test_next_periods_refused_when_ids_repeat_or_windows_overlap(self) -> None:
-        nxt = {**config({**TAG, "id": "N"}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
+        nxt = {**config({**TAG, "id": "N", "lesson_ids": ["n1"]}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
                                                         "judge_date": "2027-02-02"}}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.json"
@@ -218,7 +218,7 @@ class PeriodExperimentsTests(unittest.TestCase):
             self.assertEqual(len(pe.period_configs(pe.load_config(path))), 2)
 
     def test_next_period_judged_on_its_own_window_with_its_own_holm(self) -> None:
-        nxt = {**config({**TAG, "id": "N"}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
+        nxt = {**config({**TAG, "id": "N", "lesson_ids": ["n1"]}), "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22",
                                                         "judge_date": "2027-02-02"}}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -265,6 +265,44 @@ class PeriodExperimentsTests(unittest.TestCase):
         self.assertEqual(check["due"], {"kind": "after_date", "date": "2026-12-19"})
         self.assertFalse(jarvis_checks.is_due(check, today=date(2026, 12, 18), is_saturday_nightly=False, sessions_since=lambda _d: 0))
         self.assertTrue(jarvis_checks.is_due(check, today=date(2026, 12, 19), is_saturday_nightly=False, sessions_since=lambda _d: 0))
+
+
+    def test_a_lesson_in_two_periods_must_say_which_experiment_it_repeats(self) -> None:
+        # code review 2026-12-10: E1b's lesson is measured again in P2-A2; only a declared repeat is allowed
+        nxt = {**config({**BOOK, "id": "N", "lesson_ids": ["l1"]}),
+               "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22", "judge_date": "2027-02-02"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            for repeats in (None, "B", "N"):  # undeclared, an experiment without the lesson, itself
+                exp = {**nxt["experiments"][0], **({"repeats": repeats} if repeats else {})}
+                path.write_text(json.dumps({**config(TAG, BOOK), "next_periods": [{**nxt, "experiments": [exp]}]}),
+                                encoding="utf-8")
+                with self.assertRaises(ValueError, msg=repeats):
+                    pe.load_config(path)
+            exp = {**nxt["experiments"][0], "repeats": "T"}
+            path.write_text(json.dumps({**config(TAG, BOOK), "next_periods": [{**nxt, "experiments": [exp]}]}),
+                            encoding="utf-8")
+            self.assertEqual(len(pe.period_configs(pe.load_config(path))), 2)
+        real = {e["id"]: e for b in pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))
+                for e in b["experiments"]}
+        self.assertEqual(real["P2-A2"]["repeats"], "E1b")
+
+    def test_the_pause_reminder_ends_once_the_pause_is_in_the_config(self) -> None:
+        # code review 2026-12-10: an after_date reminder stayed due after its work was merged
+        import jarvis_checks
+
+        check = next(c for c in jarvis_checks.load_registry(ROOT / "jarvis_checks.json")
+                     if c["id"] == "momentum_long_pause")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(jarvis_checks.is_done(check, root=root))  # no config: unknown, still reminds
+            (root / "scanner_config.json").write_text(json.dumps(
+                {"paper_session": {"shadow_only_strategies": ["gap_fade:long"]}}), encoding="utf-8")
+            self.assertFalse(jarvis_checks.is_done(check, root=root))
+            (root / "scanner_config.json").write_text(json.dumps(
+                {"paper_session": {"shadow_only_strategies": ["gap_fade:long", "momentum_12_1:long"]}}),
+                encoding="utf-8")
+            self.assertTrue(jarvis_checks.is_done(check, root=root))
 
 if __name__ == "__main__":
     unittest.main()

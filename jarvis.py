@@ -110,7 +110,7 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
         results = []
         for check in jarvis_checks.load_registry(root / "jarvis_checks.json"):
             if not jarvis_checks.is_due(check, today=day, is_saturday_nightly=is_saturday_nightly(kind, day),
-                                        sessions_since=since):
+                                        sessions_since=since) or jarvis_checks.is_done(check, root=root):
                 continue
             result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline)
             results.append(result)
@@ -306,8 +306,7 @@ def _withdrawals(root: Path, sections: dict[str, Any],
         seen = {str(i["lesson_id"]) for i in evaluation.get("shadow_follow") or [] if i.get("lesson_id")}
         out.append(("paper_learning", seen, ready.get("paper_learning", set())))
         out.append((LESSON_GROUP_SOURCE, None, ready.get(LESSON_GROUP_SOURCE, set())))
-    period = jarvis_health.read_json(root / jarvis_decisions.PERIOD_OUTPUT) or {}
-    if period.get("verdict") == "judged" and not period.get("baseline"):  # its ten places change with the verdicts
+    if jarvis_decisions.judged_period(root) is not None:  # its ten places change with the verdicts
         out.append(("next_period", None, ready.get("next_period", set())))
     if "steps" in (sections.get("nightly") or {}):
         out.append(("run", None, ready.get("run", set())))

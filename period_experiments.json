@@ -106,6 +106,7 @@
           "id": "P2-A2",
           "title": "Periklis momentum_12_1 long έναντι όλων των άλλων υποψηφίων (στηρίζει την παύση)",
           "lesson_ids": ["lesson_6848d767151663163d23ba2e"],
+          "repeats": "E1b",
           "kind": "cell_vs_book",
           "agent": "periklis", "playbook": "momentum_12_1", "direction": "long",
           "lean": "worse"

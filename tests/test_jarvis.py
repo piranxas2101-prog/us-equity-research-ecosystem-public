@@ -143,6 +143,18 @@ class PassTests(unittest.TestCase):
             jarvis.main(["after-session", "--root", str(self.root), "--today", "2026-11-16"])
         self.assertEqual(calls, [True, False])
 
+    def test_a_reminder_whose_work_is_in_place_is_not_due(self):
+        # code review 2026-12-10: momentum_long_pause stayed due after the pause was merged
+        check = {"id": "pause", "title": "merge it", "due": {"kind": "after_date", "date": "2026-12-19"},
+                 "done_when": {"file": "scanner_config.json", "path": "paper_session.shadow_only_strategies",
+                               "contains": "momentum_12_1:long"}, "producer": None, "output": None}
+        self.write("jarvis_checks.json", {"checks": [check]})
+        ids = lambda: [r["id"] for r in jarvis._checks(self.root, kind="after-session", day=date(2026, 12, 21),  # noqa: E731
+                                                       python="py", deadline=0.0, since=lambda _d: 0)[0]["results"]]
+        self.assertEqual(ids(), ["pause"])
+        self.write("scanner_config.json", {"paper_session": {"shadow_only_strategies": ["momentum_12_1:long"]}})
+        self.assertEqual(ids(), [])
+
     def test_saturday_nightly_runs_weekly_checks(self):
         self.assertTrue(jarvis.is_saturday_nightly("after-nightly", date(2026, 11, 21)))
         self.assertFalse(jarvis.is_saturday_nightly("after-session", date(2026, 11, 21)))

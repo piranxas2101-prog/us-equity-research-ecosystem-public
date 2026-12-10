@@ -61,7 +61,26 @@ def load_registry(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"check {cid}: producer {producer!r} is not in the allow-list")
         if (check.get("due") or {}).get("kind") not in DUE_KINDS:
             raise ValueError(f"check {cid}: unknown due kind")
+        done = check.get("done_when")
+        if done is not None and not (isinstance(done, dict) and done.get("file") and done.get("path")
+                                     and done.get("contains")):
+            raise ValueError(f"check {cid}: done_when needs file, path and contains")
     return checks
+
+
+def is_done(check: dict[str, Any], *, root: Path) -> bool:
+    """A reminder whose work is already in place (code review 2026-12-10: ``momentum_long_pause`` stayed due after the
+    pause was merged): ``done_when`` names a JSON file of the repo, a dotted path in it and a value the list there
+    contains. A file or a path that cannot be read is unknown: the reminder stays."""
+    done = check.get("done_when")
+    if not done:
+        return False
+    try:
+        payload = json.loads((root / str(done["file"])).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    value = _dig(payload, str(done["path"]))
+    return isinstance(value, list) and done["contains"] in value
 
 
 def is_due(check: dict[str, Any], *, today: date, is_saturday_nightly: bool,

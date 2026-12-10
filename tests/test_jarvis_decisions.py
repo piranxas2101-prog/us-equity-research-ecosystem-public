@@ -222,6 +222,54 @@ class DecisionsTests(unittest.TestCase):
         (done,) = jd.apply_approved(self.root)
         self.assertEqual((done["result"], self.status(lesson)), ("applied", "archived"))
 
+    def two_periods(self, *, p1_lessons=("L",), p2_lessons=("L",)) -> None:
+        """P1 with E1b, and P2 pre-registered beside it (owner 2026-12-10), as in period_experiments.json."""
+        self.write("period_experiments.json", {
+            "period": {"id": "P1"}, "experiments": [{"id": "E1b", "lesson_ids": list(p1_lessons)}],
+            "next_periods": [{"period": {"id": "P2"}, "experiments": [
+                {"id": "P2-A2", "lesson_ids": list(p2_lessons), "repeats": "E1b"}]}]})
+
+    def test_a_p1_verdict_on_a_lesson_p2_measures_again_changes_no_status(self) -> None:
+        # code review 2026-12-10: E1b and P2-A2 hold the same lesson; a yes on 2026-12-29 must not reject it in P2
+        self.two_periods()
+        for verdict in ("failed", "passed", "insufficient_sample"):
+            self.write(str(jd.PERIOD_OUTPUT), {"period": {"id": "P1"}, "verdict": "judged", "experiments": [
+                {**EXP, "id": "E1b", "lesson_ids": ["L"], "verdict": verdict}]})
+            (got,) = [p for p in jd.period_proposals(self.root) if p.source == "period_experiment"]
+            self.assertNotIn("action", got.evidence, verdict)
+            self.assertEqual(got.evidence["remeasured_in"], ["P2"], verdict)
+            self.assertIn("P2", got.change, verdict)
+
+    def test_a_p1_failure_still_rejects_the_lessons_no_later_period_holds(self) -> None:
+        self.two_periods(p1_lessons=("L", "M"))
+        self.write(str(jd.PERIOD_OUTPUT), {"period": {"id": "P1"}, "verdict": "collecting", "experiments": [
+            {**EXP, "id": "E1b", "lesson_ids": ["L", "M"], "verdict": "failed"}]})
+        (got,) = jd.period_proposals(self.root)
+        self.assertEqual(got.evidence["action"], jd.lesson_action(["M"], "rejected"))
+        self.assertEqual(got.evidence["remeasured_in"], ["P2"])
+
+    def test_the_next_periods_verdicts_reach_jarvis(self) -> None:
+        # code review 2026-12-10: P2 writes period_experiments_P2_latest.json; Jarvis read only P1's file
+        self.two_periods(p2_lessons=("N",))
+        p2 = jd.PERIOD_OUTPUT.with_name("period_experiments_P2_latest.json")
+        self.write(str(p2), {"period": {"id": "P2"}, "verdict": "judged", "experiments": [
+            {**EXP, "id": "P2-A2", "lesson_ids": ["N"], "verdict": "failed"}]})
+        got = {p.source_key: p for p in jd.period_proposals(self.root) if p.source == "period_experiment"}
+        self.assertEqual(sorted(got), ["P2:P2-A2"])
+        self.assertEqual(got["P2:P2-A2"].evidence["action"], jd.lesson_action(["N"], "rejected"))
+        self.assertEqual(got["P2:P2-A2"].evidence["file"], str(p2).replace("\\", "/"))
+        self.assertIn(("next_period", None, set()), jarvis._withdrawals(self.root, {}, []))
+
+    def test_after_p1_the_next_period_places_go_past_the_pre_registered_p2(self) -> None:
+        # code review 2026-12-10: P2 is pre-registered and runs from 2026-12-21; a yes must not change it
+        self.two_periods()
+        lesson = self.lesson("outside")
+        self.write(str(jd.PERIOD_OUTPUT), {"period": {"id": "P1"}, "verdict": "judged", "experiments": []})
+        (got,) = [p for p in jd.period_proposals(self.root) if p.source == "next_period"]
+        self.assertEqual(got.source_key, f"P1:{lesson}")
+        self.assertIn("μετά το P2", got.change)
+        self.assertEqual(got.evidence["for_period_after"], "P2")
+
     def test_next_period_places_that_changed_leave_the_page(self) -> None:
         self.write(str(jd.PERIOD_OUTPUT), {"verdict": "judged", "period": {"id": "P1"}})
         self.assertIn(("next_period", None, set()), jarvis._withdrawals(self.root, {}, []))

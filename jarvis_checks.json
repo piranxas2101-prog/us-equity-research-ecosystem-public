@@ -317,6 +317,11 @@
         "kind": "after_date",
         "date": "2026-12-19"
       },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "momentum_12_1:long"
+      },
       "producer": null,
       "output": null
     }

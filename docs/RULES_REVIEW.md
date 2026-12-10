@@ -1076,3 +1076,21 @@ Tests: `tests/test_holding_shadow.py`, `tests/test_owner_notes_shadow.py`, `test
 Branch with the pause: `claude/momentum-long-pause-p2` (1b879e4). The four lessons were recorded on 2026-12-10 in
 `data/market_intel.db`, in shadow: `lesson_630e77a651a544ef05821ac7`, `lesson_1e84312a1484981eba3a9df0`,
 `lesson_cdc667283768621a3a4f70e2`, `lesson_9871187fddc6dbd518b95a9d`.
+
+**Code review 2026-12-10 (debug session): the way from P1 to P2 in Jarvis.** The decisions above are untouched.
+Fixed around them:
+- **One lesson in two periods.** E1b (P1) and P2-A2 hold the same lesson. Before the fix, Jarvis's card on E1b's
+  verdict (2026-12-29) carried "reject" (failed), "make it live" (passed) or "one extension" (too few sessions), all
+  while P2 measures that lesson. Now a P1 verdict on a lesson a later pre-registered period measures again carries no
+  status change. The card says "measured again in P2". The registry refuses a lesson in two periods unless the later
+  experiment names the one it repeats (`"repeats": "E1b"` on P2-A2, `period_experiments._check_repeats`).
+- **P2's verdicts reach Jarvis.** Before the fix, Jarvis read only `period_experiments_latest.json` (P1), so on
+  2027-02-02 P2's verdicts would have given no card. It now reads every period's file
+  (`jarvis_decisions.period_results`).
+- **Next-period cards go past P2.** Before the fix, after P1 is judged Jarvis offered ten lessons "for the next
+  period". The next period is P2, pre-registered and running since 2026-12-21, so a yes would have changed it inside
+  its window. The cards now say "for the period after P2" (`for_period_after`).
+- **The pause reminder ends.** `momentum_long_pause` stops coming due once `scanner_config.json` lists
+  `momentum_12_1:long` as shadow only (`done_when` in `jarvis_checks.json`).
+
+Tests: `tests/test_jarvis_decisions.py`, `tests/test_period_experiments.py`, `tests/test_jarvis.py`.

@@ -41,6 +41,51 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(short["exit_price"], 96.0)                               # target 96 touched on day 3
 
 
+def closes_frame(closes, start="2026-10-12"):
+    return frame(list(closes), [c + 1 for c in closes], [c - 1 for c in closes], list(closes), start)
+
+
+class Sma5Tests(unittest.TestCase):
+    """The Connors exit (owner 2026-12-10, docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md): out at the first close beyond
+    the 5-day average in the position's favour, at most SMA5_MAX_SESSIONS sessions."""
+
+    def test_sma5_long_exits_first_close_above_average(self):
+        f = closes_frame([10, 10, 10, 10, 10, 9, 9.5, 10.6] + [10] * 10)
+        out = hs.hold_sma5(f, f.index[5].date(), "long")
+        self.assertEqual((out["sessions_held"], out["exit_price"]), (3, 10.6))
+
+    def test_sma5_short_can_exit_on_entry_day(self):
+        f = closes_frame([10, 10, 10, 10, 10, 9] + [9] * 10)
+        out = hs.hold_sma5(f, f.index[5].date(), "short")
+        self.assertEqual((out["sessions_held"], out["exit_price"]), (1, 9.0))
+
+    def test_sma5_caps_at_ten_sessions(self):
+        f = closes_frame([10] * 5 + [10 + i for i in range(12)])   # a short never sees a close below its average
+        out = hs.hold_sma5(f, f.index[5].date(), "short")
+        self.assertEqual(hs.SMA5_MAX_SESSIONS, 10)
+        self.assertEqual((out["sessions_held"], out["exit_date"]), (10, str(f.index[14].date())))
+
+    def test_sma5_pending_until_exit_or_cap_is_stored(self):
+        f = closes_frame([10] * 5 + [10 + i for i in range(6)])
+        self.assertIsNone(hs.hold_sma5(f, f.index[5].date(), "short"))
+
+    def test_sma5_unknown_average_is_not_an_exit(self):
+        f = closes_frame([9, 9.5, 10.6] + [11 + i for i in range(10)])   # entry on day 0: fewer than 5 closes
+        out = hs.hold_sma5(f, f.index[0].date(), "long")
+        self.assertEqual(out["sessions_held"], 5)   # day 4, the first with 5 closes, closes above the average
+
+    def test_fill_stores_week_sma5_cell(self):
+        conn = sqlite3.connect(":memory:")
+        frames = {"ABC": FLAT, "SPY": FLAT}.get
+        record = {"record_id": "r1", "ticker": "ABC", "session_date": str(FLAT.index[5].date()),
+                  "direction": "long", "stop_loss_pct": None, "take_profit_pct": None}
+        hs.fill(conn, [record], frames)
+        row = conn.execute("SELECT holding_class, sessions_held, excess_pct FROM paper_holding_shadows"
+                           " WHERE rule = 'sma5'").fetchone()
+        self.assertEqual(row, ("week", 10, 0.0))   # flat closes are never beyond their average: the cap
+        self.assertEqual(hs.fill(conn, [record], frames), 0)
+
+
 class FillTests(unittest.TestCase):
     def test_fill_once_with_spy_excess_and_attach(self):
         conn = sqlite3.connect(":memory:")
@@ -50,7 +95,7 @@ class FillTests(unittest.TestCase):
         record = {"record_id": "r1", "ticker": "ABC", "session_date": "2026-10-15", "direction": "long",
                   "stop_loss_pct": None, "take_profit_pct": None}
         added = hs.fill(conn, [record], frames)
-        self.assertEqual(added, 14)  # 4 classes x 2 rules + thesis and thesis_shock for week/month/quarter
+        self.assertEqual(added, 15)  # 4 classes x 2 rules + thesis and thesis_shock for week/month/quarter + week sma5
         self.assertEqual(hs.fill(conn, [record], frames), 0)
         hs.attach(conn, [record])
         self.assertEqual(record["holds"]["week"]["fixed"]["excess_pct"], 5.0)

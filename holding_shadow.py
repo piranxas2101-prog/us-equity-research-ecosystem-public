@@ -13,6 +13,9 @@ and the shadow candidates), each holding class is replayed on the daily bars of 
   session count as the stop; otherwise out at the class's last close - today's rule, held longer.
 * ``thesis`` (week, month, quarter): held while the reason it was opened holds, judged on its own clock against the
   traders' nightly boards of the archived runs, with a stop that widens with time (``thesis_exit.py``).
+* ``sma5`` (week; owner 2026-12-10, docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md): the Connors exit - out at the first
+  close beyond the 5-day average in the position's favour, at most ``SMA5_MAX_SESSIONS`` sessions, no stop. The exit
+  that gave the mean-reversion strategies their edge over five years; measured for every record.
 
 A class whose last session is not stored yet stays pending (unknown) and is filled on a later run. SPY over the
 same window gives the excess. Research only: nothing reads this to decide; it is shown in the learning reports.
@@ -38,6 +41,7 @@ CLASSES = {"day": 1, "week": 5, "month": 20, "quarter": 60}
 RULES = ("fixed", "atr_bracket")
 THESIS_CLASSES = ("week", "month", "quarter")
 DEFAULT_STOP, DEFAULT_TAKE = 0.03, 0.06
+SMA5_MAX_SESSIONS = 10  # the Connors exit's cap (owner 2026-12-10, rsi2 review)
 BETA_SESSIONS, BETA_MIN = 252, 120
 
 Frames = Callable[[str], "pd.DataFrame | None"]
@@ -84,6 +88,38 @@ def hold(frame: pd.DataFrame, session: date, sessions: int, direction: str, rule
             if (h[j] >= target) if long else (low[j] <= target):
                 exit_index, exit_price = j, target
                 break
+    result = (1.0 if long else -1.0) * (exit_price / entry - 1) * 100
+    return {"entry_price": round(float(entry), 4), "exit_date": str(dates[exit_index]),
+            "exit_price": round(float(exit_price), 4), "sessions_held": exit_index - start + 1,
+            "result_pct": round(float(result), 3)}
+
+
+def hold_sma5(frame: pd.DataFrame, session: date, direction: str) -> dict[str, Any] | None:
+    """The Connors exit: entered at the open of ``session``, out at the first close (the entry session's included)
+    beyond the 5-day average of the closes up to that day in the position's favour, else at the close of the
+    ``SMA5_MAX_SESSIONS``-th session. A day with fewer than 5 stored closes has no known average: no exit that day.
+    None while neither the exit nor the cap is stored (or without the entry bar)."""
+    dates = frame.index.date
+    start = int((dates < session).sum())
+    if start >= len(frame) or dates[start] != session:
+        return None
+    o, c = frame["Open"].to_numpy(float), frame["Close"].to_numpy(float)
+    entry, long = o[start], direction == "long"
+    if not entry > 0:
+        return None
+    cap = start + SMA5_MAX_SESSIONS - 1
+    exit_index = None
+    for j in range(start, min(cap, len(frame) - 1) + 1):
+        if j >= 4:
+            average = c[j - 4:j + 1].mean()
+            if (c[j] > average) if long else (c[j] < average):
+                exit_index = j
+                break
+    if exit_index is None:
+        if cap >= len(frame):
+            return None  # neither the exit nor the cap is stored yet: pending
+        exit_index = cap
+    exit_price = c[exit_index]
     result = (1.0 if long else -1.0) * (exit_price / entry - 1) * 100
     return {"entry_price": round(float(entry), 4), "exit_date": str(dates[exit_index]),
             "exit_price": round(float(exit_price), 4), "sessions_held": exit_index - start + 1,
@@ -156,7 +192,8 @@ def ensure_table(conn: Any) -> None:
 
 
 def _cells() -> list[tuple[str, str]]:
-    return [(c, r) for c in CLASSES for r in RULES] + [(c, r) for c in THESIS_CLASSES for r in ("thesis", "thesis_shock")]
+    return ([(c, r) for c in CLASSES for r in RULES] + [(c, r) for c in THESIS_CLASSES for r in ("thesis", "thesis_shock")]
+            + [("week", "sma5")])
 
 
 def _thesis(frame: pd.DataFrame, session: date, cls: str, record: dict[str, Any],
@@ -223,6 +260,8 @@ def fill(conn: Any, records: list[dict[str, Any]], frames: Frames, runs_dir: Pat
 
                     shocks = te.market_shocks(frames("SPY"))
                 out = _thesis(frame, session, cls, record, boards, rule, shocks)
+            elif rule == "sma5":
+                out = hold_sma5(frame, session, record["direction"])
             else:
                 out = hold(frame, session, CLASSES[cls], record["direction"], rule, stop, take)
             if out is None:

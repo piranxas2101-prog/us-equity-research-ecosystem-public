@@ -91,6 +91,20 @@ class LedgerKeepsMiltosViewTests(unittest.TestCase):
         self.assertFalse(view["judged_by_miltos"])
         self.assertIsNone(view["confirmed"])  # not his confirmation: unknown, never True
         self.assertEqual((view["checks"], view["failed"], view["unknown"]), ({}, [], []))
+        self.assertIsNone(view["waited_on_market_mood"])  # a record before the flag: unknown, never False
+
+    def test_an_entry_at_the_open_that_waited_on_the_market_says_so(self):
+        # owner 2026-12-11: the entry at the open keeps the market rule; whether it waited is kept, so the rule's
+        # cost or gain can be measured - it is still not Miltos's candle confirmation
+        waited = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                             "entry_trigger_confirmed": True, "waited_on_market_mood": True,
+                                             "confirmation_checks": {"market_mood": False},
+                                             "miltos_activated_at": "2026-12-21T17:10:00+02:00"})
+        self.assertEqual((waited["judged_by_miltos"], waited["waited_on_market_mood"]), (False, True))
+        self.assertEqual(waited["activated_at"], "2026-12-21T17:10:00+02:00")
+        went = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                           "waited_on_market_mood": False})
+        self.assertIs(went["waited_on_market_mood"], False)
 
 
 class SimulationReplaysMiltosChecksTests(unittest.TestCase):

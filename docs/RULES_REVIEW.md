@@ -1328,6 +1328,14 @@ The controlled_breakout review (`docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.m
 - Shorts, the daily strategies, an unknown direction, and any other value or an unreadable config keep Miltos.
 - No new position, size, limit, Koulis, Thymios or exit change.
 - The first cycle is a few minutes after the open. That gap shows in the fills.
+- **The market rule stays (owner 2026-12-11, after the code review: "Κράτα τον έλεγχο της αγοράς και στην είσοδο
+  στο άνοιγμα").** The rule of 2026-11-06 is reused as it is (`miltos_entry_stalker.mood_against`, 1.5 ATR from
+  yesterday's close):
+  - while SPY stands that far against the long, the opening waits (`waited_on_market_mood` true);
+  - Miltos sends it once the market recovers, at the open's terms, without the 15-minute candle;
+  - an unknown market blocks nothing.
+  The ledger keeps `judged_by_miltos` false and records `waited_on_market_mood`, so the rule's cost or gain is
+  measured. Branch commits aad4841 and 3bbee5e.
 
 **P2-C** (`docs/superpowers/plans/2026-12-10-p2-entry-timing.md`, not built yet) leaves out the openings with `entry_mode == "open"`. They are no longer Miltos's decision, so it judges Miltos on the other strategies only.
 

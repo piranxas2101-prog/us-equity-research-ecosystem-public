@@ -220,14 +220,20 @@ def miltos_confirmation(opening: dict[str, Any]) -> dict[str, Any] | None:
     enter the one that held it back at the end of the session. Only the decision and its values (no raw bars). An
     opening Miltos never judged stays unknown (None). A swing long entered at the open without Miltos (entry_mode
     "open", RULES_REVIEW s.33, from 2026-12-21) is kept with ``judged_by_miltos`` False and ``confirmed`` unknown: it
-    is not his confirmation and must stay out of any measure of his checks."""
+    is not his confirmation and must stay out of any measure of his checks. Such an entry keeps the owner's market
+    rule (held back while SPY is >= 1.5 ATR against it, sent later by Miltos without the 15-minute candle):
+    ``waited_on_market_mood`` says whether it waited, so the rule's cost or gain is measured (owner 2026-12-11)."""
     if not any(opening.get(k) is not None for k in ("entry_status", "entry_trigger_reason", "confirmation_checks")):
         return None
     mode = opening.get("entry_mode")
     if str(mode or "").lower() == "open":
         return {"status": opening.get("entry_status"), "entry_mode": "open", "judged_by_miltos": False,
                 "confirmed": None, "reason": opening.get("entry_trigger_reason"), "timeframe": None, "checks": {},
-                "failed": [], "unknown": [], "latest_bar_t": None, "activated_at": opening.get("miltos_activated_at")}
+                "failed": [], "unknown": [], "latest_bar_t": None, "activated_at": opening.get("miltos_activated_at"),
+                # owner 2026-12-11: whether it waited for the market (the rule kept at the open; Miltos sent it
+                # later); None on a record from before the flag
+                "waited_on_market_mood": (opening.get("waited_on_market_mood")
+                                          if isinstance(opening.get("waited_on_market_mood"), bool) else None)}
     raw = opening.get("confirmation_checks") if isinstance(opening.get("confirmation_checks"), dict) else {}
     checks = {k: raw[k] for k in (*MILTOS_CHECKS, *MILTOS_VALUES) if k in raw}
     judged = [k for k in MILTOS_CHECKS if k in raw]

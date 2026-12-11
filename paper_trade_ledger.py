@@ -217,14 +217,22 @@ def miltos_confirmation(opening: dict[str, Any]) -> dict[str, Any] | None:
     """Miltos's last view of an approved idea, as he left it on the trader's opening (owner 2026-12-10,
     PRE_RUN_BREAKOUT_CONFIRMATION_REVIEW s.5 C): for a trade the check that let it in, for an idea that did not
     enter the one that held it back at the end of the session. Only the decision and its values (no raw bars). An
-    opening Miltos never judged stays unknown (None)."""
+    opening Miltos never judged stays unknown (None). A swing long entered at the open without Miltos (entry_mode
+    "open", RULES_REVIEW s.33, from 2026-12-21) is kept with ``judged_by_miltos`` False and ``confirmed`` unknown: it
+    is not his confirmation and must stay out of any measure of his checks."""
     if not any(opening.get(k) is not None for k in ("entry_status", "entry_trigger_reason", "confirmation_checks")):
         return None
+    mode = opening.get("entry_mode")
+    if str(mode or "").lower() == "open":
+        return {"status": opening.get("entry_status"), "entry_mode": "open", "judged_by_miltos": False,
+                "confirmed": None, "reason": opening.get("entry_trigger_reason"), "timeframe": None, "checks": {},
+                "failed": [], "unknown": [], "latest_bar_t": None, "activated_at": opening.get("miltos_activated_at")}
     raw = opening.get("confirmation_checks") if isinstance(opening.get("confirmation_checks"), dict) else {}
     checks = {k: raw[k] for k in (*MILTOS_CHECKS, *MILTOS_VALUES) if k in raw}
     judged = [k for k in MILTOS_CHECKS if k in raw]
     latest = opening.get("latest_bar") if isinstance(opening.get("latest_bar"), dict) else {}
-    return {"status": opening.get("entry_status"), "confirmed": opening.get("entry_trigger_confirmed"),
+    return {"status": opening.get("entry_status"), "entry_mode": mode, "judged_by_miltos": True,
+            "confirmed": opening.get("entry_trigger_confirmed"),
             "reason": opening.get("entry_trigger_reason"), "timeframe": opening.get("entry_timeframe"),
             "checks": checks, "failed": [k for k in judged if raw[k] is False],
             "unknown": [k for k in judged if raw[k] is None], "latest_bar_t": latest.get("t"),

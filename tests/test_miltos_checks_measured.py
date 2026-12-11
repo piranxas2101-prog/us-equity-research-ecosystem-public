@@ -80,6 +80,17 @@ class LedgerKeepsMiltosViewTests(unittest.TestCase):
                                            "entry_trigger_reason": "The market is against this long now",
                                            "confirmation_checks": {"market_mood": False}})
         self.assertEqual(view["failed"], ["market_mood"])
+        self.assertTrue(view["judged_by_miltos"])
+
+    def test_a_swing_long_entered_at_the_open_is_not_counted_as_a_miltos_confirmation(self):
+        # RULES_REVIEW s.33: from 2026-12-21 swing longs enter at the open without Miltos
+        view = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                           "entry_trigger_confirmed": True})
+        self.assertEqual(view["status"], "entry_at_open")
+        self.assertEqual(view["entry_mode"], "open")
+        self.assertFalse(view["judged_by_miltos"])
+        self.assertIsNone(view["confirmed"])  # not his confirmation: unknown, never True
+        self.assertEqual((view["checks"], view["failed"], view["unknown"]), ({}, [], []))
 
 
 class SimulationReplaysMiltosChecksTests(unittest.TestCase):

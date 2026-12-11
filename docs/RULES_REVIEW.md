@@ -1206,6 +1206,23 @@ Sokratis beyond the two below. Design: `docs/superpowers/specs/2026-12-10-rsi2-s
   Jarvis reminds from 2026-12-19 (`rsi2_short_sma5_exit` in `jarvis_checks.json`) until the config holds it.
 - **The long sends no new kind of order.** It changes only if the shadow shows it (P2-R1), with a new yes.
 
+- **Koulis reads the 5-session market evidence for this cell** (owner 2026-12-11, "Να μείνει το 5"). The final code
+  review found the side effect: Koulis's market-state fit takes the plan's sessions, so the 10-session SMA5 plan
+  reads the evidence cells of the nearest horizon, 5, instead of 1. On the reading of 2026-12-09 that moves the
+  rsi2 short from "supported" to "neutral". This is the horizon that matches a ~4-session hold. The owner keeps it,
+  and a branch test pins it.
+- **Final code review fixes on the branch** (2026-12-11):
+  - a failed bar read is unknown, never an exception that stops every exit of the cycle;
+  - a session missing from the IEX bars is unknown, never an older close standing in;
+  - the ledger and the registry both label the position "week".
+
+  Deferred, for later:
+  - the live cap ends mid-session of the 11th session, while the shadow caps at the 10th close;
+  - IEX closes differ slightly from the official closes the shadow uses.
+- **Five-year recheck with the stop and market shock** (before merging): passes. Out of sample, edge against a
+  random entry +0.165 [+0.066, +0.263], +0.096 over today's way. The stop takes about a third of the edge
+  (`docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md` §5A).
+
 Open: when `trader_advice.py` is wired into the traders after P1, a "close the same day" proposal must not shorten a
 hold the owner decided. One exists today for shorts ("market_rewards = shorts").
 

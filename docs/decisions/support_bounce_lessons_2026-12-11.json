@@ -1,0 +1,57 @@
+{
+  "schema": "ecosystem.lesson_items.v1",
+  "decided_by": "owner",
+  "decided_at": "2026-12-11",
+  "decision": "RULES_REVIEW section 34: the support_bounce_swing review's findings become shadow lessons that Sokratis teaches (\"γράψε τα ευρήματα ως μαθήματα σε shadow\"); recorded with paper_learning.record_lessons (task paper_trading, straight to shadow, section 24). They change no score, limit or order.",
+  "source": "docs/SUPPORT_BOUNCE_SWING_REVIEW_2026-12.md",
+  "items": [
+    {
+      "target_agent": "yankos",
+      "criterion_id": "sbs_review:yankos:support_bounce_swing:long:wide_stop_from_start",
+      "proposed_change": "In yankos support_bounce_swing (long, 60-session hold), the stop that widens with the sessions held (scaled_stop) cuts bounces before they work: a stop as wide as the hold from the first session, with a smaller position for the same risk, kept more of the edge. A change to the multi-day monitor is a code change after P1, with the owner's yes; stop_shadow.py measures it (F4).",
+      "support": 106,
+      "evidence": {"scaled_stop_exits": 106, "mean_per_exit_pct": -7.16, "points": -759,
+                   "five_year_signals": 10325, "class_minus_live_stop_beta_adjusted_pct": 0.33, "ci95": [0.07, 0.58],
+                   "p": 0.016, "holm_among_8": "not passed", "win_rate_live_vs_class_vs_none_pct": [42, 51, 53],
+                   "window": "2026-10-15..2026-12-09", "literature": "Kaminski & Lo 2014"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "sbs_review:yankos:support_bounce_swing:long:no_chase_entry",
+      "proposed_change": "In yankos support_bounce_swing (long), the 15-minute confirmation buys after the bounce has started: the fill was a mean +1.48% above the open, entries at 10:00 New York lost most, and a gap of 1 ATR or more in the trade's direction is negative over five years. Enter at the open, or not after a bounce already made. A change to Miltos is a code change after P1 (with the other swing longs, RULES_REVIEW section 33).",
+      "support": 307,
+      "evidence": {"trades": 307, "mean_open_to_fill_pct": 1.48, "entries_10h_excess_pct": -2.84,
+                   "candidates_week_from_open_beta_adjusted_pct": 0.65, "ci95": [0.17, 1.14],
+                   "five_year_gap_with_1atr_beta_adjusted_pct": {"5_sessions": -0.57, "20_sessions": -0.81},
+                   "window": "2026-10-15..2026-12-09", "literature": "Chan 2003; Da, Liu & Schaumburg 2014"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "sbs_review:yankos:support_bounce_swing:long:near_support_6pct",
+      "proposed_change": "In yankos support_bounce_swing (long), stay close to support: decisions 6-12% above the 20-day low lost much more than the rest in the replay of 84 archived nights. Prefer a distance of at most 6% (today's rule allows 12%). Descriptive only (raw returns, overlapping decisions, the same falling autumn).",
+      "support": 691,
+      "evidence": {"replay_runs": 84, "dropped_10d": {"n": 691, "net_pct": -2.14}, "all_10d_net_pct": -0.46,
+                   "dropped_20d": {"n": 494, "net_pct": -3.05}, "all_20d_net_pct": -1.46,
+                   "variant": "sb_near_low6_v1", "window": "2026-09-18..2026-12-09"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "sbs_review:yankos:support_bounce_swing:long:hold_60_sessions",
+      "proposed_change": "In yankos support_bounce_swing (long), keep the 60-session hold: over five years, beta-adjusted, 60 sessions earned +1.2 to +1.7 a signal and a week -0.97 against it; a bounce near support pays over weeks, not days. Period P1's E1a (week vs month) is judged on its own.",
+      "support": 10325,
+      "evidence": {"five_year_signals": 10325, "beta_adjusted_pct": {"60_none": 1.73, "60_class_stop": 1.56,
+                   "60_live_stop": 1.23, "5_sessions": 0.27}, "week_minus_month": -0.97, "period_test": "E1a"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "sbs_review:yankos:support_bounce_swing:long:no_volatility_or_quality_filter",
+      "proposed_change": "In yankos support_bounce_swing (long), do not skip candidates for high volatility, sector or fundamental quality: the paper losses of very volatile names were mostly beta in a falling market (-5.20 -> -0.21 beta-adjusted), and over five years the volatile, less liquid and weaker companies bounced the most (a reversal is paid for providing liquidity). Raising the ATR cap to 12% added only losing decisions in the replay, so the 8% cap stays.",
+      "support": 10325,
+      "evidence": {"paper_very_high_excess_pct": -5.20, "paper_very_high_beta_adjusted_pct": -0.21,
+                   "five_year_very_high_20d_beta_adjusted_pct": 3.69, "five_year_calm_20d_beta_adjusted_pct": 0.51,
+                   "long_quality_top20_minus_rest_20d": 0.17, "cfo_to_assets_top20_minus_rest_20d": -0.88,
+                   "holm_among_12": "none passed", "replay_atr12_added_10d": {"n": 60, "net_pct": -3.13},
+                   "literature": "Avramov, Chordia & Goyal 2006; Nagel 2012"}
+    }
+  ]
+}

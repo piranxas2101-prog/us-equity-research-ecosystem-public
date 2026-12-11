@@ -1346,3 +1346,27 @@ The controlled_breakout review (`docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.m
 - Without the extension rejects: −0.23 points excess, −0.18 beta-adjusted. It was better in 48% of cases (Wilson lower bound 44%).
 - So far, the extended rejects that `thesis` acts on have been followed on average by a worse week, not a better one. The review's finding (thesis −0.39 against fixed; first-day winners +4.11 against +6.58 held) does not carry over to this narrower rule.
 - The shadow measures it out of sample before anything is proposed.
+
+## 34. Owner's decision, 2026-12-11: the support_bounce_swing findings as shadow lessons for Sokratis
+
+("γράψε τα ευρήματα ως μαθήματα σε shadow"; `docs/decisions/support_bounce_lessons_2026-12-11.json`, recorded the same
+day with `paper_learning.record_lessons`, straight to shadow per section 24. They change no score, limit or order.
+Source: `docs/SUPPORT_BOUNCE_SWING_REVIEW_2026-12.md`.)
+- `sbs_review:yankos:support_bounce_swing:long:wide_stop_from_start` (`lesson_4c3b89b60a0701814d9b11a3`): the widening
+  `scaled_stop` closed 106 positions at −7.16 each (−759 points). Over five years, a stop as wide as the hold from the
+  first session earned +0.33 a signal beta-adjusted [+0.07, +0.58] (not past Holm over 8). `stop_shadow.py` measures
+  it (F4).
+- `sbs_review:...:long:no_chase_entry` (`lesson_2d0a78d3f0de37ee2235ac6b`): the fill was a mean +1.48% above the open.
+  A gap of 1 ATR or more in the trade's direction is negative over five years. This is the same direction as the
+  swing-long entry at the open (section 33).
+- `sbs_review:...:long:near_support_6pct` (`lesson_a27a1e91b25f1075b55b69b8`): in the replay of 84 nights, decisions
+  6-12% above the 20-day low lost −2.14 at 10 days, against −0.46 for all. Descriptive only.
+- `sbs_review:...:long:hold_60_sessions` (`lesson_a78c4d918cc025493111c2aa`): keep the 60-session hold. The week is
+  −0.97 against it over five years. P1's E1a is judged on its own.
+- `sbs_review:...:long:no_volatility_or_quality_filter` (`lesson_d1a8aa550a2363405e97f2a7`): the very volatile names'
+  paper loss was mostly beta (−5.20 → −0.21). Over five years the volatile, less liquid and weaker companies bounced
+  most, and none of 12 fundamental splits passed Holm. The ATR cap of 8% stays.
+- These are `sbs_review` lessons: only their own tests judge them (`paper_learning.lesson_sample` returns None).
+  Sokratis teaches them to Yankos. Under `trader_advice.py` a trader may follow one by himself only after it proves
+  itself (live from 2026-12-21). The stop and entry lessons need code in the monitor and Miltos, after P1 and with
+  the owner's yes.

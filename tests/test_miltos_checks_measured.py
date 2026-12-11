@@ -92,6 +92,7 @@ class LedgerKeepsMiltosViewTests(unittest.TestCase):
         self.assertIsNone(view["confirmed"])  # not his confirmation: unknown, never True
         self.assertEqual((view["checks"], view["failed"], view["unknown"]), ({}, [], []))
         self.assertIsNone(view["waited_on_market_mood"])  # a record before the flag: unknown, never False
+        self.assertIsNone(view["market_move_atr"])  # a record before the move was kept: unknown, never 0
 
     def test_an_entry_at_the_open_that_waited_on_the_market_says_so(self):
         # owner 2026-12-11: the entry at the open keeps the market rule; whether it waited is kept, so the rule's
@@ -105,6 +106,22 @@ class LedgerKeepsMiltosViewTests(unittest.TestCase):
         went = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
                                            "waited_on_market_mood": False})
         self.assertIs(went["waited_on_market_mood"], False)
+
+    def test_the_spy_move_the_market_rule_saw_is_kept_and_unknown_stays_unknown(self):
+        # owner 2026-12-11 ("ναι, να γράφεται και η τιμή του SPY"): "unknown" told apart from "fine"
+        fine = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                           "waited_on_market_mood": False, "market_move_atr": -0.7})
+        self.assertEqual(fine["market_move_atr"], -0.7)
+        unknown = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                              "waited_on_market_mood": False, "market_move_atr": None})
+        self.assertIsNone(unknown["market_move_atr"])
+        sent = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                           "waited_on_market_mood": True, "market_move_atr": -2.3,
+                                           "market_move_atr_at_send": -0.9})
+        self.assertEqual((sent["market_move_atr"], sent["market_move_atr_at_send"]), (-2.3, -0.9))
+        odd = ledger.miltos_confirmation({"entry_mode": "open", "entry_status": "entry_at_open",
+                                          "market_move_atr": "n/a", "market_move_atr_at_send": float("nan")})
+        self.assertEqual((odd["market_move_atr"], odd["market_move_atr_at_send"]), (None, None))
 
 
 class SimulationReplaysMiltosChecksTests(unittest.TestCase):

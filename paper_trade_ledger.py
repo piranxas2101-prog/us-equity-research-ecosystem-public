@@ -65,6 +65,17 @@ def _float(value: Any) -> float | None:
     return number if number == number and number > 0 else None
 
 
+def _signed(value: Any) -> float | None:
+    """A number that may be negative or zero (a market move); None when missing, unreadable or NaN."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None
+
+
 def _moment(stamp: Any) -> datetime | None:
     """ISO 8601 with up to nanoseconds (Alpaca) or an offset (our files); None when unreadable."""
     import re
@@ -233,7 +244,11 @@ def miltos_confirmation(opening: dict[str, Any]) -> dict[str, Any] | None:
                 # owner 2026-12-11: whether it waited for the market (the rule kept at the open; Miltos sent it
                 # later); None on a record from before the flag
                 "waited_on_market_mood": (opening.get("waited_on_market_mood")
-                                          if isinstance(opening.get("waited_on_market_mood"), bool) else None)}
+                                          if isinstance(opening.get("waited_on_market_mood"), bool) else None),
+                # owner 2026-12-11: SPY's move in ATR units the market rule saw at the open, and when Miltos sent a
+                # held-back entry; None when unknown or on an older record, never 0
+                "market_move_atr": _signed(opening.get("market_move_atr")),
+                "market_move_atr_at_send": _signed(opening.get("market_move_atr_at_send"))}
     raw = opening.get("confirmation_checks") if isinstance(opening.get("confirmation_checks"), dict) else {}
     checks = {k: raw[k] for k in (*MILTOS_CHECKS, *MILTOS_VALUES) if k in raw}
     judged = [k for k in MILTOS_CHECKS if k in raw]

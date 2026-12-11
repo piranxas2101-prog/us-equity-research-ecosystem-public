@@ -1422,3 +1422,18 @@ Tests: `tests/test_risk_gate.py`, `StrategyOrderCapTests`:
   (`holding_shadow.BETA_SESSIONS` / `BETA_MIN`), not 60.
 
 Tests: `tests/test_paper_learning.py`, `tests/test_setup_gone_shadow.py`.
+
+**Code review 2026-12-11, round 3: three fixes on the branch `claude/momentum-long-pause-p2` (aad4841), with the
+owner's yes.** They reach orders from 2026-12-21, once the branch is merged after P1.
+- **Section 33: the entry at the open keeps the market rule of 2026-11-06.** A swing long still waits while SPY is
+  >= 1.5 ATR against it since yesterday's close (`miltos_entry_stalker.mood_against`). The trader writes it
+  waiting, with `entry_mode` "open". Miltos sends it once the market is no longer against it, at the open's terms,
+  without the 15-minute candle. The ledger still records it as not judged by Miltos. An unknown market blocks
+  nothing, as in Miltos.
+- **Section 35: the cap counts both traders together.** At most 2 new `early_accumulation_swing` orders a session
+  in total (Yankos and Periklis both have the strategy); before, it was 2 per trader.
+- **Section 35: an invalid cap blocks its strategy.** A cap present but not a positive whole number ("2" as text,
+  2.0, 0, -1) gives the strategy no new order. It is listed in the gate (`strategy_order_caps_invalid`) with a
+  printed line.
+- **Section 35: an unreadable config or a missing key caps nothing.** The general limits stay: "limits" mode, at
+  most 2 per trader and strategy. A cap on a name that is no strategy caps nothing.

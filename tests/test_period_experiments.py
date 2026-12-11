@@ -267,6 +267,20 @@ class PeriodExperimentsTests(unittest.TestCase):
                          ("short", "volatility", "very_high"))
         self.assertLessEqual({WEEK, ("day", "fixed"), ("week", "atr_bracket")}, pe.measures(p2))
 
+    def test_p2_holds_gap_fade_short_without_the_direction_flip(self) -> None:
+        """Owner 2026-12-11 (RULES_REVIEW section 32, docs/GAP_FADE_REVIEW_2026-12.md): gap_fade short, today's exit on
+        the nightly board's opposite candidate (week/thesis) against holding the week (week/fixed), beta-adjusted too;
+        no lesson, measured only here."""
+        p2 = pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))[1]
+        exp = {e["id"]: e for e in p2["experiments"]}["P2-GF1"]
+        self.assertEqual((exp["kind"], exp["agent"], exp["playbook"], exp["direction"], exp["lean"], exp["beta_adjusted"]),
+                         ("hold_in_cell", "yankos", "gap_fade", "short", "worse", True))
+        self.assertEqual((exp["short"], exp["long"]),
+                         ({"holding_class": "week", "rule": "thesis"}, {"holding_class": "week", "rule": "fixed"}))
+        self.assertEqual(exp["lesson_ids"], [])
+        self.assertIn(("week", "thesis"), pe.measures(p2))
+        self.assertNotIn("judge_date", exp)  # a week hold matures before P2's judge date
+
     def test_p2_holds_rsi2_same_day_against_the_sma5_exit(self) -> None:
         """Owner 2026-12-10 (RULES_REVIEW section 30): rsi2_mean_reversion same day vs the Connors exit, both sides."""
         p2 = pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))[1]

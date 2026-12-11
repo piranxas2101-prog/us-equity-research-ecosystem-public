@@ -75,7 +75,7 @@
   ],
   "next_periods": [
     {
-      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30; P2-CB1 and P2-CB2 for controlled_breakout_swing long, also judged beta-adjusted, RULES_REVIEW section 28).",
+      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30; P2-CB1 and P2-CB2 for controlled_breakout_swing long, also judged beta-adjusted, RULES_REVIEW section 28; owner 2026-12-11: P2-GF1 for gap_fade short, today's exit against holding the week, RULES_REVIEW section 32).",
       "period": {
         "id": "P2",
         "start": "2026-12-21",
@@ -163,6 +163,18 @@
           "agent": "yankos", "playbook": "controlled_breakout_swing", "direction": "long",
           "tag": "giannis_v2", "value": "60_plus",
           "lean": "better",
+          "beta_adjusted": true
+        },
+        {
+          "id": "P2-GF1",
+          "title": "Yankos gap_fade short: μην κλείνεις όταν το βραδινό board γυρίσει (κράτηση εβδομάδας)",
+          "note": "owner 2026-12-11 (RULES_REVIEW section 32, docs/GAP_FADE_REVIEW_2026-12.md §3.3, §5A). Today's exit (week/thesis: out at the next open once the nightly board shows the opposite candidate, with the widening stop) against holding the week (week/fixed). Five years (14,013 shorts, entry at the next open, a flip judged on the nine daily strategies only, 15-session hold): no flip minus flip +0.79 [+0.16, +1.42] beta-adjusted, +0.55 against SPY; in sample +0.81 (p 0.007), out of sample +0.77 (p 0.09), 3 of 5 years positive; not Holm-significant among 11 tests. Candidates 2026-10..12-10 (24 sessions): thesis minus fixed -1.22 [-3.29, +0.86] against SPY. The thesis rule also carries the widening stop and fixed has none: this measures today's exit as a whole against holding, not the flip alone. No lesson: measured here only; a pass is a proposal to change the monitors' exit for gap_fade short (code, the owner's call), against the profit guard of RULES_REVIEW section 17.",
+          "lesson_ids": [],
+          "kind": "hold_in_cell",
+          "agent": "yankos", "playbook": "gap_fade", "direction": "short",
+          "short": {"holding_class": "week", "rule": "thesis"},
+          "long": {"holding_class": "week", "rule": "fixed"},
+          "lean": "worse",
           "beta_adjusted": true
         }
       ]

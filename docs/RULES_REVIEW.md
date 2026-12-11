@@ -1227,3 +1227,43 @@ day with `paper_learning.record_lessons`, straight to shadow per section 24. The
 - The rejected month-hold and mid-cap lessons are not taught again (section 29).
 - Under `trader_advice.py` a trader may follow a lesson by himself only after it proves itself (live from
   2026-12-21). The entry and exit lessons need code in Miltos and `thesis_exit` (decision 1 of the review, open).
+
+## 32. Owner's decisions, 2026-12-10/11: gap_fade, stale prices and the direction-flip exit
+
+The review `docs/GAP_FADE_REVIEW_2026-12.md` found the short side of `gap_fade` (Yankos) works only when held. Over
+five years (14,529 shorts, entry at the next open), the edge is nothing on day 1 and +1.50 [+0.59, +2.40]
+beta-adjusted at 15 sessions. In paper, 11 of the 14 shorts were closed by `thesis_direction_flip` within 1-2 days.
+The long has no edge at any horizon and stays shadow-only.
+
+**1. Stale prices (bug fix, release freeze P1).** The owner: "ναι στο 2, φτιαξε τον ελεγχο για τις παλιες τιμες".
+- `strategy_signals.score` judges a daily strategy only if the stored history reaches the latest NYSE session
+  already closed at scoring time (`trading_clock`).
+- Otherwise both scores are 0 with the reason stated, and the signal carries `strategy_stale_prices` and
+  `strategy_expected_session`.
+- Before this, a history up to five calendar days old was accepted. On 2026-11-03, 11-17, 11-25 and 12-02 (11-20 in
+  part), Yahoo answered without the last session's close, and nearly every daily strategy scored the previous bar as
+  the new one.
+- Committed in c0c2ce3. Tests: `tests/test_daily_strategies.py`.
+
+**2. The flip exit, pre-registered as P2-GF1.** The owner: "ναι στο 1, βάλε το no flip exit στην P2".
+- `period_experiments.json`, added before P2 starts. It compares Yankos `gap_fade` short in a `hold_in_cell` test,
+  week/thesis against week/fixed:
+  - week/thesis is today's exit: out at the next open once the nightly board shows the opposite candidate, with the
+    widening stop;
+  - week/fixed holds to the fifth close.
+- Lean: "today's exit worse". Judged against SPY and beta-adjusted, and it must pass both.
+- Five years: holding instead of the flip gives +0.79 [+0.16, +1.42] beta-adjusted. In sample +0.81 (p 0.007), out
+  of sample +0.77 (p 0.09), 3 of 5 years positive; not significant after Holm among the review's 11 tests.
+- Candidates 2026-10..12-10: thesis minus fixed -1.22 [-3.29, +0.86] over SPY (24 sessions).
+- The thesis rule also carries the widening stop and the fixed rule has none. The test measures today's exit as a
+  whole against holding, not the flip alone: `holding_shadow.py` has no flip-only rule, and none was added.
+- No lesson goes to shadow for it: it is measured only here. Holm in P2 now counts eight tests.
+- Section 17 found the flip neutral on average as a profit guard: here a pass would favour holding for this one
+  strategy only.
+- If it passes, Jarvis raises it. Changing the monitors' exit for `gap_fade` short is code, in a file that reaches
+  orders, so it stays the owner's call, with tests, after P1.
+
+Not decided: Miltos's entry (measure only, once there are 30+ trades). No volatility, beta or other filter: none
+passed Holm, and paper and the five years disagree on the sign.
+
+Tests: `tests/test_period_experiments.py`.

@@ -194,6 +194,29 @@ def _base(session: date, kind: str, agent: str, row: dict[str, Any], context: di
                                str(merged.get("signal_verdict") or "").lower())}}
 
 
+MILTOS_CHECKS = ("market_mood", "trigger", "participation", "momentum", "holding_now")
+MILTOS_VALUES = ("trigger_feed", "volume_basis", "volume_x_average", "volume_x_last_bars", "volume_x_same_slot",
+                 "same_slot_sessions", "rsi14_15m", "price_now", "surge_against", "iex_trigger", "iex_reason")
+
+
+def miltos_confirmation(opening: dict[str, Any]) -> dict[str, Any] | None:
+    """Miltos's last view of an approved idea, as he left it on the trader's opening (owner 2026-12-10,
+    PRE_RUN_BREAKOUT_CONFIRMATION_REVIEW s.5 C): for a trade the check that let it in, for an idea that did not
+    enter the one that held it back at the end of the session. Only the decision and its values (no raw bars). An
+    opening Miltos never judged stays unknown (None)."""
+    if not any(opening.get(k) is not None for k in ("entry_status", "entry_trigger_reason", "confirmation_checks")):
+        return None
+    raw = opening.get("confirmation_checks") if isinstance(opening.get("confirmation_checks"), dict) else {}
+    checks = {k: raw[k] for k in (*MILTOS_CHECKS, *MILTOS_VALUES) if k in raw}
+    judged = [k for k in MILTOS_CHECKS if k in raw]
+    latest = opening.get("latest_bar") if isinstance(opening.get("latest_bar"), dict) else {}
+    return {"status": opening.get("entry_status"), "confirmed": opening.get("entry_trigger_confirmed"),
+            "reason": opening.get("entry_trigger_reason"), "timeframe": opening.get("entry_timeframe"),
+            "checks": checks, "failed": [k for k in judged if raw[k] is False],
+            "unknown": [k for k in judged if raw[k] is None], "latest_bar_t": latest.get("t"),
+            "activated_at": opening.get("miltos_activated_at")}
+
+
 def previous_demotions(out: Path, session: date) -> dict[tuple[str, str, str, str], str] | None:
     """The take-downs of the last pre-open check before ``session`` (history file), with their kind; None when
     there is no earlier check to compare with."""
@@ -292,10 +315,12 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
         status = str(opening.get("order_status") or "").lower()
         if status != "filled":
             record = _base(session, "approved_not_entered", agent, intent, context)
-            record.update({"order_status": status or None, "notional_usd": intent.get("notional_usd")})
+            record.update({"order_status": status or None, "notional_usd": intent.get("notional_usd"),
+                           "miltos_confirmation": miltos_confirmation(opening)})
             records.append(record)
             continue
         record = _base(session, "trade", agent, intent, context)
+        record["miltos_confirmation"] = miltos_confirmation(opening)
         entry_price, entry_at = _fill(opening.get("refreshed_order_response"))
         if entry_price is None:
             entry_price, entry_at = _fill(opening.get("order_response"))

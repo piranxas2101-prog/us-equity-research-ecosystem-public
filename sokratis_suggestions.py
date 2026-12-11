@@ -40,6 +40,37 @@ SAME_DAY = ("day", "fixed")
 UNKNOWN = {None, "", "unknown"}
 ACTION_GR = {"avoid": "απόφυγε", "prefer": "προτίμησε", "one_slot": "μία θέση τη μέρα για τη στρατηγική",
              "hold_week": "κράτα περίπου μία εβδομάδα", "close_same_day": "κλείσε την ίδια μέρα"}
+# A week lesson of another exit rule (code review 2026-12-11): said and measured as its own rule, never as the fixed
+# 5-session week (``hold_rule``; "fixed" when absent).
+HOLD_RULE_GR = {"sma5": "κράτα ως το πρώτο κλείσιμο πέρα από τον μέσο 5 ημερών (έως 10 συνεδρίες)",
+                "thesis": "κράτα έως μία εβδομάδα, κλείσε νωρίτερα αν σπάσει η θέση",
+                "atr_bracket": "κράτα έως μία εβδομάδα με όρια ATR (στόχος και stop)"}
+SAME_DAY_FIELD = {"excess_pct": "same_day_pct", "beta_excess_pct": "same_day_beta_pct"}
+
+
+def hold_rule(suggestion: dict[str, Any]) -> str:
+    return str(suggestion.get("hold_rule") or "fixed")
+
+
+def action_label(suggestion: dict[str, Any]) -> str:
+    """The suggestion in Greek; a week hold of another exit rule says its own rule."""
+    action, rule = suggestion["action"], hold_rule(suggestion)
+    if action == "hold_week" and rule != "fixed":
+        return HOLD_RULE_GR.get(rule, f"κράτα έως μία εβδομάδα με τον κανόνα εξόδου {rule}")
+    return ACTION_GR.get(action, action)
+
+
+def hold_gain(idea: dict[str, Any], suggestion: dict[str, Any], field: str = "excess_pct") -> float | None:
+    """The hold the suggestion proposes minus the same-day close on the yardstick ``field``, in the suggestion's own
+    direction (positive = it was right); the week hold of the suggestion's own exit rule (code review 2026-12-11).
+    None while either side is unknown (a pending SMA5 hold stays unknown, it is never replaced by the fixed week)."""
+    same = idea.get(SAME_DAY_FIELD[field])
+    rule = hold_rule(suggestion)
+    held = idea.get(field) if rule == "fixed" else (((idea.get("week_holds") or {}).get(rule)) or {}).get(field)
+    if held is None or same is None:
+        return None
+    gain = held - same
+    return gain if suggestion["action"] == "hold_week" else -gain
 # The results journal's tags whose ledger category has another name (feature_registry.periodic_results): without it
 # the runway lessons looked for "results_runway_bucket", which no record carries (code review 2026-12-01).
 JOURNAL_TO_LEDGER = {"runway_bucket": "results_runway"}
@@ -113,7 +144,7 @@ def parse(lesson: dict[str, Any]) -> dict[str, Any] | None:
                 "condition": {tag: value}}
     if parts[0] == "holding_class" and len(parts) == 6 and parts[4] == "week":
         return {**base, "action": "hold_week", "scope": {"agent": parts[1], "playbook": parts[2], "direction": parts[3]},
-                "condition": {}}
+                "condition": {}, "hold_rule": parts[5]}
     if parts[0] == "results_entry" and len(parts) == 4 and "=" in parts[2] and agent in TRADERS:
         tag, value = parts[2].split("=", 1)
         return {**base, "action": "avoid" if parts[3] == "worse" else "prefer",
@@ -223,7 +254,8 @@ def _notes(idea: dict[str, Any], usable: list[dict[str, Any]], swing: set[str]) 
         if state == "unknown":
             pending += 1  # depends on what the morning does not know yet (gap, results, market cap...)
         elif state == "met":
-            notes.append({"lesson_id": s["lesson_id"], "action": s["action"], "status": s["status"], "text": s["text"]})
+            notes.append({"lesson_id": s["lesson_id"], "action": s["action"], "status": s["status"], "text": s["text"],
+                          **({"hold_rule": s["hold_rule"]} if "hold_rule" in s else {})})
     return notes, pending
 
 
@@ -293,7 +325,7 @@ def render_suggestions(result: dict[str, Any]) -> str:
     for row in result["rows"]:
         lines.append(f"## {row['agent']} · {row['ticker']} · {row['playbook']} ({row['direction']})")
         for s in row["suggestions"]:
-            lines.append(f"- {ACTION_GR[s['action']]} — {s['text']} "
+            lines.append(f"- {action_label(s)} — {s['text']} "
                          f"({'shadow' if s['status'] == 'shadow' else 'σε αναμονή'})")
         lines.append("")
     watch_rows = result.get("watch_rows") or []
@@ -319,6 +351,8 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     """Every ledger idea with its matured 5-session shadow hold (read-only; an idea without it is left out), and its
     same-day close when matured (``same_day_pct``, None while unknown). Both also beta-adjusted (owner 2026-12-10:
     ``beta_excess_pct``, ``same_day_beta_pct``; None while unknown, and for a table stored before the beta measure).
+    ``week_holds``: the week holds of the other exit rules ({rule: {excess_pct, beta_excess_pct}}, None while pending),
+    which a hold lesson of that rule is measured on (code review 2026-12-11).
     With ``root``, each idea also carries the market's five sides as learning reads them (``attach_market``)."""
     if not db.exists():
         return []
@@ -327,22 +361,31 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(paper_holding_shadows)").fetchall()}
             beta = ("w.beta_excess_pct", "d.beta_excess_pct") if "beta_excess_pct" in columns else ("NULL", "NULL")
             rows = conn.execute(
-                f"SELECT l.session_date, l.record_json, w.excess_pct, d.excess_pct, {beta[0]}, {beta[1]}"
+                f"SELECT l.record_id, l.session_date, l.record_json, w.excess_pct, d.excess_pct, {beta[0]}, {beta[1]}"
                 " FROM paper_trade_ledger l "
                 "JOIN paper_holding_shadows w ON w.record_id=l.record_id AND w.holding_class=? AND w.rule=? "
                 "LEFT JOIN paper_holding_shadows d ON d.record_id=l.record_id AND d.holding_class=? AND d.rule=?",
                 (*MEASURE, *SAME_DAY)).fetchall()
+            other_beta = "beta_excess_pct" if "beta_excess_pct" in columns else "NULL"
+            others: dict[str, dict[str, dict[str, float | None]]] = {}
+            for record_id, rule, excess, beta_excess in conn.execute(
+                    f"SELECT record_id, rule, excess_pct, {other_beta} FROM paper_holding_shadows"
+                    " WHERE holding_class=? AND rule<>?", (MEASURE[0], MEASURE[1])).fetchall():
+                others.setdefault(str(record_id), {})[str(rule)] = {
+                    "excess_pct": None if excess is None else float(excess),
+                    "beta_excess_pct": None if beta_excess is None else float(beta_excess)}
     except sqlite3.Error:
         return []
     out = []
-    for session, payload, excess, same_day, beta_excess, same_day_beta in rows:
+    for record_id, session, payload, excess, same_day, beta_excess, same_day_beta in rows:
         if excess is None:
             continue
         record = json.loads(payload)
         out.append({**record, "session_date": str(session), "excess_pct": float(excess),
                     "same_day_pct": None if same_day is None else float(same_day),
                     "beta_excess_pct": None if beta_excess is None else float(beta_excess),
-                    "same_day_beta_pct": None if same_day_beta is None else float(same_day_beta)})
+                    "same_day_beta_pct": None if same_day_beta is None else float(same_day_beta),
+                    "week_holds": others.get(str(record_id), {})})
     if root is not None:
         attach_market(root, out)
     return out
@@ -363,7 +406,7 @@ def _daily(flagged: list[dict[str, Any]], rest: list[dict[str, Any]]) -> dict[st
 def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swing: set[str]) -> dict[str, Any]:
     """The suggestions measured on these ideas (out of sample, one observation per session)."""
     flags: dict[str, set[str]] = {"avoid": set(), "prefer": set()}
-    hold_gain: dict[str, list[tuple[str, float]]] = {"hold_week": [], "close_same_day": []}
+    hold_gains: dict[str, list[tuple[str, float]]] = {"hold_week": [], "close_same_day": []}
     unknown = 0
     per_lesson: dict[str, list[float]] = {}
     for idea in ideas:
@@ -371,7 +414,7 @@ def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swin
         for s in suggestions:
             if idea["session_date"] <= s["created"] or not in_scope(idea, s, swing):
                 continue  # out of sample only: a lesson counts on the sessions after it was created
-            if s["action"] not in flags and s["action"] not in hold_gain:
+            if s["action"] not in flags and s["action"] not in hold_gains:
                 continue
             state = condition_state(idea, s)
             if state == "unknown":
@@ -382,16 +425,15 @@ def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swin
             if s["action"] in flags:
                 flags[s["action"]].add(idea["record_id"])
                 per_lesson.setdefault(s["lesson_id"], []).append(idea["excess_pct"])
-            elif idea["same_day_pct"] is not None and s["action"] not in held:
+            elif s["action"] not in held and (gain := hold_gain(idea, s)) is not None:
                 held.add(s["action"])
-                gain = idea["excess_pct"] - idea["same_day_pct"]
-                hold_gain[s["action"]].append((idea["session_date"], gain if s["action"] == "hold_week" else -gain))
+                hold_gains[s["action"]].append((idea["session_date"], gain))
     result: dict[str, Any] = {"ideas": len(ideas), "unknown_conditions": unknown}
     for action in ("avoid", "prefer"):
         flagged = [i for i in ideas if i["record_id"] in flags[action]]
         rest = [i for i in ideas if i["record_id"] not in flags[action]]
         result[action] = _daily(flagged, rest)
-    for action, pairs in hold_gain.items():
+    for action, pairs in hold_gains.items():
         by: dict[str, list[float]] = {}
         for day, gain in pairs:
             by.setdefault(day, []).append(gain)

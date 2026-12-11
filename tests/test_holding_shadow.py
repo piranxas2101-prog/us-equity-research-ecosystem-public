@@ -203,6 +203,20 @@ class BetaTests(unittest.TestCase):
         self.assertEqual((cell["beta_known"], cell["mean_beta_excess_pct"]), (1, 0.2))
         self.assertEqual(hs.summarize(records, pl.metrics)["overall"]["week · fixed"]["mean_beta_excess_pct"], None)
 
+    def test_the_sma5_hold_is_summarized_per_strategy_so_its_lessons_get_a_lean(self):
+        """Code review 2026-12-11: the rsi2 SMA5 lessons (holding_class:...:week:sma5) read the per-strategy cell; it
+        was filtered out, so their lean stayed unknown for ever and they reached the 30-session limit unmeasured."""
+        def record(i, day, sma5):
+            return {"record_id": str(i), "session_date": f"2026-10-{15 + i % 10}", "agent": "yankos",
+                    "playbook": "rsi2_mean_reversion", "direction": "short",
+                    "holds": {"day": {"fixed": {"result_pct": day, "excess_pct": day, "beta_excess_pct": day}},
+                              "week": {"sma5": {"result_pct": sma5, "excess_pct": sma5, "beta_excess_pct": sma5}}}}
+        summary = hs.summarize([record(i, -0.2, 0.6) for i in range(20)], pl.metrics)
+        cells = summary["strategies"]["yankos · rsi2_mean_reversion · short"]
+        self.assertEqual(cells["week · sma5"]["known"], 20)
+        crit = "holding_class:yankos:rsi2_mean_reversion:short:week:sma5"
+        self.assertTrue(pl.points_same_way(crit, {"records": 20, "sessions": 10}, {"holding_shadow": summary}))
+
 
 
 class LessonTests(unittest.TestCase):

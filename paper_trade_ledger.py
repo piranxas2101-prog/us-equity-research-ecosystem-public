@@ -158,7 +158,8 @@ def categories(row: dict[str, Any], company: dict[str, Any], petros: dict[str, A
         "avoid": fundamental_factors.quintile_label(composites.get("avoid")) or "unknown",
         "fundamental_filter": filter_state,
         # owner 2026-12-10 (RULES_REVIEW section 28, P2-CB2): Giannis v2 on the night's run (giannis_v2.annotate),
-        # split at 60 as pre-registered; no score (fewer than three parts known) stays unknown
+        # split at 60 as pre-registered; no score (fewer than three parts known) stays unknown, and so does a
+        # fallback night's (build_records, code review 2026-12-11)
         "giannis_v2": giannis_v2_band(company.get("giannis_v2")),
     }
 
@@ -292,8 +293,15 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
             if isinstance(row, dict) and str(row.get("signal_verdict") or "").lower() in {"candidate", "watch"}:
                 signals[(agent, str(row.get("ticker") or "").upper(), str(row.get("playbook_name") or ""),
                          str(row.get("trade_direction") or "").lower())] = row
-    companies = {str(r.get("ticker") or "").upper(): r for r in
-                 _load(out / "giannis_rule_based_latest.json").get("results") or [] if isinstance(r, dict)}
+    giannis = _load(out / "giannis_rule_based_latest.json")
+    # code review 2026-12-11: v2 is a percentile inside the run's cross-section, so a band is kept only from a run
+    # known not to be the fallback (last good shortlist + held positions: another population, P2-CB2); a run that
+    # cannot be told stays unknown
+    v2_run = giannis.get("run_id")
+    v2_comparable = bool(v2_run) and v2_run != _load(out / "fallback_research_latest.json").get("run_id")
+    companies = {str(r.get("ticker") or "").upper(): (r if v2_comparable else
+                                                     {k: v for k, v in r.items() if k != "giannis_v2"})
+                 for r in giannis.get("results") or [] if isinstance(r, dict)}
     petros = {str(r.get("ticker") or "").upper(): r for r in
               _load(out / "petros_review_latest.json").get("results") or [] if isinstance(r, dict)}
     context = {"holding_class": HOLDING_CLASS.get(rule, rule), "run_id": koulis.get("run_id"),

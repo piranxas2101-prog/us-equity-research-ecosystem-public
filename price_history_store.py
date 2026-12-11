@@ -5,6 +5,12 @@ This store keeps five years of daily OHLCV per symbol (``data/price_history/<SYM
 then extended by the new days only. Prices come from yfinance in batches (raw, unadjusted closes plus the adjusted
 close, as yfinance reports them). A symbol yfinance does not answer for stays absent and is listed as such; nothing is
 filled in. Research only: no agent reads the store during the nightly run.
+
+Closed sessions only (bug fix, code review 2026-12-11): a run inside a session (the fallback runs until 14:00 New York)
+got the running session's half bar from yfinance and stored it, and the skip rule then kept it there; with the NYSE
+calendar (``trading_clock.last_closed_session``) nothing after the last closed session is stored, a symbol is read
+again until it reaches that session, the ones still short of it get one second read, and ``_status.json`` says how
+many stay behind (``behind_last_closed``; Jarvis reports it). Without the calendar the old rules stay.
 """
 from __future__ import annotations
 
@@ -16,6 +22,8 @@ import time
 from typing import Any, Callable
 
 import pandas as pd
+
+import trading_clock as tc
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DIR = ROOT / "data" / "price_history"
@@ -102,21 +110,34 @@ def _merge(old: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
 
 def update(symbols: list[str], directory: Path = DEFAULT_DIR, *, batch: int = 40, pause: float = 1.5,
            today: date | None = None, download: Callable[[list[str], date], dict[str, pd.DataFrame]] = _download,
-           progress: Callable[[str], None] = print) -> dict[str, Any]:
-    """Download what is missing: five years for new symbols, the last days for stored ones."""
+           progress: Callable[[str], None] = print, now: datetime | None = None, retry: bool = True) -> dict[str, Any]:
+    """Download what is missing: five years for new symbols, the last days for stored ones. ``now`` is the moment of
+    the update (default: the clock; ``today`` alone means the end of that day in New York)."""
+    if now is None:
+        now = (datetime(today.year, today.month, today.day, 23, 59, tzinfo=tc.EASTERN) if today is not None
+               else datetime.now(timezone.utc))
     today = today or date.today()
+    closed = tc.last_closed_session(now)  # None without the exchange calendar: the old rules
     directory.mkdir(parents=True, exist_ok=True)
+    last_seen: dict[str, date | None] = {}
     groups: dict[date, list[str]] = {}
     for symbol in symbols:
-        last = _last_date(symbol, directory)
+        last = last_seen[symbol] = _last_date(symbol, directory)
         start = (today - timedelta(days=365 * HISTORY_YEARS + 2)) if last is None else last - timedelta(days=OVERLAP_DAYS)
-        if last is not None and last >= today - timedelta(days=1):
+        if last is not None and (last >= closed if closed is not None else last >= today - timedelta(days=1)):
             continue
         groups.setdefault(start, []).append(symbol)
     counts = {"symbols": len(symbols), "updated": 0, "no_answer": 0, "batches": 0}
     absent: list[str] = []
     started = time.perf_counter()
-    for start, members in sorted(groups.items()):
+
+    def closed_only(frame: pd.DataFrame | None) -> pd.DataFrame | None:
+        if frame is None or closed is None:
+            return frame
+        frame = frame[frame.index.date <= closed]  # a session still running is never stored
+        return frame if not frame.empty else None
+
+    def read(start: date, members: list[str]) -> None:
         for offset in range(0, len(members), batch):
             chunk = members[offset:offset + batch]
             try:
@@ -126,24 +147,48 @@ def update(symbols: list[str], directory: Path = DEFAULT_DIR, *, batch: int = 40
                 frames = {}
             counts["batches"] += 1
             for symbol in chunk:
-                frame = frames.get(symbol)
+                frame = closed_only(frames.get(symbol))
                 if frame is None:
                     counts["no_answer"] += 1
                     absent.append(symbol)
                     continue
                 stored = load(symbol, directory)
                 if not _consistent(stored, frame):
-                    refetched = download([symbol], today - timedelta(days=365 * HISTORY_YEARS + 2)).get(symbol)
+                    refetched = closed_only(download([symbol], today - timedelta(days=365 * HISTORY_YEARS + 2))
+                                            .get(symbol))
                     counts["refetched_after_split"] = counts.get("refetched_after_split", 0) + 1
                     stored, frame = None, (refetched if refetched is not None else frame)
                 merged = _merge(stored, frame)
                 merged.index.name = "Date"
                 merged.to_csv(_path(directory, symbol), compression="gzip")
+                last_seen[symbol] = merged.index.max().date()
                 counts["updated"] += 1
             progress(f"[BATCH {counts['batches']}] {counts['updated']} updated, {counts['no_answer']} without answer")
             time.sleep(pause)
+
+    for start, members in sorted(groups.items()):
+        read(start, members)
+
+    def behind() -> list[str]:
+        return [] if closed is None else [s for s in symbols if (last_seen.get(s) or date.min) < closed]
+
+    late = behind()
+    if retry and late:  # one second read, for the symbols still short of the last closed session only
+        counts["retried"] = len(late)
+        absent.clear()
+        counts["no_answer"] = 0
+        retry_groups: dict[date, list[str]] = {}
+        for symbol in late:
+            last = last_seen.get(symbol)
+            start = (today - timedelta(days=365 * HISTORY_YEARS + 2)) if last is None else last - timedelta(days=OVERLAP_DAYS)
+            retry_groups.setdefault(start, []).append(symbol)
+        for start, members in sorted(retry_groups.items()):
+            read(start, members)
+        late = behind()
     status = {"schema": "ecosystem.price_history_store.v1", "updated_at": datetime.now(timezone.utc).isoformat(),
-              "counts": counts, "seconds": round(time.perf_counter() - started, 1), "no_answer": absent[:500]}
+              "counts": counts, "seconds": round(time.perf_counter() - started, 1), "no_answer": absent[:500],
+              "last_closed_session": None if closed is None else str(closed),
+              "behind_last_closed": None if closed is None else len(late), "behind": late[:500]}
     (directory / "_status.json").write_text(json.dumps(status, indent=2), encoding="utf-8")
     return status
 

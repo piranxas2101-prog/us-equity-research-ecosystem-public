@@ -155,5 +155,21 @@ class DecideAndEvaluateTests(unittest.TestCase):
         self.assertIn("periklis, οι δικές του αποφάσεις στην πρόβα: όσα θα απέφευγε -0.8", md)
 
 
+class HoldRuleTests(unittest.TestCase):
+    """Code review 2026-12-11: an SMA5 hold lesson is judged on the SMA5 exit, not on the fixed week."""
+
+    def test_an_sma5_hold_is_judged_on_the_sma5_exit(self) -> None:
+        hold = {**AVOID, "lesson_id": "S1", "action": "hold_week", "hold_rule": "sma5", "condition": {}}
+        # the fixed week is no better than the same day; the SMA5 exit is
+        ideas = [{**idea(d, "calm", 0.0, same_day=0.0), "week_holds": {"sma5": {"excess_pct": 2.0 + i % 3,
+                                                                                  "beta_excess_pct": 2.0 + i % 3}}}
+                 for i, d in enumerate(days(14))]
+        rec = ta.track_record("periklis", [hold], ideas, set())["S1"]
+        self.assertTrue(rec["proven"], rec)
+        self.assertEqual(ta.track_record("periklis", [{**hold, "hold_rule": "fixed"}], ideas, set())["S1"]["mean_pct"],
+                         0.0)
+        self.assertIn("μέσο 5 ημερών", ta.effect_label(hold))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,21 +29,7 @@ import trading_clock as tc
 MAX_STALE_DAYS = 5  # only without the exchange calendar
 
 
-def last_closed_session(moment: datetime) -> date | None:
-    """The latest NYSE session whose close is at or before ``moment``; None without the exchange calendar."""
-    if tc._calendar() is None:
-        return None
-    now = tc._eastern(moment)
-    day = now.date()
-    for _ in range(15):
-        try:
-            hours = tc.session(day)
-        except Exception:  # noqa: BLE001 - outside the calendar's range: judge by the old rule
-            return None
-        if hours is not None and hours[1] <= now:
-            return day
-        day -= timedelta(days=1)
-    return None
+last_closed_session = tc.last_closed_session  # moved to trading_clock (code review 2026-12-11)
 
 
 @dataclass
@@ -77,6 +63,10 @@ def score(playbook: dict[str, Any], row: dict[str, Any], *, directory: Path = ph
     else:
         current = stored_last is not None and stored_last >= expected
     stale = stored_last is not None and not current
+    if current and expected is not None:
+        # a bar of a session not yet closed (a run inside the session: yfinance hands over its half bar) is never
+        # scored as if it were closed (bug fix, code review 2026-12-11)
+        history = history[history.index.date <= expected]
     result = ds.score_latest(name, history[["Open", "High", "Low", "Close", "Volume"]].dropna()) if current else None
     meta = {"strategy_engine": "daily_strategies", "strategy_horizon_days": strategy.horizon_days,
             "strategy_session": None if result is None else result["session"], "strategy_source": strategy.library_doc,

@@ -41,11 +41,18 @@ TEST = {"min_sessions": 10, "margin_pct": 0.5, "alpha": 0.05, "correction": "hol
 # on the beta-adjusted yardstick (stock minus beta x SPY, ``beta_excess_pct``), with its own Holm. Against SPY alone a
 # calm stock "beats" a falling market with no edge, so a proposal like "prefer calm" or "hold a week" could be proven by
 # the market's fall. An idea whose beta is unknown is left out of that test (unknown stays unknown).
-YARDSTICKS = {"excess_pct": "same_day_pct", "beta_excess_pct": "same_day_beta_pct"}
+YARDSTICKS = ss.SAME_DAY_FIELD  # each yardstick and its same-day side (the hold side: ss.hold_gain)
 LEAN = {"avoid": -1, "prefer": 1, "one_slot": -1, "hold_week": 1, "close_same_day": 1}
 EFFECT_GR = {"avoid": "δεν μπαίνει", "prefer": "το ανεβάζει στη σειρά", "one_slot": "κρατά μόνο την πιο δυνατή ιδέα "
              "της στρατηγικής", "hold_week": "σχεδιάζει κράτηση περίπου μιας εβδομάδας",
              "close_same_day": "σχεδιάζει κλείσιμο την ίδια μέρα"}
+
+
+def effect_label(suggestion: dict[str, Any]) -> str:
+    """What following it would change; a week hold of another exit rule names its rule (code review 2026-12-11)."""
+    if suggestion["action"] == "hold_week" and ss.hold_rule(suggestion) != "fixed":
+        return "σχεδιάζει: " + ss.action_label(suggestion)
+    return EFFECT_GR[suggestion["action"]]
 
 
 def _p_one_sided(values: list[float], lean: int) -> float | None:
@@ -64,7 +71,6 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
                   before: str | None = None, field: str = "excess_pct") -> list[float]:
     """One number per session for this proposal on this trader's ideas, out of sample (and before ``before``), on the
     yardstick ``field`` (an idea without it is left out)."""
-    same_day = YARDSTICKS[field]
     mine = [i for i in ideas if i.get("agent") == trader and i["session_date"] > suggestion["created"]
             and (before is None or i["session_date"] < before) and i.get(field) is not None]
     action = suggestion["action"]
@@ -82,9 +88,9 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
         if state == "unknown":
             continue  # unknown stays unknown: in neither group
         if action in ("hold_week", "close_same_day"):
-            if state == "met" and idea.get(same_day) is not None:
-                gain = idea[field] - idea[same_day]
-                by.setdefault(idea["session_date"], ([], []))[0].append(gain if action == "hold_week" else -gain)
+            # the hold of the lesson's own exit rule (code review 2026-12-11), unknown while pending
+            if state == "met" and (gain := ss.hold_gain(idea, suggestion, field)) is not None:
+                by.setdefault(idea["session_date"], ([], []))[0].append(gain)
             continue
         by.setdefault(idea["session_date"], ([], []))[0 if state == "met" else 1].append(idea[field])
     out = []
@@ -159,11 +165,12 @@ def decide(root: Path, session: date) -> dict[str, Any]:
             rec = records.get(trader, {}).get(p["lesson_id"]) or {"proven": False, "reason": "χωρίς ιστορικό",
                                                                   "sessions": 0, "mean_pct": None}
             made.append({"lesson_id": p["lesson_id"], "action": p["action"], "text": p["text"],
+                         **({"hold_rule": p["hold_rule"]} if "hold_rule" in p else {}),
                          "decision": "follow" if rec["proven"] else "ignore", "reason": rec["reason"],
                          "sessions": rec["sessions"], "mean_pct": rec["mean_pct"]})
-        followed = sorted({d["action"] for d in made if d["decision"] == "follow"})
+        followed = sorted({effect_label(d) for d in made if d["decision"] == "follow"})
         decisions.append({**{k: row[k] for k in ("agent", "ticker", "playbook", "direction")},
-                          "decisions": made, "would_change": [EFFECT_GR[a] for a in followed]})
+                          "decisions": made, "would_change": followed})
     mode = "rehearsal" if session <= REHEARSAL_UNTIL else "rehearsal_until_wired"
     result = {"schema": "ecosystem.trader_advice.v1", "session_date": session.isoformat(), "mode": mode,
               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "test": TEST,
@@ -231,9 +238,12 @@ def evaluate(root: Path) -> dict[str, Any]:
                        if ss.in_scope(idea, s, swing) and ss.condition_state(idea, s) == "met"}
                 for action in ("avoid", "prefer"):
                     out[trader][action].setdefault(day, ([], []))[0 if action in hit else 1].append(idea["excess_pct"])
-                if idea.get("same_day_pct") is not None and hit & {"hold_week", "close_same_day"}:
-                    gain = idea["excess_pct"] - idea["same_day_pct"]
-                    out[trader]["hold"].append((day, gain if "hold_week" in hit else -gain))
+                held = next((s for s in sorted(accepted, key=lambda s: s["action"] != "hold_week")
+                             if s["action"] in ("hold_week", "close_same_day")
+                             and ss.in_scope(idea, s, swing) and ss.condition_state(idea, s) == "met"), None)
+                gain = None if held is None else ss.hold_gain(idea, held)
+                if gain is not None:  # the hold of the accepted lesson's own exit rule (code review 2026-12-11)
+                    out[trader]["hold"].append((day, gain))
     summary: dict[str, Any] = {}
     for trader, parts in out.items():
         row: dict[str, Any] = {}

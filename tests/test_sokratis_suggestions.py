@@ -279,5 +279,43 @@ class RunTests(unittest.TestCase):
         self.assertIn("η πρόταση βγαίνει σωστή (πήγαν καλύτερα)", md)
 
 
+class HoldRuleTests(unittest.TestCase):
+    """Code review 2026-12-11: a week lesson of another exit rule (sma5, thesis, atr_bracket) became "hold about a week"
+    and was measured on the fixed 5-session week, so Sokratis and the traders' test judged a rule nobody proposed."""
+
+    def test_a_week_lesson_keeps_its_exit_rule_and_says_it(self) -> None:
+        sma5 = ss.parse(lesson("holding_class:yankos:rsi2_mean_reversion:short:week:sma5", agent="yankos"))
+        self.assertEqual((sma5["action"], sma5["hold_rule"]), ("hold_week", "sma5"))
+        self.assertIn("μέσο 5 ημερών", ss.action_label(sma5))
+        fixed = ss.parse(lesson("holding_class:yankos:pb:long:week:fixed", agent="yankos"))
+        self.assertEqual(ss.action_label(fixed), ss.ACTION_GR["hold_week"])
+
+    def test_the_hold_is_measured_on_its_own_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "paper_learning.db"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT,"
+                             " complete INT, record_json TEXT, recorded_at TEXT)")
+                conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT,"
+                             " excess_pct REAL, beta_excess_pct REAL)")
+                for k, (day, sma5) in enumerate((("2026-11-12", 2.0), ("2026-11-13", None))):
+                    rec = {"record_id": f"r{k}", "agent": "yankos", "playbook": "pb", "direction": "short",
+                           "categories": {}}
+                    conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?,?,?)",
+                                 (f"r{k}", day, "shadow_candidate", 1, json.dumps(rec), "t"))
+                    for cls, rule, value in (("week", "fixed", 0.5), ("day", "fixed", 0.0), ("week", "sma5", sma5)):
+                        conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?,?)",
+                                     (f"r{k}", cls, rule, value, value))
+                conn.commit()
+            ideas = ss.load_ideas(db)
+        sma5 = ss.parse(lesson("holding_class:yankos:pb:short:week:sma5", agent="yankos"))
+        fixed = ss.parse(lesson("holding_class:yankos:pb:short:week:fixed", agent="yankos"))
+        self.assertEqual([ss.hold_gain(i, sma5) for i in ideas], [2.0, None])  # pending sma5: unknown, not fixed
+        self.assertEqual([ss.hold_gain(i, fixed) for i in ideas], [0.5, 0.5])
+        self.assertEqual(ss.hold_gain(ideas[0], sma5, "beta_excess_pct"), 2.0)
+        result = ss.measure([sma5], ideas, set())["hold_week"]
+        self.assertEqual((result["ideas"], result["mean_daily_gain_pct"]), (1, 2.0))
+
+
 if __name__ == "__main__":
     unittest.main()

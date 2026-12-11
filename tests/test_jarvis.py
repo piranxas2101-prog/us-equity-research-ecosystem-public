@@ -155,6 +155,15 @@ class PassTests(unittest.TestCase):
         self.write("scanner_config.json", {"paper_session": {"shadow_only_strategies": ["momentum_12_1:long"]}})
         self.assertEqual(ids(), [])
 
+    def test_prices_short_of_the_last_session_reach_the_report_as_a_problem(self):
+        # code review 2026-12-11: a night of daily strategies judged on nothing must not pass silently
+        self.write("data/price_history/_status.json", {"counts": {"symbols": 50}, "behind_last_closed": 40,
+                                                       "last_closed_session": "2026-11-13"})
+        rec = jarvis.run_pass("after-session", root=self.root, today=D, python="py")
+        step = next(s for s in rec["sections"]["nightly"]["steps"] if s["name"] == "price_history")
+        self.assertEqual(step["state"], "failed")
+        self.assertIn("40 από 50", self.report(D).read_text(encoding="utf-8"))
+
     def test_saturday_nightly_runs_weekly_checks(self):
         self.assertTrue(jarvis.is_saturday_nightly("after-nightly", date(2026, 11, 21)))
         self.assertFalse(jarvis.is_saturday_nightly("after-session", date(2026, 11, 21)))

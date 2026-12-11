@@ -18,6 +18,10 @@ POINTER = Path("output") / "full_research_control_plane_background_latest.json"
 PERFORMANCE = Path("output") / "run_performance_history.csv"
 FALLBACK = Path("output") / "fallback_research_latest.json"
 SESSION_REPORT = Path("output") / "paper_session" / "session_report_latest.json"
+PRICE_STORE_STATUS = Path("data") / "price_history" / "_status.json"
+# Code review 2026-12-11: past this share of the updated symbols short of the last closed session, the daily strategies
+# of the night were mostly not judged (0/0 on stale prices) - a problem line, never silent.
+PRICE_STORE_BEHIND_SHARE = 0.20
 OK_RUN = {"completed", "completed_review_required"}
 FAILED_RUN = {"failed", "interrupted", "stopped_by_owner"}
 NEW_YORK = ZoneInfo("America/New_York")
@@ -156,6 +160,28 @@ def nightly_health(root: Path, expected_day: date | None = None) -> list[StepSta
         steps.append(StepStatus("agent_audit", "ok" if audit == "pass" else "failed", f"έλεγχος agents: {audit}",
                                 evidence=[str(POINTER)]))
     return steps
+
+
+def price_store_health(root: Path) -> StepStatus | None:
+    """The last price-store update: how many symbols stay short of the last closed session (the daily strategies judge
+    none of them). None when no store was ever written; ``unknown`` for a status written before the count."""
+    path = root / PRICE_STORE_STATUS
+    if not path.exists():
+        return None
+    status = read_json(path)
+    evidence = [str(PRICE_STORE_STATUS)]
+    behind = None if status is None else status.get("behind_last_closed")
+    symbols = None if status is None else (status.get("counts") or {}).get("symbols")
+    if behind is None or not symbols:
+        return StepStatus("price_history", "unknown", "η αποθήκη τιμών δεν λέει πόσα σύμβολα έμειναν πίσω",
+                          evidence=evidence)
+    share = int(behind) / int(symbols)
+    detail = (f"τιμές: {behind} από {symbols} σύμβολα χωρίς το κλείσιμο της {status.get('last_closed_session')} "
+              f"({share:.0%}, ενημέρωση {str(status.get('updated_at') or '')[:16]})")
+    if share > PRICE_STORE_BEHIND_SHARE:
+        return StepStatus("price_history", "failed", detail + ": οι ημερήσιες στρατηγικές τους δεν κρίνονται",
+                          evidence=evidence)
+    return StepStatus("price_history", "ok", detail, evidence=evidence)
 
 
 def session_health(root: Path, session_date: str) -> list[StepStatus]:

@@ -442,7 +442,8 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     sections["coder"] = _guard(lambda: __import__("jarvis_coder").summary(root))  # owner 2026-12-03: pilot
     expected = expected_nightly_day(kind, day)
     sections["nightly"] = _guard(lambda: {"steps": [s.as_dict() for s in
-                                                    jarvis_health.nightly_health(root, expected_day=expected)]})
+                                                    jarvis_health.nightly_health(root, expected_day=expected)
+                                                    + [p for p in [jarvis_health.price_store_health(root)] if p]]})
     if weekend:
         sections["session"] = {"weekend": True, "steps": []}
     else:

@@ -54,6 +54,25 @@ def session(day: date) -> tuple[pd.Timestamp, pd.Timestamp] | None:
     return calendar.session_open(label).tz_convert(EASTERN), calendar.session_close(label).tz_convert(EASTERN)
 
 
+def last_closed_session(moment: datetime) -> date | None:
+    """The latest NYSE session whose close is at or before ``moment``; None without the exchange calendar (or outside
+    its range). Moved here from strategy_signals (code review 2026-12-11): the price store needs it too, so that it
+    never stores the bar of a session still running."""
+    if _calendar() is None:
+        return None
+    now = _eastern(moment)
+    day = now.date()
+    for _ in range(15):
+        try:
+            hours = session(day)
+        except Exception:  # noqa: BLE001 - outside the calendar's range: judge by the old rule
+            return None
+        if hours is not None and hours[1] <= now:
+            return day
+        day -= timedelta(days=1)
+    return None
+
+
 def sessions_after(start: date, end: date) -> int:
     """Regular sessions after ``start`` up to and including ``end`` (0 when ``end`` is not later)."""
     if end <= start:

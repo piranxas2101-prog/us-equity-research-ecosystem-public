@@ -77,5 +77,23 @@ class GiannisV2TagTests(unittest.TestCase):
         self.assertEqual(cats["giannis_v2"], "unknown")
 
 
+    def test_a_fallback_nights_v2_is_unknown(self):
+        # code review 2026-12-11: v2 is a percentile inside the run; a fallback run (last good shortlist + held
+        # positions) is another cross-section, so its "60_plus" must not join the nightly's in P2-CB2
+        from tests.test_paper_learning import SESSION, session_files, write
+
+        for giannis_run, expected in (("run_20261015_003655", "unknown"), ("full_research_20261015_003657", "60_plus"),
+                                      (None, "unknown")):
+            with self.subTest(run=giannis_run), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                session_files(out)
+                write(out, "giannis_rule_based_latest.json", {"run_id": giannis_run, "results": [
+                    {"ticker": "PGY", "giannis_v2": {"score": 71.2}}]})
+                write(out, "fallback_research_latest.json", {"run_id": "run_20261015_003655", "date": "2026-10-15"})
+                records = [r for r in ledger.build_records(out, SESSION, orders=lambda day: []) if r["ticker"] == "PGY"]
+                self.assertTrue(records)
+                self.assertEqual({r["categories"]["giannis_v2"] for r in records}, {expected})
+
+
 if __name__ == "__main__":
     unittest.main()

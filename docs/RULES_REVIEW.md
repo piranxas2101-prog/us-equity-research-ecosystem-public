@@ -1284,3 +1284,36 @@ Not decided: Miltos's entry (measure only, once there are 30+ trades). No volati
 passed Holm, and paper and the five years disagree on the sign.
 
 Tests: `tests/test_period_experiments.py`.
+
+**Code review 2026-12-11 (debug session): five fixes to the 2026-12-10 work.** No decision above changes.
+
+- **The SMA5 lessons get a lean.** `holding_shadow.summarize` now keeps the `week · sma5` cell per strategy. Before,
+  only the fixed and thesis rules were kept, so the lean of the two rsi2 SMA5 lessons (section 30) stayed unknown and
+  they would reach the 30-session limit unmeasured. They are still never "confirmed" by the generic follow, because
+  `paper_learning.holding_proposals` proposes only the fixed and thesis rules. Their real judge is P2-R1/R2.
+  Proposing SMA5 holds for every strategy would make new lessons, so that stays the owner's call.
+- **A hold lesson is measured on its own exit rule.** Sokratis (`sokratis_suggestions.hold_gain`) and the traders'
+  test (`trader_advice`) measured every `holding_class:...:week:<rule>` lesson on the fixed 5-session week. The thesis,
+  atr_bracket and sma5 lessons were therefore judged on a rule nobody proposed. Each is now measured on its own week
+  hold, minus the same day; a hold still pending stays unknown. The text names the rule, e.g. "κράτα ως το πρώτο
+  κλείσιμο πέρα από τον μέσο 5 ημερών".
+- **A half bar is never stored or scored (bug fix, release manifest).** A run inside the session (the fallback, until
+  14:00 New York) got the running session's half bar from yfinance. The fix:
+  - `price_history_store` stores only closed sessions, and reads a symbol again until it reaches the last closed one
+    (`trading_clock.last_closed_session`, moved there from `strategy_signals`);
+  - `strategy_signals.score` drops any bar after that session.
+- **Stale prices are reported.** The store reads the symbols still short of the last closed session once more. It
+  writes how many stay behind (`behind_last_closed` in `data/price_history/_status.json`). Jarvis reports it as a
+  problem when more than 20% are behind (`jarvis_health.price_store_health`).
+- **A fallback night's Giannis v2 band is unknown.** v2 is a percentile inside the run. The fallback is another
+  cross-section (last good shortlist plus held positions), so its `60_plus` must not join the nightly's in P2-CB2.
+  A Giannis output whose run cannot be told is also unknown.
+
+Tests:
+- `tests/test_holding_shadow.py`
+- `tests/test_sokratis_suggestions.py`
+- `tests/test_trader_advice.py`
+- `tests/test_daily_strategies.py`
+- `tests/test_jarvis_health.py`
+- `tests/test_jarvis.py`
+- `tests/test_p2_controlled_breakout_tags.py`

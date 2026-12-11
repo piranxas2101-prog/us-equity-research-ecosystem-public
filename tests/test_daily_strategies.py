@@ -132,6 +132,16 @@ class TraderBridgeTests(unittest.TestCase):
                     self.assertEqual(scored.meta["strategy_session"], last)
                     self.assertEqual(scored.meta["strategy_expected_session"], last)
 
+    def test_a_bar_of_a_session_not_yet_closed_is_not_scored(self):
+        # code review 2026-12-11: the fallback runs until 14:00 New York; yfinance then hands over the half bar of the
+        # running session, and the strategy scored it as if it were closed
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            self._store_ending(folder, "2026-11-24")
+            scored = self._score_at(folder, "2026-11-24T20:00:00")  # 13:00 New York on Tuesday
+            self.assertEqual(scored.meta["strategy_expected_session"], "2026-11-23")
+            self.assertEqual(scored.meta["strategy_session"], "2026-11-23")
+
     def test_playbook_entries_split_the_strategies_between_the_traders(self):
         names = {p["name"] for p in strategy_signals.playbooks_for("yankos")} | {
             p["name"] for p in strategy_signals.playbooks_for("periklis")}
@@ -149,13 +159,53 @@ class PriceStoreTests(unittest.TestCase):
                 calls.append(start)
                 return {"ABC": first if len(calls) == 1 else bars([5.0, 5.25, 5.5, 5.6], start="2026-10-01")}
 
-            phs.update(["ABC"], folder, today=date(2026, 10, 8), download=download, pause=0, progress=lambda _m: None)
+            # retry=False: this test counts the downloads (the second read is tested on its own below)
+            phs.update(["ABC"], folder, today=date(2026, 10, 8), download=download, pause=0, progress=lambda _m: None,
+                       retry=False)
             self.assertEqual(len(phs.load("ABC", folder)), 3)
             status = phs.update(["ABC"], folder, today=date(2026, 10, 12), download=download, pause=0,
-                                progress=lambda _m: None)
+                                progress=lambda _m: None, retry=False)
             stored = phs.load("ABC", folder)
             self.assertEqual(status["counts"].get("refetched_after_split"), 1)  # halved prices: a 2-for-1 split
             self.assertAlmostEqual(float(stored["Close"].iloc[0]), 5.0)
+
+
+    def test_a_session_not_yet_closed_is_not_stored(self):
+        # code review 2026-12-11: a run inside the session stored its half bar, and the skip rule kept it there
+        moment = datetime(2026, 11, 24, 13, 0, tzinfo=ZoneInfo("America/New_York"))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            calls = []
+
+            def download(symbols, start):
+                calls.append(list(symbols))
+                return {"ABC": bars([10.0, 10.5, 11.0], start="2026-11-20")}  # 11/20, 11/23 and the running 11/24
+
+            status = phs.update(["ABC"], folder, now=moment, download=download, pause=0, progress=lambda _m: None)
+            self.assertEqual(str(phs.load("ABC", folder).index.max().date()), "2026-11-23")
+            self.assertEqual((status["last_closed_session"], status["behind_last_closed"]), ("2026-11-23", 0))
+            phs.update(["ABC"], folder, now=moment, download=download, pause=0, progress=lambda _m: None)
+            self.assertEqual(len(calls), 1)  # it already reaches the last closed session: nothing to read
+
+    def test_symbols_short_of_the_last_closed_session_are_read_again_and_counted(self):
+        # code review 2026-12-11: on the nights Yahoo answered without the last close every daily strategy came out
+        # 0/0 and only each signal's payload said why
+        moment = datetime(2026, 11, 25, 0, 38, tzinfo=ZoneInfo("Europe/Athens"))  # Tuesday 11/24 evening in New York
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            calls = []
+
+            def download(symbols, start):
+                calls.append(sorted(symbols))
+                return {"ABC": bars([10.0, 10.5, 11.0], start="2026-11-20"),  # through 11/24
+                        "XYZ": bars([20.0, 20.5], start="2026-11-20")}        # Yahoo without 11/24
+
+            status = phs.update(["ABC", "XYZ"], folder, now=moment, download=download, pause=0,
+                                progress=lambda _m: None)
+            self.assertEqual(calls, [["ABC", "XYZ"], ["XYZ"]])  # one second read, for the one behind only
+            self.assertEqual((status["last_closed_session"], status["behind_last_closed"], status["behind"]),
+                             ("2026-11-24", 1, ["XYZ"]))
+            self.assertEqual(status["counts"]["retried"], 1)
 
 
 if __name__ == "__main__":

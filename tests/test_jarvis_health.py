@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from jarvis_health import diagnose, nightly_health, session_health
+from jarvis_health import diagnose, nightly_health, price_store_health, session_health
 
 POINTER = "output/full_research_control_plane_background_latest.json"
 PERF_HEADER = "run_id,recorded_at,started_at,finished_at,status,technical_errors,agent_audit,last_step,wall_hours\n"
@@ -60,6 +60,20 @@ class HealthTests(unittest.TestCase):
     def test_technical_errors_are_a_problem(self):
         self.pointer(technical_errors=3)
         self.assertEqual(by_name(nightly_health(self.root))["technical_errors"].state, "failed")
+
+    def test_prices_short_of_the_last_session_are_a_problem_past_a_fifth(self):
+        # code review 2026-12-11: a whole night without daily strategies must not pass silently
+        self.assertIsNone(price_store_health(self.root))  # no store yet: nothing to say
+        (self.root / "data" / "price_history").mkdir(parents=True)
+        status = {"counts": {"symbols": 100}, "last_closed_session": "2026-11-24", "updated_at": "2026-11-25T00:40:00"}
+        self.write("data/price_history/_status.json", json.dumps({**status, "behind_last_closed": 30}))
+        step = price_store_health(self.root)
+        self.assertEqual((step.name, step.state), ("price_history", "failed"))
+        self.assertIn("30", step.detail)
+        self.write("data/price_history/_status.json", json.dumps({**status, "behind_last_closed": 5}))
+        self.assertEqual(price_store_health(self.root).state, "ok")
+        self.write("data/price_history/_status.json", json.dumps({"counts": {"symbols": 100}}))  # before the count
+        self.assertEqual(price_store_health(self.root).state, "unknown")
 
     def test_running_run(self):
         self.pointer(status="running")

@@ -436,7 +436,7 @@ def summarize(records: list[dict[str, Any]], metrics: Callable[[list[dict[str, A
     cells = sorted(_cells(), key=lambda cell: list(CLASSES).index(cell[0]))
     overall = {f"{cls} · {rule}": measured(cls, rule, records) for cls, rule in cells}
     per_strategy = {name: {f"{cls} · {rule}": measured(cls, rule, items) for cls, rule in cells
-                           if rule in ("fixed", "thesis", "thesis_shock")}
+                           if rule in ("fixed", "thesis", "thesis_shock", "sma5")}
                     for name, items in sorted(strategies.items())}
     return {"classes": CLASSES, "rules": list(RULES) + ["thesis"], "overall": overall, "strategies": per_strategy,
             "pending_note": "a class is filled once its last session is in the price store"}

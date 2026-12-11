@@ -78,6 +78,37 @@ def fetch_positions() -> dict[str, dict[str, Any]]:
     return {str(item.get("symbol") or "").upper(): item for item in payload if isinstance(item, dict)}
 
 
+def fetch_open_orders() -> list[dict[str, Any]]:
+    """Every open order of the account in one call. An error is raised, never read as "no open orders"."""
+    payload = alpaca_request("GET", "/v2/orders?status=open&limit=500&direction=desc")
+    if not isinstance(payload, list):
+        raise RuntimeError(f"Alpaca open orders answer is not a list: {type(payload).__name__}")
+    return [item for item in payload if isinstance(item, dict)]
+
+
+def working_close_order(open_orders: list[dict[str, Any]], symbol: str, trade_direction: str) -> dict[str, Any] | None:
+    """An open order that already closes this position (a sell for a long, a buy for a short), or None. On
+    2026-12-11 the 15:55 closes of ETON, BB and BMI had not filled at 16:00; sending the close again every cycle
+    was refused (403 40310000, the shares held by the first close) and the monitor never ended."""
+    closing_side = "buy" if trade_direction == "short" else "sell"
+    for order in open_orders:
+        if str(order.get("symbol") or "").upper().strip() == symbol and                 str(order.get("side") or "").lower().strip() == closing_side:
+            return order
+    return None
+
+
+def qty_held_by_other_order(error: Exception) -> bool:
+    """Alpaca's refusal when the shares are held by an order already working (code 40310000, held_for_orders)."""
+    text = str(error)
+    return "40310000" in text and "held_for_orders" in text
+
+
+def market_closed_now() -> bool:
+    """True after today's close or on a day without a session (trading_clock); False before the open and during it."""
+    left = trading_clock.minutes_to_close(now_eastern())
+    return left is None or left <= 0
+
+
 def fetch_position(symbol: str) -> dict[str, Any] | None:
     try:
         payload = alpaca_request("GET", f"/v2/positions/{symbol}")
@@ -241,6 +272,8 @@ def monitor_once(args: argparse.Namespace) -> dict[str, Any]:
     entry_order_refreshes = 0
     open_report_changed = False
     positions = fetch_positions()
+    open_orders: list[dict[str, Any]] | None = None  # read once a cycle, only when a close is due
+    pending_closes: list[str] = []
     # at the flat every close is sent at once; the fills are reconciled on the next cycles (hundreds of positions
     # waiting 2 s x 10 refreshes each would not all be closed before the market closes)
     refresh_seconds = 0.0 if force_flat_now else args.post_action_refresh_seconds
@@ -388,6 +421,18 @@ def monitor_once(args: argparse.Namespace) -> dict[str, Any]:
             "exit_justification": exit_justification(agent_name, opening, current_row, decision_reason),
         }
         if args.submit:
+            if open_orders is None:
+                open_orders = fetch_open_orders()
+            already = working_close_order(open_orders, symbol, trade_direction)
+            if already is not None:
+                action["action_status"] = "close_pending"
+                action["working_order_id"] = already.get("id")
+                action["working_order"] = compact_order_payload(already)
+                action["broker_terminal"] = False
+                remaining_active_count += 1
+                pending_closes.append(symbol)
+                actions.append(action)
+                continue
             try:
                 response = close_position_qty(symbol, qty)
                 action["action_status"] = str(response.get("status") or "submitted")
@@ -404,14 +449,20 @@ def monitor_once(args: argparse.Namespace) -> dict[str, Any]:
                 if not action["broker_terminal"]:
                     remaining_active_count += 1
             except Exception as exc:
-                action["action_status"] = "close_failed"
+                held = qty_held_by_other_order(exc)
+                action["action_status"] = "close_pending" if held else "close_failed"
                 action["action_error"] = str(exc)
                 action["broker_terminal"] = False
                 remaining_active_count += 1
+                if held:
+                    pending_closes.append(symbol)
         else:
             remaining_active_count += 1
         actions.append(action)
 
+    # once the market is closed, closes still working (queued by Alpaca for the next open) are left to it: the
+    # monitor ends so the session report, ledger and Jarvis run (2026-12-11). Any other work left keeps it going.
+    finished_after_close = bool(pending_closes) and remaining_active_count == len(pending_closes) and market_closed_now()
     payload = {
         "run_timestamp": now_athens().isoformat(),
         "agent_name": agent_name,
@@ -429,6 +480,8 @@ def monitor_once(args: argparse.Namespace) -> dict[str, Any]:
         "holds": holds,
         "all_done": remaining_active_count == 0,
         "force_flat_now": force_flat_now,
+        "finished_after_close": finished_after_close,
+        "left_for_next_open": sorted(pending_closes) if finished_after_close else [],
     }
     if open_report_changed:
         write_open_report(open_report_path, open_report)
@@ -477,11 +530,16 @@ def run(args: argparse.Namespace) -> int:
         write_payload(out_prefix, payload)
         print(
             f"[MONITOR] agent={payload['agent_name']} session={payload['session']} "
-            f"actions={payload['actions_count']} holds={payload['holds_count']} remaining={payload['remaining_active_count']}"
+            f"actions={payload['actions_count']} holds={payload['holds_count']} remaining={payload['remaining_active_count']}",
+            flush=True,
         )
         if args.once:
             return 0
         if payload.get("all_done") and (payload.get("force_flat_now") or payload.get("session") == "closed"):
+            return 0
+        if payload.get("finished_after_close"):
+            print(f"[MONITOR] market closed; closes left for the next open: {', '.join(payload.get('left_for_next_open') or [])}",
+                  flush=True)
             return 0
         time.sleep(max(15, int(args.poll_seconds)))
 

@@ -75,7 +75,7 @@
   ],
   "next_periods": [
     {
-      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30).",
+      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30; P2-CB1 and P2-CB2 for controlled_breakout_swing long, also judged beta-adjusted, RULES_REVIEW section 28).",
       "period": {
         "id": "P2",
         "start": "2026-12-21",
@@ -142,6 +142,28 @@
           "short": {"holding_class": "day", "rule": "fixed"},
           "long": {"holding_class": "week", "rule": "sma5"},
           "lean": "worse"
+        },
+        {
+          "id": "P2-CB1",
+          "title": "Yankos controlled_breakout_swing long: απόφυγε τη μεταβλητότητα 126 ημερών >= 50%",
+          "note": "owner 2026-12-10 (RULES_REVIEW section 28, docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md §5Γ, V11). Five-year lab (every liquid stock, quality profile, entry at the next open, week hold, one observation per date, beta-adjusted): kept minus dropped +0.34 [+0.04, +0.65] (cutoff 0.50 annualised, keeps 77%), in sample +0.35, out of sample +0.34; the day's top third of liquid stocks gave +0.32, Holm 0.47 among 12 variants. Tag vol_126d from feature_registry.price_volatility. Below the section 8 margin of 0.5: it may never pass. Lesson recorded in shadow 2026-12-10 (RULES_REVIEW section 31).",
+          "lesson_ids": ["lesson_5eac4febed13923aae4f5797"],
+          "kind": "tag_in_cell",
+          "agent": "yankos", "playbook": "controlled_breakout_swing", "direction": "long",
+          "tag": "vol_126d", "value": "50pct_plus",
+          "lean": "worse",
+          "beta_adjusted": true
+        },
+        {
+          "id": "P2-CB2",
+          "title": "Yankos controlled_breakout_swing long: προτίμησε Giannis v2 >= 60",
+          "note": "owner 2026-12-10 (RULES_REVIEW section 28, docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md §5Γ, V5). Five-year lab: v2 >= 60 minus the rest +0.21 [+0.01, +0.41] beta-adjusted, week hold (keeps 45%), Holm 0.47. Live v2 is ranked within the night's Giannis run, the lab's within the monthly panel: the cut at 60 is the same number, not the same cross-section. Tag giannis_v2 from paper_trade_ledger.categories; unknown v2 is in neither group. trader_v2_shadow.py measures the pooled v2 split separately (not repeated here). Lesson recorded in shadow 2026-12-10 (RULES_REVIEW section 31).",
+          "lesson_ids": ["lesson_bf876c2323ba618a3c092898"],
+          "kind": "tag_in_cell",
+          "agent": "yankos", "playbook": "controlled_breakout_swing", "direction": "long",
+          "tag": "giannis_v2", "value": "60_plus",
+          "lean": "better",
+          "beta_adjusted": true
         }
       ]
     }

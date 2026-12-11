@@ -73,9 +73,43 @@ def recent_results(out: Path) -> Tags:
     return tags
 
 
+VOL_WINDOW = 126          # sessions of daily returns
+VOL_CUTOFF = 0.50         # annualised; owner 2026-12-10, P2-CB1 (the five-year top third of liquid stocks: 0.44-0.52)
+
+
+def price_volatility(out: Path) -> Tags:
+    """Annualised volatility of the last ``VOL_WINDOW`` daily returns before the session (closes of the stored price
+    history, ``price_history_store``), split at ``VOL_CUTOFF`` as pre-registered for P2-CB1 (owner 2026-12-10,
+    RULES_REVIEW section 28). Fewer than ``VOL_WINDOW`` returns, or no stored history: unknown."""
+    import math
+
+    import price_history_store
+
+    directory = out.parent / "data" / "price_history"
+    cache: dict[str, Any] = {}
+
+    def tags(ticker: str, session: date) -> dict[str, str]:
+        if ticker not in cache:
+            frame = price_history_store.load(ticker, directory) if directory.is_dir() else None
+            cache[ticker] = None if frame is None or "Close" not in frame else frame["Close"]
+        closes = cache[ticker]
+        if closes is None:
+            return {"vol_126d": "unknown"}
+        before = closes[closes.index.date < session].dropna()
+        returns = before.pct_change().dropna().iloc[-VOL_WINDOW:]
+        if len(returns) < VOL_WINDOW:
+            return {"vol_126d": "unknown"}
+        vol = float(returns.std()) * math.sqrt(252)
+        if vol != vol:
+            return {"vol_126d": "unknown"}
+        return {"vol_126d": "50pct_plus" if vol >= VOL_CUTOFF else "below_50pct"}
+    return tags
+
+
 PROVIDERS: tuple[tuple[str, str, Callable[[Path], Tags]], ...] = (
     ("periodic_results", "output/periodic_results_latest.json", periodic_results),
     ("recent_results", "data/earnings_journal.db", recent_results),
+    ("price_volatility", "data/price_history", price_volatility),
 )
 
 

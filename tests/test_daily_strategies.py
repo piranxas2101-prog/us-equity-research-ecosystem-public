@@ -1,8 +1,9 @@
 """Daily-bar strategies, the trader bridge and the price store: rules fire where they should, never on missing data."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import tempfile
 import unittest
 
@@ -87,6 +88,49 @@ class TraderBridgeTests(unittest.TestCase):
             stale = strategy_signals.score({"name": "momentum_12_1"}, {"ticker": "ABC"}, directory=folder,
                                            today=date(today.year + 1, 1, 15))
             self.assertEqual(stale.long_score, 0.0)
+
+    def _store_ending(self, folder: Path, last: str) -> None:
+        index = pd.bdate_range(end=last, periods=300)
+        history = bars(100 * np.cumprod(np.full(300, 1.0015)))
+        history.index = index
+        history.index.name = "Date"
+        history.to_csv(folder / "ABC.csv.gz", compression="gzip")
+
+    def _score_at(self, folder: Path, athens: str):
+        moment = datetime.fromisoformat(athens).replace(tzinfo=ZoneInfo("Europe/Athens"))
+        return strategy_signals.score({"name": "momentum_12_1"}, {"ticker": "ABC"}, directory=folder, now=moment)
+
+    def test_prices_one_session_behind_are_not_scored(self):
+        # 2026-11-25 nightly (00:38 Athens = 17:38 New York on Tuesday 11/24): Yahoo had no close for 11/24, the store
+        # ended on Monday 11/23 and every daily strategy scored Monday's bar as if it were Tuesday's
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            self._store_ending(folder, "2026-11-23")
+            stale = self._score_at(folder, "2026-11-25T00:38:16")
+            self.assertEqual((stale.long_score, stale.short_score), (0.0, 0.0))
+            self.assertIsNone(stale.meta["strategy_session"])
+            self.assertTrue(stale.meta["strategy_stale_prices"])
+            self.assertEqual(stale.meta["strategy_expected_session"], "2026-11-24")
+            self.assertIn("2026-11-23", stale.long_rationale[0])
+            self.assertIn("2026-11-24", stale.short_rationale[0])
+            self._store_ending(folder, "2026-11-24")
+            current = self._score_at(folder, "2026-11-25T00:38:16")
+            self.assertEqual(current.meta["strategy_session"], "2026-11-24")
+            self.assertFalse(current.meta["strategy_stale_prices"])
+            self.assertGreaterEqual(current.long_score, 7.25)
+
+    def test_weekends_holidays_and_the_hours_before_the_close_are_not_stale(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            cases = (("2026-11-20", "2026-11-23T00:37:29"),   # Monday night run: Friday is the last session
+                     ("2026-11-25", "2026-11-27T00:39:36"),   # Thanksgiving 11/26: Wednesday is the last session
+                     ("2026-11-23", "2026-11-24T15:00:03"))   # pre-open on Tuesday: Monday is the last closed one
+            for last, athens in cases:
+                with self.subTest(last=last, at=athens):
+                    self._store_ending(folder, last)
+                    scored = self._score_at(folder, athens)
+                    self.assertEqual(scored.meta["strategy_session"], last)
+                    self.assertEqual(scored.meta["strategy_expected_session"], last)
 
     def test_playbook_entries_split_the_strategies_between_the_traders(self):
         names = {p["name"] for p in strategy_signals.playbooks_for("yankos")} | {

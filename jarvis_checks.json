@@ -311,8 +311,8 @@
     },
     {
       "id": "momentum_long_pause",
-      "title": "Παύση των momentum_12_1 long από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
-      "rules_review": "section 25 (owner 2026-12-10)",
+      "title": "Παύση των momentum_12_1 long και των τεσσάρων αρχικών swing short από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
+      "rules_review": "sections 25 and 27 (owner 2026-12-10)",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"

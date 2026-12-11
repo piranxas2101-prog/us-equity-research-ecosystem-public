@@ -157,7 +157,21 @@ def categories(row: dict[str, Any], company: dict[str, Any], petros: dict[str, A
         "long_quality": fundamental_factors.quintile_label(composites.get("long_quality")) or "unknown",
         "avoid": fundamental_factors.quintile_label(composites.get("avoid")) or "unknown",
         "fundamental_filter": filter_state,
+        # owner 2026-12-10 (RULES_REVIEW section 28, P2-CB2): Giannis v2 on the night's run (giannis_v2.annotate),
+        # split at 60 as pre-registered; no score (fewer than three parts known) stays unknown
+        "giannis_v2": giannis_v2_band(company.get("giannis_v2")),
     }
+
+
+def giannis_v2_band(v2: Any) -> str:
+    """``60_plus`` / ``below_60`` from the run's Giannis v2 score (0-100); unknown when the night carried none."""
+    try:
+        score = float(v2.get("score")) if isinstance(v2, dict) and v2.get("score") is not None else None
+    except (TypeError, ValueError):
+        score = None
+    if score is None or score != score:
+        return "unknown"
+    return "60_plus" if score >= 60 else "below_60"
 
 
 def _base(session: date, kind: str, agent: str, row: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:

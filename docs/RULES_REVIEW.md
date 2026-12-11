@@ -1102,6 +1102,75 @@ Fixed around them:
 
 Tests: `tests/test_jarvis_decisions.py`, `tests/test_period_experiments.py`, `tests/test_jarvis.py`.
 
+## 27. Owner's decision, 2026-12-10: the legacy short score goes to shadow
+
+("ναι στο 2, το short σε shadow μαζί με τα άλλα τρία"; review: `docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md` §5Β.)
+
+**Why.** The four original swing playbooks of Yankos (`controlled_breakout_swing`, `support_bounce_swing`,
+`early_accumulation_swing`, `pre_run_breakout_confirmation`) share one short score, `build_short_case`
+(a short reversal from near the highs). It is one finding, not four (section 5).
+- Five years, every liquid stock, beta-adjusted, week hold: +0.26 against the same-date universe, with no proof.
+- The 60-session hold rests on beating a *random* short. Against SPY the same short loses −1.63.
+- Paper, controlled_breakout short: 3 trades at −3.43. Candidates −1.43 a week and −3.92 a month.
+- Dropping the most volatile third made it worse (Holm 0.03). No filter rescues it.
+
+**The change (from period P2, 2026-12-21).** `scanner_config.json` → `paper_session.shadow_only_strategies` gains
+`controlled_breakout_swing:short`, `support_bounce_swing:short`, `early_accumulation_swing:short` and
+`pre_run_breakout_confirmation:short`.
+- Koulis blocks these intents with `shadow_only_strategy`. The candidates are still written and measured, so the
+  ledger keeps following them, and they can return by the section 8 test.
+- The longs of the four playbooks trade as before. No threshold, score or playbook changes.
+- `scanner_config.json` is in the release manifest. The change waits on branch `claude/momentum-long-pause-p2`
+  (eaf78e4), together with the momentum long pause, and reaches `main` with it after P1 ends (Jarvis check
+  `momentum_long_pause`, 2026-12-19). P1 has no experiment on these shorts.
+
+Test: `tests/test_strategy_tiers.py` (`test_koulis_sends_no_legacy_short_but_keeps_the_legacy_longs`).
+
+## 28. Owner's decision, 2026-12-10: controlled_breakout long, two tags pre-registered for P2, beta-adjusted too
+
+("ναι στο 3, προεγγραφή για το P2"; review: `docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md` §5Γ.)
+
+**What.** Two `tag_in_cell` experiments are added to P2 in `period_experiments.json` before it starts. P1 does not
+change. Cell: Yankos `controlled_breakout_swing` long. Both use P2's yardstick (fixed week over SPY, one observation
+per session, at least 15 sessions).
+- **P2-CB1**: `vol_126d` = `50pct_plus` (annualised volatility of the 126 daily returns before the session ≥ 50%)
+  against `below_50pct`, lean "worse". Five-year lab, beta-adjusted, kept minus dropped: +0.34 [+0.04, +0.65],
+  in sample +0.35, out of sample +0.34. The cutoff is fixed because the ledger cannot rank the whole universe every
+  night; the lab's daily top third of liquid stocks lies at 0.44-0.52.
+- **P2-CB2**: `giannis_v2` = `60_plus` against `below_60`, lean "better". Five years: +0.21 [+0.01, +0.41].
+- Both are **also judged beta-adjusted** (`"beta_adjusted": true`). The same test runs a second time on the holds'
+  `beta_excess_pct`, with its own Holm over the flagged experiments, and an experiment passes only if both tests pass.
+  Unknown beta stays out of that test.
+- The P2 Holm family grows from three to five (plus whatever else is pre-registered before 2026-12-21). Both effects
+  are below section 8's 0.5 margin in the lab. They may never pass. The ask is only the cheapest honest check.
+
+**New tags (research code, not in the release manifest; nothing that orders reads them).**
+- `feature_registry.price_volatility`: `vol_126d` from `data/price_history`, closes before the session only. Fewer
+  than 126 returns means unknown.
+- `paper_trade_ledger.categories`: `giannis_v2` from the night's Giannis row (`giannis_v2.annotate`). No score means
+  unknown.
+- The category findings test every new tag every night (shadow), as for any registry tag.
+- `period_experiments.py`: the optional `beta_adjusted` flag, and `beta_holds` read from `paper_holding_shadows`
+  (an older table without the column gives none).
+
+The lessons were attached the same day (section 30): P2-CB1 `lesson_5eac4febed13923aae4f5797`, P2-CB2
+`lesson_bf876c2323ba618a3c092898`. Tests: `tests/test_period_experiments.py`, `tests/test_p2_controlled_breakout_tags.py`.
+
+## 29. Owner's decision, 2026-12-10: three controlled_breakout lessons rejected
+
+("ναι στο 4, απόρριψη των μαθημάτων"; review: `docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md` §5Δ;
+`docs/decisions/lesson_decisions_2026-12-10b.json`, applied with `agent_learning_control_plane.py
+apply-lesson-decisions` the same day, shadow -> rejected.)
+- `holding_class:yankos:controlled_breakout_swing:long:month:fixed` (`lesson_8cece354c8648b8e75e5f187`) and
+  `...:month:thesis` (`lesson_85058dea00690d3c62de0e92`). On paper the month beat SPY by +1.37. Beta-adjusted that
+  becomes +0.62, with an interval that crosses zero. Five years, every liquid stock, beta-adjusted: −0.73 against SPY
+  at 20 sessions.
+- `category:prefer:yankos:controlled_breakout_swing:long:market_cap=mid` (`lesson_a4a58dde02ab1facaa6c8495`, Koulis).
+  Live mid beat SPY by +2.91 in one autumn. Five years, the mid-size split: +0.04.
+- A rejected lesson keeps its id. The nightly adds evidence to it but cannot reopen it (`upsert_lesson_candidate`).
+- Not part of this decision, so still in shadow: `thesis_exit:yankos:controlled_breakout_swing:long:month`
+  (position monitor), and the short lessons of the cell. The short sends no order from P2 (section 27).
+
 ## 30. Owner's decisions, 2026-12-10: rsi2_mean_reversion, the short holds to the 5-day average after P1
 
 The review `docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md` found that the signal is the book's (Connors & Alvarez 2009)
@@ -1141,3 +1210,20 @@ Open: when `trader_advice.py` is wired into the traders after P1, a "close the s
 hold the owner decided. One exists today for shorts ("market_rewards = shorts").
 
 Tests: `tests/test_holding_shadow.py`, `tests/test_period_experiments.py`.
+
+## 31. Owner's decision, 2026-12-10: the controlled_breakout findings as shadow lessons for Sokratis
+
+("ναι στο 6, μαθήματα στον Σωκράτη"; `docs/decisions/controlled_breakout_lessons_2026-12-10.json`, recorded the same
+day with `paper_learning.record_lessons`, straight to shadow per section 24. They change no score, limit or order.)
+- `cbs_review:yankos:controlled_breakout_swing:long:entry_at_open` (`lesson_498cb76e8ccbd944c255ddd8`): the 15-minute
+  confirmation chased +1.46% from the open. The same plan from the open would have made 2.04 more per trade.
+- `cbs_review:...:long:setup_gone_not_on_extension` (`lesson_09f19115dba4bfd170eace79`): the one-night `setup_gone`
+  exit closed 6 of the 7 week-hold winners because the breakout looked extended.
+- `cbs_review:...:short:no_edge` (`lesson_39be4c75c15db94b844303e2`): the shared legacy short score. It sends no order
+  from P2 (section 27).
+- `category:avoid:...:long:vol_126d=50pct_plus` (`lesson_5eac4febed13923aae4f5797`, P2-CB1) and
+  `category:prefer:...:long:giannis_v2=60_plus` (`lesson_bf876c2323ba618a3c092898`, P2-CB2). Both are judged by
+  period P2.
+- The rejected month-hold and mid-cap lessons are not taught again (section 29).
+- Under `trader_advice.py` a trader may follow a lesson by himself only after it proves itself (live from
+  2026-12-21). The entry and exit lessons need code in Miltos and `thesis_exit` (decision 1 of the review, open).

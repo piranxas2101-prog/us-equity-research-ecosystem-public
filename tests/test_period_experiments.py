@@ -124,6 +124,43 @@ class PeriodExperimentsTests(unittest.TestCase):
         result = pe.judge(config(TAG), rows, today=date(2026, 12, 29), start=date(2026, 12, 1), end=date(2026, 12, 18))
         self.assertEqual(result["experiments"][0]["verdict"], "failed")
 
+    def test_beta_adjusted_experiment_must_pass_both_yardsticks(self) -> None:
+        beta_tag = {**TAG, "beta_adjusted": True}
+
+        def beta_row(d: int, excess: float, beta_excess: float | None, **kw) -> dict:
+            r = row(d, excess, **kw)
+            r["beta_holds"] = {} if beta_excess is None else {WEEK: beta_excess}
+            return r
+        both = [r for d in days(18) for r in (beta_row(d, -2.0 - d % 3, -2.0 - d % 3, cap="mega"),
+                                              beta_row(d, 1.0, 1.0))]
+        result = pe.judge(config(beta_tag), both, today=date(2026, 12, 29), start=date(2026, 12, 1),
+                          end=date(2026, 12, 18))
+        exp = result["experiments"][0]
+        self.assertEqual((exp["verdict"], exp["beta"]["sessions"]), ("passed", 18))
+        self.assertIsNotNone(exp["beta"]["p_holm"])
+        # over SPY it leans the lesson's way, beta-adjusted it does not: failed
+        flips = [r for d in days(18) for r in (beta_row(d, -2.0 - d % 3, 2.0 + d % 3, cap="mega"),
+                                               beta_row(d, 1.0, 1.0))]
+        result = pe.judge(config(beta_tag), flips, today=date(2026, 12, 29), start=date(2026, 12, 1),
+                          end=date(2026, 12, 18))
+        self.assertEqual(result["experiments"][0]["verdict"], "failed")
+        # unknown beta is left out (never beta 1): too few sessions beta-adjusted -> insufficient, not passed
+        unknown = [r for d in days(18) for r in (beta_row(d, -2.0 - d % 3, -2.0 if d <= 5 else None, cap="mega"),
+                                                 beta_row(d, 1.0, 1.0))]
+        result = pe.judge(config(beta_tag), unknown, today=date(2026, 12, 29), start=date(2026, 12, 1),
+                          end=date(2026, 12, 18))
+        self.assertEqual((result["experiments"][0]["verdict"], result["experiments"][0]["beta"]["sessions"]),
+                         ("insufficient_sample", 5))
+        # an unflagged experiment is judged as before, with no beta block
+        plain = pe.judge(config(TAG), flips, today=date(2026, 12, 29), start=date(2026, 12, 1), end=date(2026, 12, 18))
+        self.assertEqual(plain["experiments"][0]["verdict"], "passed")
+        self.assertNotIn("beta", plain["experiments"][0])
+        self.assertIn("διόρθωση beta", pe.markdown(result))
+
+    def test_beta_adjusted_must_be_a_boolean(self) -> None:
+        with self.assertRaises(ValueError):
+            pe._check_period(config({**TAG, "beta_adjusted": "yes"}))
+
     def test_too_few_sessions_is_insufficient_not_failed(self) -> None:
         rows = [r for d in days(10) for r in (row(d, -2.0 - d % 3, cap="mega"), row(d, 1.0))]
         result = pe.judge(config(TAG), rows, today=date(2026, 12, 29), start=date(2026, 12, 1), end=date(2026, 12, 18))
@@ -155,6 +192,25 @@ class PeriodExperimentsTests(unittest.TestCase):
             self.assertEqual([(r["kind"], r["holds"]) for r in rows], [("trade", {WEEK: -1.5})])
             rows = pe.load_rows(db, {WEEK, ("day", "fixed")})
             self.assertEqual(rows[0]["holds"], {WEEK: -1.5, ("day", "fixed"): 9.0})
+            self.assertEqual(rows[0]["beta_holds"], {})  # a table stored before the beta measure
+
+    def test_the_ledger_beta_column_is_read_and_unknown_beta_stays_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "paper_learning.db"
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT,"
+                             " complete INTEGER, record_json TEXT, recorded_at TEXT)")
+                conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT,"
+                             " excess_pct REAL, beta REAL, beta_excess_pct REAL)")
+                for rid in ("r1", "r2"):
+                    conn.execute("INSERT INTO paper_trade_ledger VALUES (?,'2026-12-01','shadow_candidate',1,?, 't')",
+                                 (rid, json.dumps(CELL)))
+                conn.execute("INSERT INTO paper_holding_shadows VALUES ('r1','week','fixed',-1.5,0.8,-0.7)")
+                conn.execute("INSERT INTO paper_holding_shadows VALUES ('r2','week','fixed',2.0,NULL,NULL)")
+            conn.close()
+            rows = {r["record_id"]: r for r in pe.load_rows(db, {WEEK})}
+            self.assertEqual(rows["r1"]["beta_holds"], {WEEK: -0.7})
+            self.assertEqual(rows["r2"]["beta_holds"], {})
 
     def test_jarvis_runs_it_and_raises_only_a_judged_period(self) -> None:
         import jarvis_checks
@@ -196,7 +252,14 @@ class PeriodExperimentsTests(unittest.TestCase):
         self.assertEqual(pe.measure(p2["yardstick"]), WEEK)
         exps = {e["id"]: e for e in p2["experiments"]}
         # other experiments may join P2 before it starts (owner's yes each time): check the ones named here
-        self.assertLessEqual({"P2-A1", "P2-A2", "P2-B"}, set(exps))
+        self.assertLessEqual({"P2-A1", "P2-A2", "P2-B", "P2-R1", "P2-R2", "P2-CB1", "P2-CB2"}, set(exps))
+        # owner 2026-12-10 (RULES_REVIEW section 28): controlled_breakout long tags, judged beta-adjusted too
+        for exp_id, tag, value, lean in (("P2-CB1", "vol_126d", "50pct_plus", "worse"),
+                                         ("P2-CB2", "giannis_v2", "60_plus", "better")):
+            e = exps[exp_id]
+            self.assertEqual((e["agent"], e["playbook"], e["direction"], e["kind"], e["tag"], e["value"], e["lean"],
+                              e["beta_adjusted"]),
+                             ("yankos", "controlled_breakout_swing", "long", "tag_in_cell", tag, value, lean, True))
         self.assertEqual((exps["P2-A1"]["short"], exps["P2-A1"]["long"], exps["P2-A1"]["lean"]),
                          ({"holding_class": "day", "rule": "fixed"}, {"holding_class": "week", "rule": "atr_bracket"},
                           "worse"))

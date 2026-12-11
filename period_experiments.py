@@ -26,6 +26,11 @@ Nothing here changes a score, limit, order or lesson status; a passed lesson is 
     python period_experiments.py                 # the period's window, as pre-registered
     python period_experiments.py --baseline      # the same test on the sessions before the period (in sample)
 
+Beta-adjusted too (owner 2026-12-10, RULES_REVIEW section 28): an experiment with ``"beta_adjusted": true`` is judged
+a second time on the same holds' ``beta_excess_pct`` (result minus beta x SPY's move, ``holding_shadow.py``), with
+its own Holm over the flagged experiments of the period, and passes only if both tests pass. A hold whose beta is
+unknown is left out of the second test (never counted as beta 1). Unflagged experiments are judged as before.
+
 Next periods (owner 2026-12-10, RULES_REVIEW section 25): ``next_periods`` in the same file pre-registers the periods
 that follow, each with the shape of the top-level period (its own window, yardstick, experiments and Holm family). The
 top-level period stays where it was, so its pre-registration and its output files (read by Jarvis) are unchanged; a
@@ -112,6 +117,8 @@ def _check_period(config: dict[str, Any]) -> None:
             raise ValueError(f"experiment {exp['id']}: unknown kind {exp['kind']!r}")
         if exp["lean"] not in {"worse", "better"}:
             raise ValueError(f"experiment {exp['id']}: lean must be worse or better")
+        if not isinstance(exp.get("beta_adjusted", False), bool):
+            raise ValueError(f"experiment {exp['id']}: beta_adjusted must be true or false")
         if exp["kind"] == "tag_in_cell" and (not exp.get("tag") or exp.get("value") in UNKNOWN):
             raise ValueError(f"experiment {exp['id']}: tag_in_cell needs a tag and a known value")
         if exp["kind"] == "hold_in_cell":
@@ -137,19 +144,23 @@ def measures(config: dict[str, Any]) -> set[tuple[str, str]]:
 
 def load_rows(db: Path, wanted: set[tuple[str, str]]) -> list[dict[str, Any]]:
     """Every ledger record with at least one matured shadow hold among ``wanted`` (read-only); ``holds`` maps each
-    matured (class, rule) to its excess over SPY. A hold that has not matured is absent, never 0."""
+    matured (class, rule) to its excess over SPY, ``beta_holds`` to its beta-adjusted excess where beta is known.
+    A hold that has not matured, or whose beta is unknown, is absent, never 0."""
     if not db.exists() or not wanted:
         return []
     uri = f"file:{db.as_posix()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
+        query = ("SELECT l.record_id, l.session_date, l.kind, l.record_json, h.holding_class, h.rule, h.excess_pct, {}"
+                 " FROM paper_trade_ledger l JOIN paper_holding_shadows h USING(record_id)")
         try:
-            rows = conn.execute(
-                "SELECT l.record_id, l.session_date, l.kind, l.record_json, h.holding_class, h.rule, h.excess_pct"
-                " FROM paper_trade_ledger l JOIN paper_holding_shadows h USING(record_id)").fetchall()
-        except sqlite3.OperationalError:  # tables not created yet
-            return []
+            rows = conn.execute(query.format("h.beta_excess_pct")).fetchall()
+        except sqlite3.OperationalError:
+            try:  # a table stored before the beta measure: no beta-adjusted holds
+                rows = conn.execute(query.format("NULL")).fetchall()
+            except sqlite3.OperationalError:  # tables not created yet
+                return []
     out: dict[str, dict[str, Any]] = {}
-    for record_id, session, kind, record_json, holding_class, rule, excess in rows:
+    for record_id, session, kind, record_json, holding_class, rule, excess, beta_excess in rows:
         if excess is None or (holding_class, rule) not in wanted:
             continue
         row = out.get(record_id)
@@ -158,8 +169,10 @@ def load_rows(db: Path, wanted: set[tuple[str, str]]) -> list[dict[str, Any]]:
             row = out[record_id] = {"record_id": record_id, "session_date": str(session), "kind": kind,
                                     "agent": record.get("agent"), "playbook": record.get("playbook"),
                                     "direction": record.get("direction"), "categories": record.get("categories") or {},
-                                    "holds": {}}
+                                    "holds": {}, "beta_holds": {}}
         row["holds"][(holding_class, rule)] = float(excess)
+        if beta_excess is not None:
+            row["beta_holds"][(holding_class, rule)] = float(beta_excess)
     return list(out.values())
 
 
@@ -167,18 +180,21 @@ def in_cell(row: dict[str, Any], exp: dict[str, Any]) -> bool:
     return all(row.get(k) == exp[k] for k in ("agent", "playbook", "direction"))
 
 
-def _scored(rows: list[dict[str, Any]], key: tuple[str, str]) -> list[dict[str, Any]]:
-    return [{**r, "excess_pct": r["holds"][key]} for r in rows if key in r["holds"]]
+def _scored(rows: list[dict[str, Any]], key: tuple[str, str], beta: bool = False) -> list[dict[str, Any]]:
+    field = "beta_holds" if beta else "holds"
+    return [{**r, "excess_pct": r[field][key]} for r in rows if key in (r.get(field) or {})]
 
 
-def groups(rows: list[dict[str, Any]], exp: dict[str, Any],
-           yardstick: tuple[str, str] = ("week", "fixed")) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the lesson's group, the comparison group), each row with ``excess_pct`` on the measure that applies."""
+def groups(rows: list[dict[str, Any]], exp: dict[str, Any], yardstick: tuple[str, str] = ("week", "fixed"),
+           beta: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the lesson's group, the comparison group), each row with ``excess_pct`` on the measure that applies
+    (beta-adjusted with ``beta``)."""
     if exp["kind"] == "hold_in_cell":
         short, long = measure(exp["short"]), measure(exp["long"])
-        both = [r for r in rows if in_cell(r, exp) and short in r["holds"] and long in r["holds"]]
-        return _scored(both, short), _scored(both, long)
-    rows = _scored(rows, yardstick)
+        field = "beta_holds" if beta else "holds"
+        both = [r for r in rows if in_cell(r, exp) and short in (r.get(field) or {}) and long in (r.get(field) or {})]
+        return _scored(both, short, beta), _scored(both, long, beta)
+    rows = _scored(rows, yardstick, beta)
     if exp["kind"] == "cell_vs_book":
         return [r for r in rows if in_cell(r, exp)], [r for r in rows if not in_cell(r, exp)]
     cell = [r for r in rows if in_cell(r, exp)]
@@ -239,7 +255,7 @@ def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, st
     judge_date = date.fromisoformat(config["period"]["judge_date"])
     final = not baseline and today >= judge_date
     yardstick = measure(config["yardstick"])
-    results, raw = [], {}
+    results, raw, beta_raw = [], {}, {}
     for exp in config["experiments"]:
         inside, rest = groups(window, exp, yardstick)
         diffs = daily_differences(inside, rest)
@@ -254,18 +270,36 @@ def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, st
                         "mean_daily_difference_pct": round(statistics.fmean(values), 3) if values else None,
                         "days_in_lesson_direction": sum(1 for d in values if (d < 0) == (exp["lean"] == "worse")),
                         "p_one_sided": None if p_value is None else round(p_value, 6)})
-    adjusted = holm(raw)
+        if exp.get("beta_adjusted"):
+            b_inside, b_rest = groups(window, exp, yardstick, beta=True)
+            b_values = [d for _, d in daily_differences(b_inside, b_rest)]
+            b_p = one_sided_p(b_values, exp["lean"])
+            beta_raw[exp["id"]] = b_p if (exp_final or baseline or not final) else None
+            results[-1]["beta"] = {"sessions": len(b_values),
+                                   "mean_daily_difference_pct": round(statistics.fmean(b_values), 3) if b_values else None,
+                                   "p_one_sided": None if b_p is None else round(b_p, 6)}
+    adjusted, beta_adjusted = holm(raw), holm(beta_raw)
+    alpha, min_sessions = float(config["alpha"]), int(config["min_sessions"])
+
+    def leans(mean: float | None, lean: str) -> bool:
+        return mean is not None and mean != 0 and (mean < 0) == (lean == "worse")
+
     for item in results:
         item["p_holm"] = adjusted[item["id"]]
-        mean = item["mean_daily_difference_pct"]
-        direction_ok = mean is not None and mean != 0 and (mean < 0) == (item["lean"] == "worse")
+        beta = item.get("beta")
+        if beta is not None:
+            beta["p_holm"] = beta_adjusted[item["id"]]
+        beta_ok = beta is None or (beta["sessions"] >= min_sessions and leans(beta["mean_daily_difference_pct"],
+                                                                                item["lean"])
+                                   and beta["p_holm"] is not None and beta["p_holm"] < alpha)
         if baseline:
             item["verdict"] = "baseline"
         elif not item["final"]:
             item["verdict"] = "collecting"
-        elif item["sessions"] < int(config["min_sessions"]):
+        elif item["sessions"] < min_sessions or (beta is not None and beta["sessions"] < min_sessions):
             item["verdict"] = "insufficient_sample"
-        elif direction_ok and item["p_holm"] is not None and item["p_holm"] < float(config["alpha"]):
+        elif (leans(item["mean_daily_difference_pct"], item["lean"]) and item["p_holm"] is not None
+              and item["p_holm"] < alpha and beta_ok):
             item["verdict"] = "passed"
         else:
             item["verdict"] = "failed"
@@ -297,6 +331,12 @@ def markdown(result: dict[str, Any]) -> str:
         lines.append(f"| {e['id']} {e['title']} | {e['sessions']} | {e['mean_daily_difference_pct']} | "
                      f"{e['days_in_lesson_direction']} | {e['p_one_sided']} | {e['p_holm']} | "
                      f"{VERDICT_GR[e['verdict']]} |")
+    flagged = [e for e in result["experiments"] if e.get("beta")]
+    if flagged:
+        lines += ["", "Με διόρθωση beta (το πείραμα περνά μόνο αν περάσει και εδώ· Holm μόνο σε αυτά):", "",
+                  "| Πείραμα | Συνεδρίες | Μέση διαφορά/μέρα | p | p Holm |", "|---|---:|---:|---:|---:|"]
+        lines += [f"| {e['id']} | {e['beta']['sessions']} | {e['beta']['mean_daily_difference_pct']} | "
+                  f"{e['beta']['p_one_sided']} | {e['beta']['p_holm']} |" for e in flagged]
     lines += ["", "Τίποτα από αυτά δεν αλλάζει σκορ, όρια ή εντολές· ό,τι περάσει γίνεται πρόταση προς τον ιδιοκτήτη."]
     return "\n".join(lines) + "\n"
 

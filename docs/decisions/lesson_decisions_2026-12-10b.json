@@ -1,0 +1,32 @@
+{
+ "schema": "ecosystem.lesson_decisions.v1",
+ "decided_by": "owner",
+ "decided_on": "2026-12-10",
+ "source": "docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md sections 2, 3 and 5Δ (owner: \"ναι στο 4, απόρριψη των μαθημάτων\")",
+ "decisions": [
+  {
+   "lesson_id": "lesson_8cece354c8648b8e75e5f187",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:controlled_breakout_swing:long:month:fixed",
+   "status": "rejected",
+   "reason": "owner 2026-12-10 (CONTROLLED_BREAKOUT_SWING_REVIEW 5Δ): the month's +1.37 over SPY is +0.62 beta-adjusted with an interval that crosses zero (one falling autumn); five years, every liquid stock, beta-adjusted: -0.73 against SPY at 20 sessions, no edge against the universe"
+  },
+  {
+   "lesson_id": "lesson_85058dea00690d3c62de0e92",
+   "target_agent": "yankos",
+   "task_id": "paper_trading",
+   "criterion_id": "holding_class:yankos:controlled_breakout_swing:long:month:thesis",
+   "status": "rejected",
+   "reason": "owner 2026-12-10 (CONTROLLED_BREAKOUT_SWING_REVIEW 5Δ): the same evidence as the fixed month hold, and the one-night setup_gone thesis exit cuts winners (+6.58 -> +4.11 on the day-1 risers); no five-year edge at 20 sessions"
+  },
+  {
+   "lesson_id": "lesson_a4a58dde02ab1facaa6c8495",
+   "target_agent": "koulis",
+   "task_id": "paper_trading",
+   "criterion_id": "category:prefer:yankos:controlled_breakout_swing:long:market_cap=mid",
+   "status": "rejected",
+   "reason": "owner 2026-12-10 (CONTROLLED_BREAKOUT_SWING_REVIEW 5Δ): live mid +2.91 over SPY rests on one autumn; five years, beta-adjusted, the mid-size split (dollar-volume rank 0.4-0.8) kept minus dropped +0.04 at 5 sessions - nothing"
+  }
+ ]
+}

@@ -34,6 +34,9 @@
   βιβλίο των ζωντανών στρατηγικών.
 - **Ποιοι μετρούν**: οι εγγραφές του ledger με `kind` = `trade` ή `approved_not_entered`, δηλαδή όσες έφτασαν στον
   Miltos. Όσες κόπηκαν νωρίτερα (preopen, Koulis, φίλτρο, shadow) δεν μετρούν: δεν ήταν απόφαση του Miltos.
+  Ούτε μετρούν τα ανοίγματα με `entry_mode == "open"` (στο ledger `miltos_confirmation.status ==
+  "entry_at_open"`): από 21/12 τα swing longs μπαίνουν στο άνοιγμα χωρίς τον Miltos (ιδιοκτήτης 2026-12-11,
+  RULES_REVIEW §33). Εγγραφή χωρίς `entry_mode` είναι παλιότερη είσοδος του Miltos και μετρά.
 - **Μέτρο** (ο χάρακας του P2: σταθερή κράτηση 5 συνεδριών, excess πάνω από το SPY):
   - *Άνοιγμα*: το `week/fixed` του `paper_holding_shadows` (είσοδος στο άνοιγμα), για κάθε υποψήφιο.
   - *Miltos*: για ένα trade, το ίδιο παράθυρο και η ίδια έξοδος, αλλά από την τιμή εκτέλεσης (`entry_price`).
@@ -62,6 +65,7 @@
 - Ένα trade, ένα `approved_not_entered` και μια shadow εγγραφή: μετρούν μόνο οι δύο πρώτες. Ο
   `approved_not_entered` μετρά 0 στο σκέλος του Miltos.
 - Ένα trade χωρίς `entry_price` είναι άγνωστο, όχι 0.
+- Ένα trade με `miltos_confirmation.status == "entry_at_open"` δεν μετρά. Ένα trade χωρίς `entry_mode` μετρά.
 - Η Holm του P2 μετρά 4 τεστ, και το P1 μένει ίδιο (το υπάρχον pin test).
 - Πριν τις 21/12 το αποτέλεσμα είναι `not_started`.
 

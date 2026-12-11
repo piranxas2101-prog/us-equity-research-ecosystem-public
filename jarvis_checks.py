@@ -41,6 +41,8 @@ PRODUCERS: dict[str, list[str]] = {
     "trader_v2_shadow": ["trader_v2_shadow.py"],
     # owner 2026-12-04: the weekend self-reviews of every remaining agent (writes their reports; reads records only)
     "agent_reviews": ["agent_reviews.py"],
+    # owner 2026-12-11 (RULES_REVIEW section 33): the week exit setup_gone without the "extended" rejects (read-only)
+    "setup_gone_shadow": ["setup_gone_shadow.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

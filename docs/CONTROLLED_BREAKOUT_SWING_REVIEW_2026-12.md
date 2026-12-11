@@ -310,9 +310,13 @@ research στο P2. Ο Yankos έχει ήδη τα support_bounce και τις 
 
 ## 7. Τι χρειάζεται από σένα
 
-1. **Long, εκτέλεση (Α)**: είσοδος στο άνοιγμα αντί για την επιβεβαίωση 15' για όλα τα swing long (κοινή απόφαση με
-   momentum και early_accumulation), και ένα shadow για την έξοδο `setup_gone` που δεν μετρά το «τέντωμα». Και τα δύο
-   μετά το P1, με tests.
+1. **Long, εκτέλεση (Α)**: ~~είσοδος στο άνοιγμα για όλα τα swing long, και shadow για το `setup_gone` χωρίς
+   «τέντωμα»;~~ **Ναι (2026-12-11), «Από 21/12».**
+   - Το `paper_session.swing_long_entry = "open"` στέλνει τα εγκεκριμένα swing long στον πρώτο κύκλο της συνεδρίας,
+     χωρίς τον Miltos. Είναι στο κλαδί `claude/momentum-long-pause-p2` (a0e9cfa, 58e53d7) και φτάνει στο main με την
+     παύση. Το P2-C αφήνει έξω αυτές τις θέσεις.
+   - Το shadow είναι το `setup_gone_shadow.py`. Κρίνει εισόδους από 14/12. Εντός δείγματος (724 περιπτώσεις) η εκδοχή
+     χωρίς «τέντωμα» είναι −0,23, άρα το εύρημα της §2β δεν επιβεβαιώνεται ακόμη (RULES_REVIEW §33).
 2. **Short (Β)**: ~~το short του playbook σε shadow, μαζί με τα άλλα τρία αρχικά short;~~ **Ναι (2026-12-10).**
    Τα `controlled_breakout_swing:short`, `support_bounce_swing:short`, `early_accumulation_swing:short` και
    `pre_run_breakout_confirmation:short` μπήκαν στο `shadow_only_strategies` στο κλαδί
@@ -323,7 +327,9 @@ research στο P2. Ο Yankos έχει ήδη τα support_bounce και τις 
    P2-CB2 (`giannis_v2` ≥ 60), κρίνονται και με διόρθωση beta (RULES_REVIEW §28).
 4. **Μαθήματα (Δ)**: ~~απόρριψη των «κράτησε μήνα» και «προτίμησε mid»;~~ **Ναι (2026-12-10).** Τα τρία μαθήματα
    (month fixed, month thesis, mid cap) είναι πλέον `rejected` στη βάση (RULES_REVIEW §29).
-5. **Βάρος (Ε)**: active με 1,25 ως την κρίση, ή research στο P2;
+5. **Βάρος (Ε)**: ~~active με 1,25 ως την κρίση, ή research στο P2;~~ **Active ως την κρίση (2026-12-11).** Καμία
+   αλλαγή στον κώδικα ή στο playbook: το long μένει active με βάρος 1,25 στο P2, με είσοδο στο άνοιγμα (απόφαση 1).
+   Το βάρος ξανανοίγει όταν βγουν οι κρίσεις του `setup_gone_shadow` (RULES_REVIEW §33) και των P2-CB1/CB2 (§28).
 6. **Σωκράτης**: ~~να γραφτούν τα Α-Δ ως μαθήματα σε shadow;~~ **Ναι (2026-12-10).** Πέντε μαθήματα σε shadow
    (είσοδος στο άνοιγμα, `setup_gone` χωρίς «τέντωμα», short χωρίς πλεονέκτημα, μεταβλητότητα, v2). Τα δύο
    τελευταία είναι συνδεδεμένα με τα P2-CB1/CB2 (RULES_REVIEW §31).

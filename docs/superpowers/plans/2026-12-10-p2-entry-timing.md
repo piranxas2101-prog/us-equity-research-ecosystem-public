@@ -6,7 +6,10 @@
 
 **Architecture:** A fourth experiment kind, `entry_vs_open`, in `period_experiments.py`.
 - It has its own read-only row loader, which joins:
-  - the ledger records of kind `trade` and `approved_not_entered`
+  - the ledger records of kind `trade` and `approved_not_entered`, except the openings with `entry_mode == "open"`
+    (owner 2026-12-11, RULES_REVIEW section 33: from 2026-12-21 the swing longs enter at the session's first cycle
+    without Miltos, so they are not his decision; a record without `entry_mode` is an older Miltos entry). In the
+    ledger (main e74b399) they carry `miltos_confirmation.entry_mode == "open"` and `judged_by_miltos` False
   - the P2 yardstick shadow (`week/fixed`)
   - the open price of the entry day
 - `judge` receives those rows beside the existing ones.

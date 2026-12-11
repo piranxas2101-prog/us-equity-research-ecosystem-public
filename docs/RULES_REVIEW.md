@@ -1317,3 +1317,32 @@ Tests:
 - `tests/test_jarvis_health.py`
 - `tests/test_jarvis.py`
 - `tests/test_p2_controlled_breakout_tags.py`
+
+## 33. Owner's decision, 2026-12-11: swing longs enter at the open from P2, and `setup_gone` without the "extended" rejects in shadow
+
+The controlled_breakout review (`docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md` §2, §7.1) found that Miltos's 15-minute confirmation costs the swing longs the move from the open. Controlled_breakout entered +1.46% above the open, a cost of 2.04 points a trade. Early_accumulation entered +1.84% above it, and its trades against the same plan from the open give −1.30 [−2.18, −0.43]. The owner said "ναι στο 1, είσοδος στο άνοιγμα". Asked about period P2's experiment P2-C (Miltos against the open, every live strategy), he chose "Από 21/12" over waiting for P2-C's verdict.
+
+**Entry at the open (branch `claude/momentum-long-pause-p2`, commits a0e9cfa and 58e53d7; to main with the momentum pause after P1, Jarvis check `momentum_long_pause`).**
+- `paper_session.swing_long_entry = "open"`: the approved swing longs (`paper_session.swing_long_playbooks`) are submitted at the session's first cycle (09:35 New York) instead of waiting for Miltos.
+- Every opening records `entry_mode` (`open` | `miltos`).
+- Shorts, the daily strategies, an unknown direction, and any other value or an unreadable config keep Miltos.
+- No new position, size, limit, Koulis, Thymios or exit change.
+- The first cycle is a few minutes after the open. That gap shows in the fills.
+
+**P2-C** (`docs/superpowers/plans/2026-12-10-p2-entry-timing.md`, not built yet) leaves out the openings with `entry_mode == "open"`. They are no longer Miltos's decision, so it judges Miltos on the other strategies only.
+
+**`setup_gone` without the "extended" rejects, in shadow (`setup_gone_shadow.py`, Jarvis producer, check `setup_gone_no_extension`).**
+- Sample: the long candidates of the four state playbooks, week class.
+- `thesis_exit.replay` is run twice:
+  - as live;
+  - with each reject of the stock's own playbook turned neutral when that night's row is extended: `already_extended`, 20-day range position above 92, or RSI > 72 (controlled_breakout's penalty marks, applied to all four playbooks). Three unknown marks are not "extended".
+- Cases are the candidates the two rules exit differently.
+- Yardsticks: excess over SPY, and beta-adjusted (beta of 252 sessions; an unknown beta stays out of that yardstick).
+- Pre-registered on 2026-12-11. Judged entries start 2026-12-14; deadline 2027-03-31.
+- Test of section 8 on both yardsticks: ≥ 30 cases on ≥ 10 sessions, mean difference ≥ 0.5, Wilson lower bound of "better" > 50%. The first final verdict is locked.
+- Read-only: `thesis_exit.py` and `holding_shadow.py` do not change. Moving the rule into the exit is the owner's call, with Claude.
+
+**In-sample reading (archive to 2026-12-10, not judged).** 724 cases on 48 sessions.
+- Without the extension rejects: −0.23 points excess, −0.18 beta-adjusted. It was better in 48% of cases (Wilson lower bound 44%).
+- So far, the extended rejects that `thesis` acts on have been followed on average by a worse week, not a better one. The review's finding (thesis −0.39 against fixed; first-day winners +4.11 against +6.58 held) does not carry over to this narrower rule.
+- The shadow measures it out of sample before anything is proposed.

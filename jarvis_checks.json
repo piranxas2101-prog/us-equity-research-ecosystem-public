@@ -311,8 +311,8 @@
     },
     {
       "id": "momentum_long_pause",
-      "title": "Παύση των momentum_12_1 long και των τεσσάρων αρχικών swing short από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
-      "rules_review": "sections 25 and 27 (owner 2026-12-10)",
+      "title": "Παύση των momentum_12_1 long και των τεσσάρων αρχικών swing short, και είσοδος των swing long στο άνοιγμα, από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
+      "rules_review": "sections 25, 27 and 33 (owner 2026-12-10/11)",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"
@@ -340,6 +340,27 @@
       },
       "producer": null,
       "output": null
+    },
+    {
+      "id": "setup_gone_no_extension",
+      "title": "Έξοδος setup_gone χωρίς «τέντωμα» στα swing long της εβδομάδας (shadow, είσοδοι από 14/12)",
+      "rules_review": "section 33 (owner 2026-12-11)",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "setup_gone_shadow",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/setup_gone_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "extension exit hurts",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία μία φορά (τεστ της ενότητας 8, και με διόρθωση beta): αν πέρασε, συζήτηση για να μη μετρά το «τέντωμα» ως setup_gone στο thesis_exit (με το Claude, μετά από περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση. Απόφαση του ιδιοκτήτη"
     }
   ]
 }

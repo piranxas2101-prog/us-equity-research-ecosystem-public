@@ -154,6 +154,21 @@ class EvaluationTests(unittest.TestCase):
         self.assertTrue(any(p["criterion_id"] == "control_team:preopen_check"
                             for p in pl.proposals(pl.evaluate(traded + demoted))))
 
+    def test_miltos_is_judged_only_on_the_entries_he_judged(self):
+        # code review 2026-12-11: from 2026-12-21 a swing long enters at the open (RULES_REVIEW s.33) and is recorded
+        # with judged_by_miltos False; those trades are not his, so they must not make a lesson about him
+        at_open = {"miltos_confirmation": {"entry_mode": "open", "judged_by_miltos": False, "confirmed": None}}
+        mine = [trade(1 + i % 12, 1.5, kind="approved_not_entered") for i in range(36)]
+        his = [{**trade(1 + i % 12, 1.0), "record_id": f"h{i}",
+                "miltos_confirmation": {"judged_by_miltos": True, "confirmed": True}} for i in range(36)]
+        opens = [{**trade(1 + i % 12, -3.0), "record_id": f"o{i}", **at_open} for i in range(36)]
+        check = {c["check"]: c for c in pl.evaluate(mine + his + opens)["control_team"]}["miltos"]
+        self.assertEqual(check["traded"]["known"], 36)
+        self.assertEqual(check["other_minus_traded_pct"], 0.5)  # 1.5 against his 1.0, not against the open entries
+        skipped = [{**r, "record_id": "x" + r["record_id"], **at_open} for r in mine]
+        self.assertEqual({c["check"]: c for c in pl.evaluate(skipped + his)["control_team"]}["miltos"]["other"]["known"],
+                         0)
+
     def test_counterfactuals_come_from_the_store_once_the_session_is_there(self):
         with tempfile.TemporaryDirectory() as folder, closing(ledger.connect(Path(folder) / "l.db")) as conn:
             record = {**trade(15, 0.0, kind="preopen_demoted"), "session_date": "2026-10-15", "ticker": "TSM"}

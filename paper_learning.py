@@ -365,6 +365,10 @@ def lab_day_edges(lab: dict[str, Any], legacy: dict[str, Any]) -> dict[str, floa
     return edges
 
 
+def _judged_by_miltos(record: dict[str, Any]) -> bool:
+    return (record.get("miltos_confirmation") or {}).get("judged_by_miltos") is not False
+
+
 def _compare(name: str, other: list[dict[str, Any]], traded: list[dict[str, Any]], question: str) -> dict[str, Any]:
     a, b = metrics(other), metrics(traded)
     judged = a["status"] == "judged" and b["status"] == "judged"
@@ -415,7 +419,10 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
                  "Τα candidates που έκοψε το θεμελιώδες φίλτρο πήγαν χειρότερα από όσα άφησε;"),
         _compare("koulis", by_kind["koulis_left_out"], trades,
                  "Όσα άφησε έξω ο Koulis (όρια χαρτοφυλακίου) πήγαν χειρότερα από όσα ενέκρινε;"),
-        _compare("miltos", by_kind["approved_not_entered"], trades,
+        # code review 2026-12-11: only the entries Miltos judged (an entry at the open, RULES_REVIEW s.33, is recorded
+        # with judged_by_miltos False; a record before that field stays his, as it was)
+        _compare("miltos", [r for r in by_kind["approved_not_entered"] if _judged_by_miltos(r)],
+                 [r for r in trades if _judged_by_miltos(r)],
                  "Οι εγκρίσεις που ο Miltos δεν επιβεβαίωσε πήγαν χειρότερα από όσες μπήκαν;"),
         _compare("monitors", held, stopped,
                  "Οι θέσεις που έκλεισαν σε stop ή take-profit θα πήγαιναν καλύτερα αν κρατούσαν ως το κλείσιμο;"),

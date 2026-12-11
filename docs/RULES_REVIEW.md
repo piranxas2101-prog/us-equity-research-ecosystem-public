@@ -1411,3 +1411,14 @@ Tests: `tests/test_risk_gate.py`, `StrategyOrderCapTests`:
 - the stricter limit wins;
 - the reader ignores invalid values;
 - the repo config caps early_accumulation at 2.
+
+**Code review 2026-12-11, round 3 (debug session): two fixes on main.**
+- **Miltos's check reads only the entries he judged.** From 2026-12-21 a swing long enters at the open (section 33)
+  and the ledger records it with `judged_by_miltos` False. The learning comparison of Miltos
+  (`paper_learning.evaluate`, control team "miltos") now leaves those records out on both sides. Before, it would
+  have judged him, and written lessons about him, on entries he never confirmed. A record from before that field
+  counts as his, as it did. The session report already counts an entry at the open as the trader's.
+- **setup_gone_shadow uses the same beta yardstick as the other shadows**: 120 of 252 returns
+  (`holding_shadow.BETA_SESSIONS` / `BETA_MIN`), not 60.
+
+Tests: `tests/test_paper_learning.py`, `tests/test_setup_gone_shadow.py`.

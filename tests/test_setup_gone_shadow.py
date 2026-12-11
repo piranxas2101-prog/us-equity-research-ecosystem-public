@@ -30,8 +30,8 @@ def board(rows: list[dict], ticker: str = "ABC") -> dict:
     return {"yankos": {ticker: rows}, "periklis": {}}
 
 
-def frames(seed: int = 1, sessions: int = 130):
-    index = pd.bdate_range("2026-06-01", periods=sessions)
+def frames(seed: int = 1, sessions: int = 130, first: str = "2026-06-01"):
+    index = pd.bdate_range(first, periods=sessions)
     rng = np.random.default_rng(seed)
     spy = 100 * np.cumprod(1 + rng.normal(0, 0.01, sessions))
     stock = 50 * np.cumprod(1 + 1.5 * (spy / np.r_[spy[0], spy[:-1]] - 1) + rng.normal(0.002, 0.003, sessions))
@@ -61,8 +61,9 @@ class Extended(unittest.TestCase):
 
 class Cases(unittest.TestCase):
     def run_cases(self, reject_row: dict) -> pd.DataFrame:
-        index, data = frames()
-        start = 110
+        # 150 sessions before the entry (early November 2026): enough for the 120-return beta of the other shadows
+        index, data = frames(sessions=170, first="2026-04-06")
+        start = 150
         boards = [(index[start].date(), board([row("candidate")])),
                   (index[start + 1].date(), board([reject_row]))]
         return sg.cases(boards, Path("."), load=lambda t: data.get(t))
@@ -156,6 +157,18 @@ class Registry(unittest.TestCase):
                   "in_sample": {"excess": empty, "beta_adjusted": empty}}
         self.assertIn("collecting", sg.render(report))
         json.dumps(report)
+
+
+class BetaYardstick(unittest.TestCase):
+    def test_beta_needs_the_same_history_as_the_other_shadows(self):
+        # code review 2026-12-11: holding_shadow and period_experiments need 120 of 252 returns; 60 was another yardstick
+        import holding_shadow
+
+        self.assertEqual((sg.BETA_SESSIONS, sg.BETA_MIN), (holding_shadow.BETA_SESSIONS, holding_shadow.BETA_MIN))
+        spy = 100 * np.cumprod(1 + np.tile([0.01, -0.008], 60))  # 119 returns: one short of the minimum
+        self.assertIsNone(sg.beta(spy * 2, spy, len(spy)))
+        longer = 100 * np.cumprod(1 + np.tile([0.01, -0.008], 61))
+        self.assertAlmostEqual(sg.beta(longer * 2, longer, len(longer)), 1.0, places=6)
 
 
 if __name__ == "__main__":

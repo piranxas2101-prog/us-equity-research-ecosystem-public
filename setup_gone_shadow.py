@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+import holding_shadow
 import shadow_verdict_lock as vl
 import thesis_exit as te
 
@@ -42,7 +43,8 @@ RANGE_EXTENDED, RSI_EXTENDED = 92.0, 72.0  # the controlled_breakout penalty mar
 JUDGED_FROM = date(2026, 12, 14)  # the first session after the registration of 2026-12-11
 DEADLINE = "2027-03-31"
 MIN_CASES, MIN_SESSIONS, MIN_EFFECT, WILSON_FLOOR = 30, 10, 0.5, 0.5
-BETA_SESSIONS, BETA_MIN = 252, 60
+# the same beta yardstick as the other shadows (code review 2026-12-11: 60 was looser than their 120 of 252)
+BETA_SESSIONS, BETA_MIN = holding_shadow.BETA_SESSIONS, holding_shadow.BETA_MIN
 PASS, NO_GAIN, COLLECTING = "extension exit hurts", "no clear gain", "collecting"
 FINAL = (PASS, NO_GAIN, vl.DEADLINE_VERDICT)
 LOCK_KEY = "setup_gone_shadow:week:no_extension"

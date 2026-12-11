@@ -1153,7 +1153,7 @@ per session, at least 15 sessions).
 - `period_experiments.py`: the optional `beta_adjusted` flag, and `beta_holds` read from `paper_holding_shadows`
   (an older table without the column gives none).
 
-The lessons were attached the same day (section 30): P2-CB1 `lesson_5eac4febed13923aae4f5797`, P2-CB2
+The lessons were attached the same day (section 31): P2-CB1 `lesson_5eac4febed13923aae4f5797`, P2-CB2
 `lesson_bf876c2323ba618a3c092898`. Tests: `tests/test_period_experiments.py`, `tests/test_p2_controlled_breakout_tags.py`.
 
 ## 29. Owner's decision, 2026-12-10: three controlled_breakout lessons rejected

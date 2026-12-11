@@ -265,6 +265,8 @@ class PeriodExperimentsTests(unittest.TestCase):
                           "worse"))
         self.assertEqual((exps["P2-B"]["direction"], exps["P2-B"]["tag"], exps["P2-B"]["value"]),
                          ("short", "volatility", "very_high"))
+        # owner 2026-12-12 (RULES_REVIEW section 25): the momentum tests are judged beta-adjusted too
+        self.assertEqual({exps[i].get("beta_adjusted") for i in ("P2-A1", "P2-A2", "P2-B")}, {True})
         self.assertLessEqual({WEEK, ("day", "fixed"), ("week", "atr_bracket")}, pe.measures(p2))
 
     def test_p2_holds_gap_fade_short_without_the_direction_flip(self) -> None:

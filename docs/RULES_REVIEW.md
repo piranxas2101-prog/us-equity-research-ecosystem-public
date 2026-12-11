@@ -1080,6 +1080,8 @@ Tests: `tests/test_holding_shadow.py`, `tests/test_owner_notes_shadow.py`, `test
 - The pause rests on the real trades' loss and on the five-year lab, not on a better week.
 - Details: `docs/MOMENTUM_12_1_REVIEW_2026-12.md` §8.
 
+**Owner's decision 2026-12-12 ("ναι, βάλε τη διόρθωση beta στο P2"):** P2-A1, P2-A2 and P2-B are also judged beta-adjusted (`"beta_adjusted": true`, the mechanism of section 28). Each runs a second time on the holds' `beta_excess_pct` (beta of the 252 sessions before the entry) and passes only if both tests pass. A hold with an unknown beta stays out of the second test. Holm for the beta-adjusted tests counts every flagged P2 experiment (now six: P2-A1, P2-A2, P2-B, P2-CB1, P2-CB2, P2-GF1). P2 has not started, so its pre-registration is still open.
+
 Branch with the pause: `claude/momentum-long-pause-p2` (1b879e4). The four lessons were recorded on 2026-12-10 in
 `data/market_intel.db`, in shadow: `lesson_630e77a651a544ef05821ac7`, `lesson_1e84312a1484981eba3a9df0`,
 `lesson_cdc667283768621a3a4f70e2`, `lesson_9871187fddc6dbd518b95a9d`.

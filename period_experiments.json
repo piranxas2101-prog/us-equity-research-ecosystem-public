@@ -100,7 +100,8 @@
           "agent": "periklis", "playbook": "momentum_12_1", "direction": "long",
           "short": {"holding_class": "day", "rule": "fixed"},
           "long": {"holding_class": "week", "rule": "atr_bracket"},
-          "lean": "worse"
+          "lean": "worse",
+          "beta_adjusted": true
         },
         {
           "id": "P2-A2",
@@ -109,7 +110,8 @@
           "repeats": "E1b",
           "kind": "cell_vs_book",
           "agent": "periklis", "playbook": "momentum_12_1", "direction": "long",
-          "lean": "worse"
+          "lean": "worse",
+          "beta_adjusted": true
         },
         {
           "id": "P2-B",
@@ -119,7 +121,8 @@
           "kind": "tag_in_cell",
           "agent": "periklis", "playbook": "momentum_12_1", "direction": "short",
           "tag": "volatility", "value": "very_high",
-          "lean": "worse"
+          "lean": "worse",
+          "beta_adjusted": true
         },
         {
           "id": "P2-R1",

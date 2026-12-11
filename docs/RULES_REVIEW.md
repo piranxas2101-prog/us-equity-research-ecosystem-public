@@ -1370,3 +1370,44 @@ Source: `docs/SUPPORT_BOUNCE_SWING_REVIEW_2026-12.md`.)
   Sokratis teaches them to Yankos. Under `trader_advice.py` a trader may follow one by himself only after it proves
   itself (live from 2026-12-21). The stop and entry lessons need code in the monitor and Miltos, after P1 and with
   the owner's yes.
+
+## 35. Owner's decision, 2026-12-11: early_accumulation_swing, at most two new orders a session from P2
+
+(«Ναι, 2 τη μέρα από P2», to «όριο θέσεων ανά στρατηγική στον Koulis;», then «Α, μόνο για το early_accumulation».
+Review: `docs/EARLY_ACCUMULATION_SWING_REVIEW_2026-12.md`; design:
+`docs/superpowers/specs/2026-12-11-early-accumulation-daily-cap-design.md`.)
+
+**Why.** The strategy shows no edge, live or over five years.
+- 28 closed long trades: median −0.28 against SPY; 2 in 3 lost to SPY.
+- 1,552 candidates: +0.55 a week beta-adjusted, with an interval through zero.
+- Five years, every liquid stock: +0.25 against the same-date universe [−0.20, +0.70].
+- On 2026-12-09 Koulis approved five of its longs in one session, four of them technology names with high or very
+  high volatility. The order limits are "none", so nothing capped them.
+- The playbook's `weight` (1.3) cannot help: it only ranks the catalog's perspectives (`playbook_framework`), not
+  Koulis's selection. The review's suggestion to lower it was withdrawn.
+
+**The change (from period P2, 2026-12-21).** `scanner_config.json` → `paper_session.strategy_order_caps =
+{"early_accumulation_swing": 2}`, read by `koulis_risk_gate.strategy_order_caps()`. It is a **stricter risk limit
+for one strategy**.
+- Koulis approves at most 2 new intents of the strategy a session, the best by standing inside the strategy (the
+  current `strategy_rank` selection).
+- It holds even when `new_orders_limit` is "none". With a global `max_per_strategy` the stricter of the two wins.
+- The rest are blocked with `portfolio_strategy_limit`. The ledger already keeps these as `koulis_left_out`, so
+  they stay measured in shadow.
+- Only positive integers count. Any other value, a missing key or an unreadable config caps nothing.
+- No other strategy, limit, size, entry or exit changes.
+- Held positions do not count: with the week hold, up to about ten positions of the strategy can still be open.
+- `portfolio_limits.strategy_order_caps` records the caps used in every gate file.
+- The early_accumulation short is already shadow-only from P2 (section 27). Its longs enter at the open from P2
+  (section 33).
+
+`scanner_config.json` (`paper_session`) and `koulis_risk_gate.py` are in the release manifest, so the change waits on
+branch `claude/momentum-long-pause-p2` with the other P2 changes and reaches `main` after P1 ends (Jarvis check
+`momentum_long_pause`, 2026-12-19).
+
+Tests: `tests/test_risk_gate.py`, `StrategyOrderCapTests`:
+- the two best kept, with no global limit;
+- no caps, no change;
+- the stricter limit wins;
+- the reader ignores invalid values;
+- the repo config caps early_accumulation at 2.

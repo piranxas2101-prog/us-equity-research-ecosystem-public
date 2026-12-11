@@ -311,8 +311,8 @@
     },
     {
       "id": "momentum_long_pause",
-      "title": "Παύση των momentum_12_1 long και των τεσσάρων αρχικών swing short, και είσοδος των swing long στο άνοιγμα, από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
-      "rules_review": "sections 25, 27 and 33 (owner 2026-12-10/11)",
+      "title": "Παύση των momentum_12_1 long και των τεσσάρων αρχικών swing short, είσοδος των swing long στο άνοιγμα και όριο 2 νέων early_accumulation τη μέρα, από 21/12: συγχώνευση του κλαδιού claude/momentum-long-pause-p2 στο main (μαζί με το Claude, τελείωσε η P1)",
+      "rules_review": "sections 25, 27, 33 and 35 (owner 2026-12-10/11)",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"

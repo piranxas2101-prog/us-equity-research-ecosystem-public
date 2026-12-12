@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import time
 from typing import Any
 from urllib import parse as urlparse
 
@@ -17,6 +18,52 @@ CANCELABLE_ORDER_STATUSES = {
     "partially_filled",
     "done_for_day",
 }
+
+
+# a close refused because the qty is still held by an order being cancelled (Alpaca cancels asynchronously) is
+# tried once more after this wait (code review 2026-12-12)
+HELD_RETRY_SECONDS = 3.0
+
+
+def _qty(value: Any) -> float | None:
+    try:
+        number = abs(float(value))
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None  # NaN is unknown
+
+
+def queued_close_symbols(snapshot: dict[str, Any], keep: set[str] | frozenset[str] = frozenset()) -> dict[str, dict[str, Any]]:
+    """Symbol -> the open order that already closes the whole position (a sell for a long, a buy for a short, its
+    qty at least the position's). Since 2026-12-12 the day monitor leaves closes that did not fill at the close for
+    the next open; cancelling them and closing again raced Alpaca's asynchronous cancel. An unknown qty is not a
+    full close: such orders are cancelled and the position closed as before."""
+    held: dict[str, dict[str, Any]] = {}
+    for position in snapshot.get("positions", []):
+        symbol = str(position.get("symbol") or "").upper().strip()
+        if symbol and symbol not in keep:
+            held[symbol] = position
+    queued: dict[str, dict[str, Any]] = {}
+    for order in snapshot.get("open_orders", []):
+        symbol = str(order.get("symbol") or "").upper().strip()
+        position = held.get(symbol)
+        if position is None or symbol in queued:
+            continue
+        if str(order.get("status") or "").lower().strip() not in CANCELABLE_ORDER_STATUSES:
+            continue
+        closing_side = "buy" if str(position.get("side") or "").lower().strip() == "short" else "sell"
+        if str(order.get("side") or "").lower().strip() != closing_side:
+            continue
+        order_qty, position_qty = _qty(order.get("qty")), _qty(position.get("qty"))
+        if order_qty is None or position_qty is None or order_qty < position_qty:
+            continue
+        queued[symbol] = order
+    return queued
+
+
+def qty_held_by_other_order(error: Exception) -> bool:
+    text = str(error)
+    return "40310000" in text and "held_for_orders" in text
 
 
 def compact_position(position: dict[str, Any]) -> dict[str, Any]:
@@ -82,10 +129,16 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
     """Cancel open orders and close positions, except the symbols in ``keep`` (registered multi-day positions,
     positions_registry.py): those stay open for their own monitor."""
     actions: list[dict[str, Any]] = []
+    queued = queued_close_symbols(snapshot, keep)
+    for symbol, order in sorted(queued.items()):
+        actions.append({"type": "close_already_queued", "symbol": symbol, "order_id": order.get("id"),
+                        "side": order.get("side"), "qty": order.get("qty"), "status_before": order.get("status"),
+                        "submit_mode": "dry_run" if dry_run else "submitted", "status_after": "queued_for_open"})
+    queued_ids = {str(order.get("id") or "") for order in queued.values()}
     for order in snapshot.get("open_orders", []):
         order_id = str(order.get("id") or "").strip()
         status = str(order.get("status") or "").lower().strip()
-        if not order_id or status not in CANCELABLE_ORDER_STATUSES:
+        if not order_id or status not in CANCELABLE_ORDER_STATUSES or order_id in queued_ids:
             continue
         if str(order.get("symbol") or "").upper().strip() in keep:
             continue
@@ -107,7 +160,7 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
 
     for position in snapshot.get("positions", []):
         symbol = str(position.get("symbol") or "").upper().strip()
-        if not symbol or symbol in keep:
+        if not symbol or symbol in keep or symbol in queued:
             continue
         action = {
             "type": "close_position",
@@ -119,13 +172,20 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
             "submit_mode": "dry_run" if dry_run else "submitted",
         }
         if not dry_run:
-            try:
-                response = close_position(symbol)
-                action["status_after"] = str(response.get("status") or "close_requested")
-                action["response"] = compact_order(response) if isinstance(response, dict) else response
-            except Exception as exc:
-                action["status_after"] = "close_failed"
-                action["error"] = str(exc)
+            for attempt in range(2):
+                try:
+                    response = close_position(symbol)
+                    action["status_after"] = str(response.get("status") or "close_requested")
+                    action["response"] = compact_order(response) if isinstance(response, dict) else response
+                    action.pop("error", None)
+                    break
+                except Exception as exc:
+                    action["status_after"] = "close_failed"
+                    action["error"] = str(exc)
+                    if attempt or not qty_held_by_other_order(exc):
+                        break
+                    action["retried"] = True  # the qty is still held by an order whose cancel is under way
+                    time.sleep(HELD_RETRY_SECONDS)
         actions.append(action)
     return actions
 

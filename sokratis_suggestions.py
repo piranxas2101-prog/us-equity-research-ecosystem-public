@@ -351,6 +351,7 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     """Every ledger idea with its matured 5-session shadow hold (read-only; an idea without it is left out), and its
     same-day close when matured (``same_day_pct``, None while unknown). Both also beta-adjusted (owner 2026-12-10:
     ``beta_excess_pct``, ``same_day_beta_pct``; None while unknown, and for a table stored before the beta measure).
+    ``hold_exit_date``: the last session of the fixed week hold.
     ``week_holds``: the week holds of the other exit rules ({rule: {excess_pct, beta_excess_pct}}, None while pending),
     which a hold lesson of that rule is measured on (code review 2026-12-11).
     With ``root``, each idea also carries the market's five sides as learning reads them (``attach_market``)."""
@@ -360,8 +361,10 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
         with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(paper_holding_shadows)").fetchall()}
             beta = ("w.beta_excess_pct", "d.beta_excess_pct") if "beta_excess_pct" in columns else ("NULL", "NULL")
+            exit_date = "w.exit_date" if "exit_date" in columns else "NULL"
             rows = conn.execute(
-                f"SELECT l.record_id, l.session_date, l.record_json, w.excess_pct, d.excess_pct, {beta[0]}, {beta[1]}"
+                f"SELECT l.record_id, l.session_date, l.record_json, w.excess_pct, d.excess_pct, {beta[0]}, {beta[1]},"
+                f" {exit_date}"
                 " FROM paper_trade_ledger l "
                 "JOIN paper_holding_shadows w ON w.record_id=l.record_id AND w.holding_class=? AND w.rule=? "
                 "LEFT JOIN paper_holding_shadows d ON d.record_id=l.record_id AND d.holding_class=? AND d.rule=?",
@@ -377,7 +380,7 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     except sqlite3.Error:
         return []
     out = []
-    for record_id, session, payload, excess, same_day, beta_excess, same_day_beta in rows:
+    for record_id, session, payload, excess, same_day, beta_excess, same_day_beta, exit_date in rows:
         if excess is None:
             continue
         record = json.loads(payload)
@@ -385,7 +388,10 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
                     "same_day_pct": None if same_day is None else float(same_day),
                     "beta_excess_pct": None if beta_excess is None else float(beta_excess),
                     "same_day_beta_pct": None if same_day_beta is None else float(same_day_beta),
-                    "week_holds": others.get(str(record_id), {})})
+                    "week_holds": others.get(str(record_id), {}),
+                    # the fixed week hold's last session: the traders' test reads only holds ended before its date
+                    # (owner 2026-12-12); unknown for a table without it, and then never read under a date
+                    "hold_exit_date": None if exit_date is None else str(exit_date)})
     if root is not None:
         attach_market(root, out)
     return out

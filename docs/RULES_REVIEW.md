@@ -170,6 +170,8 @@ Research behind them: five years of lab signals around the 14 SPY down shocks. S
 
 Still open: `failed_breakdown_reclaim` (the review says close the same day) and the other three swing longs that now sit through results with no proven gain.
 
+(2026-12-12, section 37: the `failed_breakdown_reclaim` hold has since been judged - `swing_hold_review` "keep: the hold is clearly better", +1.35 against the same day, p 0.0003, 35 sessions. The five-year curve shows no edge at any horizon, so the hold stays without a stable edge.)
+
 
 ## 8. Owner's decision, 2026-11-07: the opposite position after a direction flip, in shadow
 
@@ -1502,3 +1504,87 @@ owner's yes.** They reach orders from 2026-12-21, once the branch is merged afte
 **Library page.** `strategy_library/pre_run_breakout_confirmation.md` now says what the code does.
 
 Tests: `tests/test_p2_pre_run_breakout.py`.
+
+## 37. Owner's decision, 2026-12-12: the Yankos review, for after P1
+
+("ωραια καντα για μετα το p1", on `docs/agent_reviews/2026-12-12/yankos.md`: a code check of Yankos and the rules
+sections 25-36 had not covered, on the paper ledger 2026-10-15..12-11, beta-adjusted, with Holm.)
+
+**What the review found.**
+- No serious bug, and Yankos never changes the frozen fundamental thesis.
+- The signal score does not order results inside any strategy (6 cells; only `rsi2_mean_reversion` short +1.51 [+0.15,
+  +2.87], Holm 0.14).
+- The trade plan's size (score x risk) is never read: Koulis sizes every order at the default 250 USD (582/582
+  trades), and every candidate so far is a Low-risk company.
+- The plan's ATR take-profit does nothing in a same-day hold and is never better than the fixed week (worse in
+  `failed_breakout_reversal` short, -0.80 [-1.40, -0.28], past Holm).
+- `gap_continuation` short: candidates -3.21 a week beta-adjusted [-4.63, -1.92]; its review of 2026-12-10 proposed
+  shadow-only and was never decided.
+- Two daily strategies have strong five-year edges but almost no executions and no review of their own:
+  `mean_reversion_overextension` short (+3.1 to +4.7 against a random entry at 10-20 sessions, 5/5 years; 2 trades)
+  and `failed_breakout_reversal` short (+0.8 at 20, +2.0 at 60; 0 trades).
+
+**From period P2 (branch `claude/yankos-after-p1`, merged after P1 with Claude; Jarvis check `yankos_after_p1` from
+2026-12-19).** These files are in the release manifest.
+- `paper_session.shadow_only_strategies` gains `gap_continuation:short`. Koulis blocks it with
+  `shadow_only_strategy`; the ledger keeps measuring it. The same list changes on `claude/momentum-long-pause-p2`, so
+  the merge joins the two lines.
+- An unknown ATR is not 0: `trader_trade_plan` writes `atr_known`, and Koulis blocks a plan with `atr_known` false
+  (`trade_plan_atr_unknown`, a stricter risk limit). The plan keeps its floor stop so the shadows still run; a plan
+  from before the field is judged as before. Six ideas so far, no trade.
+- Yankos's rationale says "filing freshness unknown" instead of "missing" when the flag is absent (the score is
+  unchanged), and his report's method note names the daily strategies.
+- `yankos_playbooks.json` → `paper_sizing_policy._why`: the policy is a suggestion nobody reads; keep the fixed size.
+
+**On main now (not in the release manifest).**
+- The ledger category `risk_tier` is gone: it was "High" on all 22,968 records of both traders.
+- Jarvis check `yankos_unreviewed_strategies` (from 2026-12-19): a review of `mean_reversion_overextension` short
+  and `failed_breakout_reversal` short in the manner of sections 25-36. Research only; any change is the owner's
+  decision.
+- No new lesson. The ATR take-profit finding is evidence for any later proposal of a Yankos week hold with
+  `atr_bracket`.
+
+Tests: `tests/test_yankos_after_p1.py`, `tests/test_strategy_tiers.py` (on the branch); `tests/test_jarvis.py`.
+
+## 38. Owner's decision, 2026-12-12: the traders' test of Sokratis's proposals corrected, live only for avoid / prefer
+
+(«κάνε και τα 2», on `docs/agent_reviews/2026-12-12/sokratis.md`.) The two proposals that "passed" `trader_advice.py`
+did not prove what they claim. Yankos's "hold support_bounce_swing about a week instead of the quarter" was measured
+as a week against the same-day close: a swing long never closes the same day. It also runs against the five-year
+`sbs_review…hold_60_sessions` and the E1a test of P1. Periklis's "avoid momentum_12_1 with growth 0..10%" had p 1e-8
+because the same ~27 tickers were counted again every session. Counted once per ticker, p was 0.003, which does not
+pass Holm over 44 tests. Both decisions follow; the pre-registration of 2026-11-30 is replaced (`trader_advice.TEST`,
+version 2).
+
+1. **The test is corrected.** All four changes are in `trader_advice.py`.
+   - **Unit.** One observation is a window of 5 consecutive sessions (the hold's length). Inside a window each ticker
+     counts once. The minimum is 10 independent windows, about ten weeks of matured holds, instead of 10 sessions.
+   - **Fixed date.** The test is judged once a month, on the holds that ended before the 1st
+     (`output/trader_advice/judgement_<YYYY-MM>.json`). Every morning of the month reads that judgement. Before, the
+     test ran every morning, and a proposal was proven on any day it happened to pass. A judgement file made under
+     another version of the test is made again.
+   - **One test per finding.** Identical proposals are one test in the Holm family (same action, scope, condition and
+     exit rule; 33 duplicate groups on 2026-12-12).
+   - **No hold read after the date.** Only holds ended before the judgement date are read
+     (`sokratis_suggestions.load_ideas` carries `hold_exit_date`). This also holds on a rerun for a past day. A hold
+     whose exit is unknown is not read.
+
+   The rehearsal's `evaluate` no longer counts weekend decisions as days.
+2. **Only `avoid` and `prefer` can be followed** (skip / rank higher; `trader_advice.FOLLOWABLE`). Hold proposals
+   (`hold_week`, `close_same_day`) and `one_slot` are still measured (`passes_test`) but never followed. Their
+   comparison is not yet the one they claim: a week against the same day, when the lesson replaces a month or a
+   quarter; one slot measured as the whole strategy against the rest. Whether a week or a month is the better hold
+   stays with E1a (2027-01-25).
+
+**What it means in time.** On the data of 2026-12-12 no proposal passes for either trader. At most 7 independent
+windows have matured since the ledger began (2026-10-15). The first judgement that can prove one is around 2027-01 or
+2027-02. The rehearsal goes on until then. The live wiring (Jarvis check `trader_advice_live`) is built with Claude
+only once a proposal has been proven under this test, and only for avoid / prefer. Nothing here reaches orders, and
+`trader_advice.py` is not a release-manifest file.
+
+**Left for later (not decided).**
+- Measure a hold lesson against the class it replaces (`hold_compare … week_vs_month`: a week against a month).
+- Measure `one_slot` as ideas 2..n of the strategy that day against the first.
+- Decide whether the 13 `*_review` lessons sent to Sokratis (sections 31, 34, 36) say plainly "taught, not proposed".
+
+Tests: `tests/test_trader_advice.py`.

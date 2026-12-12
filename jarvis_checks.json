@@ -300,8 +300,8 @@
     },
     {
       "id": "trader_advice_live",
-      "title": "Οι traders αποφασίζουν πραγματικά με τις προτάσεις του Sokratis από 21/12: σύνδεση στον κώδικα των traders (μαζί με το Claude, τελείωσε η P1)",
-      "rules_review": "section 14 (owner 2026-11-30)",
+      "title": "Οι traders αποφασίζουν πραγματικά με τις προτάσεις του Sokratis: σύνδεση στον κώδικα των traders μόνο για «απόφυγε»/«προτίμησε» και μόνο αφού η μηνιαία κρίση του διορθωμένου test αποδείξει μία (output/trader_advice/judgement_*.json· μαζί με το Claude, μετά την P1)",
+      "rules_review": "section 14 (owner 2026-11-30), section 38 (owner 2026-12-12)",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"
@@ -337,6 +337,33 @@
         "file": "scanner_config.json",
         "path": "paper_session.mean_reversion_exit",
         "contains": "rsi2_mean_reversion:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "yankos_after_p1",
+      "title": "Yankos από 21/12: gap_continuation short μόνο σε shadow, άγνωστο ATR χωρίς εντολή, κείμενα σκορ: συγχώνευση του κλαδιού claude/yankos-after-p1 στο main (μαζί με το Claude, τελείωσε η P1· ίδια γραμμή με το κλαδί claude/momentum-long-pause-p2 στο shadow_only_strategies)",
+      "rules_review": "section 37 (owner 2026-12-12)",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "gap_continuation:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "yankos_unreviewed_strategies",
+      "title": "Yankos μετά την P1: ανασκόπηση των mean_reversion_overextension short και failed_breakout_reversal short (ισχυρή πενταετία, σχεδόν καμία εκτέλεση), όπως οι ενότητες 25-36 - μόνο έρευνα, μετά απόφαση του ιδιοκτήτη",
+      "rules_review": "section 37 (owner 2026-12-12)",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
       },
       "producer": null,
       "output": null

@@ -10,9 +10,10 @@ What following can do, and nothing more: not enter (avoid), rank higher (prefer)
 strategy that day (one slot), or plan the hold (about a week / the same day - never the same day for a swing long).
 A proposal never opens a position the trader would not open, never touches Koulis's limits or Miltos's confirmation.
 
-Rehearsal until period P1 ends (owner 2026-11-30: "rehearsal until 18/12, then real"): the decisions are written and
-measured but no trader, gate or order reads them. Making them real from 2026-12-21 changes the traders' code, which
-the release freeze keeps unchanged until 2026-12-18; Jarvis raises it on 2026-12-19 to be built with Claude.
+Rehearsal (owner 2026-11-30: "rehearsal until 18/12, then real"; owner 2026-12-12: the test corrected first, see
+``TEST``): the decisions are written and measured but no trader, gate or order reads them. Making them real changes
+the traders' code, which the release freeze keeps unchanged until 2026-12-18; Jarvis raises it from 2026-12-19, to be
+built with Claude only once the corrected test has proven a proposal, and only for avoid / prefer.
 
     python trader_advice.py decide [--session-date YYYY-MM-DD]
     python trader_advice.py evaluate
@@ -33,10 +34,23 @@ ROOT = Path(__file__).resolve().parent
 OUT = Path("output") / "trader_advice"
 REHEARSAL_UNTIL = date(2026, 12, 18)
 LIVE_FROM = date(2026, 12, 21)
-# Pre-registered (owner 2026-11-30): a proposal is proven for a trader with at least 10 sessions where it applied to
-# his ideas, a mean daily effect in its own direction of at least 0.5 points, and a one-sided t-test that passes Holm
-# over all the trader's proposals tested that day (alpha 0.05) - many proposals, so luck must be ruled out.
-TEST = {"min_sessions": 10, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm"}
+# Pre-registered (owner 2026-11-30), corrected (owner 2026-12-12, docs/agent_reviews/2026-12-12/sokratis.md: «κάνε και
+# τα 2»): a proposal is proven for a trader with at least 10 independent windows of 5 sessions where it applied to his
+# ideas, a mean effect in its own direction of at least 0.5 points, and a one-sided t-test that passes Holm over all
+# the trader's distinct proposals (alpha 0.05).
+# - Unit: a window of 5 sessions (the hold's length) and, inside it, one value per ticker. Before, each session was one
+#   observation: consecutive 5-session holds overlap and the same tickers come back every day, so one basket of ~27
+#   stocks counted as 15 independent days (p 1e-8 per session, 0.003 per ticker).
+# - Judged on fixed dates: once a month, on the ideas whose hold ended before the 1st (``judgement``), and kept for the
+#   month. Before, the test ran every morning and a proposal was proven on any day it happened to pass.
+# - Identical proposals (same action, scope, condition and exit rule) are one test in the Holm family, not several.
+# - Only ``avoid`` and ``prefer`` (skip / rank) can be followed (``FOLLOWABLE``). A hold or one-slot proposal is still
+#   measured but never followed: its comparison is not yet the one it claims (a week hold against the same-day close,
+#   when the lesson replaces a month or a quarter; one slot measured as the whole strategy against the rest).
+TEST = {"version": 2, "min_windows": 10, "window_sessions": 5, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm",
+        "unit": "ticker within a 5-session window", "judged": "monthly, on holds ended before the 1st",
+        "followable": ["avoid", "prefer"]}
+FOLLOWABLE = frozenset(TEST["followable"])
 # Second condition (owner 2026-12-10, docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md section 5B): the same test passed again
 # on the beta-adjusted yardstick (stock minus beta x SPY, ``beta_excess_pct``), with its own Holm. Against SPY alone a
 # calm stock "beats" a falling market with no edge, so a proposal like "prefer calm" or "hold a week" could be proven by
@@ -67,20 +81,45 @@ def _p_one_sided(values: list[float], lean: int) -> float | None:
     return float(stats.t.sf(t, len(values) - 1) if lean > 0 else stats.t.cdf(t, len(values) - 1))
 
 
-def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str, Any]], swing: set[str],
-                  before: str | None = None, field: str = "excess_pct") -> list[float]:
-    """One number per session for this proposal on this trader's ideas, out of sample (and before ``before``), on the
-    yardstick ``field`` (an idea without it is left out)."""
+def windows_of(ideas: list[dict[str, Any]]) -> dict[str, int]:
+    """Each session's window of ``window_sessions`` consecutive sessions, counted from the first session in the ledger
+    (the same windows on every run: the ledger only grows at its end)."""
+    sessions = sorted({i["session_date"] for i in ideas})
+    return {day: n // TEST["window_sessions"] for n, day in enumerate(sessions)}
+
+
+def _ticker_means(values: list[tuple[str, float]]) -> list[float]:
+    by: dict[str, list[float]] = {}
+    for ticker, value in values:
+        by.setdefault(ticker, []).append(value)
+    return [statistics.fmean(v) for v in by.values()]
+
+
+def window_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str, Any]], swing: set[str],
+                   before: str | None = None, field: str = "excess_pct",
+                   windows: dict[str, int] | None = None) -> tuple[list[float], int]:
+    """(one number per window for this proposal on this trader's ideas, how many sessions they cover), out of sample
+    (sessions after the lesson was created) and, with ``before``, only holds that ended before it (``hold_exit_date``:
+    no hold that closed later is read, even on a rerun for a past day). Inside a window each ticker counts once."""
+    windows = windows if windows is not None else windows_of(ideas)
     mine = [i for i in ideas if i.get("agent") == trader and i["session_date"] > suggestion["created"]
-            and (before is None or i["session_date"] < before) and i.get(field) is not None]
+            and i.get(field) is not None
+            and (before is None or (i["session_date"] < before and i.get("hold_exit_date") is not None
+                                    and str(i["hold_exit_date"]) < before))]
     action = suggestion["action"]
-    by: dict[str, tuple[list[float], list[float]]] = {}
+    by: dict[int, tuple[list[tuple[str, float]], list[tuple[str, float]]]] = {}
+    sessions: set[str] = set()
     for idea in mine:
+        ticker = str(idea.get("ticker") or idea.get("record_id"))
+        key = windows.get(idea["session_date"])
+        if key is None:
+            continue
         if action == "one_slot":
             if not ss.in_scope({**idea, "agent": trader}, {**suggestion, "scope": {"agent": trader}}, swing):
                 continue
             inside = all(idea.get(k) == v for k, v in suggestion["scope"].items())
-            by.setdefault(idea["session_date"], ([], []))[0 if inside else 1].append(idea[field])
+            by.setdefault(key, ([], []))[0 if inside else 1].append((ticker, idea[field]))
+            sessions.add(idea["session_date"])
             continue
         if not ss.in_scope(idea, suggestion, swing):
             continue
@@ -90,95 +129,146 @@ def daily_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str,
         if action in ("hold_week", "close_same_day"):
             # the hold of the lesson's own exit rule (code review 2026-12-11), unknown while pending
             if state == "met" and (gain := ss.hold_gain(idea, suggestion, field)) is not None:
-                by.setdefault(idea["session_date"], ([], []))[0].append(gain)
+                by.setdefault(key, ([], []))[0].append((ticker, gain))
+                sessions.add(idea["session_date"])
             continue
-        by.setdefault(idea["session_date"], ([], []))[0 if state == "met" else 1].append(idea[field])
+        by.setdefault(key, ([], []))[0 if state == "met" else 1].append((ticker, idea[field]))
+        sessions.add(idea["session_date"])
     out = []
-    for flagged, rest in by.values():
+    for key in sorted(by):
+        flagged, rest = (_ticker_means(side) for side in by[key])
         if action in ("hold_week", "close_same_day"):
             if flagged:
                 out.append(statistics.fmean(flagged))
         elif flagged and rest:
             out.append(statistics.fmean(flagged) - statistics.fmean(rest))
-    return out
+    return out, len(sessions)
+
+
+def _same_test(suggestion: dict[str, Any]) -> str:
+    """Identical proposals are one test (33 duplicate groups on 2026-12-12, e.g. results_entry drift5 and drift20)."""
+    return json.dumps([suggestion["action"], suggestion["scope"], suggestion["condition"], ss.hold_rule(suggestion)],
+                      sort_keys=True)
 
 
 def track_record(trader: str, suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swing: set[str],
                  before: str | None = None) -> dict[str, dict[str, Any]]:
-    """{lesson_id: {sessions, mean, p, p_holm, proven, reason, beta_*}} for this trader. Proven only when the test
-    passes on the excess over SPY and again beta-adjusted (``beta_sessions``, ``beta_mean_pct``, ``beta_p_holm``)."""
-    rows: dict[str, dict[str, Any]] = {}
+    """{lesson_id: {windows, sessions, mean_pct, p, p_holm, passes_test, followable, proven, reason, beta_*}} for this
+    trader. Proven only when the test passes on the excess over SPY and again beta-adjusted, for a followable action."""
+    windows = windows_of(ideas)
+    tests: dict[str, dict[str, Any]] = {}
+    members: dict[str, list[str]] = {}
     for s in suggestions:
         if s["action"] not in LEAN:
+            continue
+        key = _same_test(s)
+        members.setdefault(key, []).append(s["lesson_id"])
+        if key in tests:
             continue
         lean = LEAN[s["action"]]
         row: dict[str, Any] = {"action": s["action"]}
         for prefix, field in (("", "excess_pct"), ("beta_", "beta_excess_pct")):
-            values = daily_effects(trader, s, ideas, swing, before, field)
-            row.update({f"{prefix}sessions": len(values),
+            values, sessions = window_effects(trader, s, ideas, swing, before, field, windows)
+            row.update({f"{prefix}windows": len(values), f"{prefix}sessions": sessions,
                         f"{prefix}mean_pct": round(statistics.fmean(values), 3) if values else None,
                         f"{prefix}p": _p_one_sided(values, lean)})
-        rows[s["lesson_id"]] = row
+        tests[key] = row
     for prefix in ("", "beta_"):
-        tested = sorted(((r[f"{prefix}p"], k) for k, r in rows.items() if r[f"{prefix}p"] is not None))
+        tested = sorted(((r[f"{prefix}p"], k) for k, r in tests.items() if r[f"{prefix}p"] is not None))
         m, running = len(tested), 0.0
         for i, (p, k) in enumerate(tested):
             running = max(running, min(1.0, (m - i) * p))
-            rows[k][f"{prefix}p_holm"] = round(running, 6)
+            tests[k][f"{prefix}p_holm"] = round(running, 6)
 
     def passes(r: dict[str, Any], prefix: str) -> tuple[bool, bool, bool]:
         r.setdefault(f"{prefix}p_holm", None)
         lean = LEAN[r["action"]]
-        enough = r[f"{prefix}sessions"] >= TEST["min_sessions"]
+        enough = r[f"{prefix}windows"] >= TEST["min_windows"]
         direction = r[f"{prefix}mean_pct"] is not None and r[f"{prefix}mean_pct"] * lean >= TEST["margin_pct"]
         luck = r[f"{prefix}p_holm"] is not None and r[f"{prefix}p_holm"] < TEST["alpha"]
         return enough, direction, luck
 
-    for r in rows.values():
+    rows: dict[str, dict[str, Any]] = {}
+    for key, r in tests.items():
         enough, direction, luck = passes(r, "")
         beta_ok = all(passes(r, "beta_"))
-        r["proven"] = enough and direction and luck and beta_ok
+        r["followable"] = r["action"] in FOLLOWABLE
+        r["passes_test"] = enough and direction and luck and beta_ok
+        r["proven"] = r["passes_test"] and r["followable"]
         r["reason"] = ("αποδείχθηκε σωστή για μένα" if r["proven"] else
-                       f"λίγο δείγμα για μένα ({r['sessions']} συνεδρίες, χρειάζονται {TEST['min_sessions']})"
+                       "μετριέται μόνο: πρόταση κράτησης ή μίας θέσης δεν ακολουθείται (ιδιοκτήτης 2026-12-12)"
+                       if not r["followable"] else
+                       f"λίγο δείγμα για μένα ({r['windows']} ανεξάρτητα πενθήμερα, χρειάζονται {TEST['min_windows']})"
                        if not enough else "δεν βγαίνει σωστή για μένα" if not direction else
                        "δεν ξεχωρίζει από την τύχη" if not luck else
-                       f"σωστή μόνο έναντι SPY: με διόρθωση για το beta δεν περνά ({r['beta_sessions']} συνεδρίες)")
+                       f"σωστή μόνο έναντι SPY: με διόρθωση για το beta δεν περνά ({r['beta_windows']} πενθήμερα)")
+        r["same_test_as"] = len(members[key])
+        for lesson_id in members[key]:
+            rows[lesson_id] = dict(r)
     return rows
 
 
+def judgement_day(session: date) -> date:
+    """The fixed date the test is judged on for this session: the 1st of its month (holds ended before it)."""
+    return session.replace(day=1)
+
+
+def judgement(root: Path, session: date) -> dict[str, Any]:
+    """The month's judgement, made once and kept (``judgement_<YYYY-MM>.json``): every decision of the month reads it,
+    so a proposal is not re-tested every morning. A file made under another version of the test is made again."""
+    day = judgement_day(session)
+    path = root / OUT / f"judgement_{day.strftime('%Y-%m')}.json"
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored.get("test") == TEST:
+            return stored
+    except (OSError, ValueError):
+        pass
+    suggestions, _ = ss.load_suggestions(root / "data" / "market_intel.db")
+    ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
+    swing = ss.swing_longs(root)
+    records = {t: track_record(t, suggestions, ideas, swing, before=day.isoformat()) for t in ss.TRADERS}
+    result = {"schema": "ecosystem.trader_advice_judgement.v1", "judged_on": day.isoformat(),
+              "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "test": TEST,
+              "records": records,
+              "proven": {t: sorted(k for k, r in rec.items() if r["proven"]) for t, rec in records.items()}}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result
+
+
 def decide(root: Path, session: date) -> dict[str, Any]:
-    """Each trader's decision on each of today's proposals (rehearsal until REHEARSAL_UNTIL: nothing reads it)."""
+    """Each trader's decision on each of today's proposals, on the month's fixed judgement (rehearsal: nothing reads
+    it until the live wiring is built)."""
     path = root / ss.OUT / f"suggestions_{session.isoformat()}.json"
     try:
         proposals = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         proposals = ss.suggest(root, session)
-    suggestions, _ = ss.load_suggestions(root / "data" / "market_intel.db")
-    ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
-    swing = ss.swing_longs(root)
-    records = {t: track_record(t, suggestions, ideas, swing, before=session.isoformat()) for t in ss.TRADERS}
+    judged = judgement(root, session)
+    records = judged["records"]
     decisions = []
     for row in proposals.get("rows") or []:
         trader = row["agent"]
         made = []
         for p in row["suggestions"]:
             rec = records.get(trader, {}).get(p["lesson_id"]) or {"proven": False, "reason": "χωρίς ιστορικό",
-                                                                  "sessions": 0, "mean_pct": None}
+                                                                  "windows": 0, "sessions": 0, "mean_pct": None}
             made.append({"lesson_id": p["lesson_id"], "action": p["action"], "text": p["text"],
                          **({"hold_rule": p["hold_rule"]} if "hold_rule" in p else {}),
                          "decision": "follow" if rec["proven"] else "ignore", "reason": rec["reason"],
-                         "sessions": rec["sessions"], "mean_pct": rec["mean_pct"]})
+                         "windows": rec["windows"], "sessions": rec["sessions"], "mean_pct": rec["mean_pct"]})
         followed = sorted({effect_label(d) for d in made if d["decision"] == "follow"})
         decisions.append({**{k: row[k] for k in ("agent", "ticker", "playbook", "direction")},
                           "decisions": made, "would_change": followed})
     mode = "rehearsal" if session <= REHEARSAL_UNTIL else "rehearsal_until_wired"
     result = {"schema": "ecosystem.trader_advice.v1", "session_date": session.isoformat(), "mode": mode,
               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "test": TEST,
-              "proven": {t: sorted(k for k, r in rec.items() if r["proven"]) for t, rec in records.items()},
+              "judged_on": judged["judged_on"], "proven": judged["proven"],
               "candidates": len(decisions), "followed": sum(1 for d in decisions if d["would_change"]),
               "decisions": decisions,
-              "authority": "rehearsal: no trader, gate or order reads this until the live wiring is built after "
-                           "period P1 (owner 2026-11-30)"}
+              "authority": "rehearsal: no trader, gate or order reads this until the live wiring is built, after the "
+                           "corrected test has judged (owner 2026-11-30, 2026-12-12)"}
     folder = root / OUT
     folder.mkdir(parents=True, exist_ok=True)
     for name in (f"decisions_{session.isoformat()}.json", "decisions_latest.json"):
@@ -189,8 +279,9 @@ def decide(root: Path, session: date) -> dict[str, Any]:
 
 def render(result: dict[str, Any]) -> str:
     lines = [f"# Οι traders διαβάζουν τον Sokratis · συνεδρία {result['session_date']} (πρόβα)", "",
-             "Κάθε trader ακολουθεί μια πρόταση μόνο αν έχει αποδειχθεί σωστή για τον ίδιο. Πρόβα ως τις 18/12: "
-             "τίποτα δεν αλλάζει στις εντολές.", "",
+             "Κάθε trader ακολουθεί μια πρόταση «απόφυγε» ή «προτίμησε» μόνο αν έχει αποδειχθεί σωστή για τον ίδιο "
+             f"(κρίση της {result.get('judged_on', '?')}, ανεξάρτητα πενθήμερα ανά μετοχή). Πρόβα: τίποτα δεν "
+             "αλλάζει στις εντολές.", "",
              f"Υποψήφιοι με πρόταση {result['candidates']} · όπου ο trader θα άλλαζε κάτι {result['followed']}.", ""]
     for trader, proven in result["proven"].items():
         lines.append(f"- {trader}: προτάσεις που έχει αποδεχθεί {len(proven)}")
@@ -201,7 +292,7 @@ def render(result: dict[str, Any]) -> str:
         lines.append(f"## {d['agent']} · {d['ticker']} · {d['playbook']} ({d['direction']}): {', '.join(d['would_change'])}")
         for item in d["decisions"]:
             if item["decision"] == "follow":
-                lines.append(f"- ακολουθώ: {item['text']} ({item['sessions']} συνεδρίες, {item['mean_pct']:+})")
+                lines.append(f"- ακολουθώ: {item['text']} ({item['windows']} πενθήμερα, {item['mean_pct']:+})")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -226,6 +317,8 @@ def evaluate(root: Path) -> dict[str, Any]:
         except (OSError, ValueError):
             continue
         day = result["session_date"]
+        if date.fromisoformat(day).weekday() >= 5:
+            continue  # a weekend decision has no session of its own (the morning pass also runs on Saturdays)
         days_seen += 1
         for trader in ss.TRADERS:
             accepted = [suggestions[k] for k in result.get("proven", {}).get(trader, []) if k in suggestions]

@@ -1,0 +1,223 @@
+diff --git a/koulis_risk_gate.py b/koulis_risk_gate.py
+index c489bfb..c737820 100644
+--- a/koulis_risk_gate.py
++++ b/koulis_risk_gate.py
+@@ -220,6 +220,10 @@ def candidate_rows(
+             reason = "trade_plan_authority_violation"
+         elif trade_plan is not None and str(trade_plan.get("portfolio_status_required") or "") != "active":
+             reason = "trade_plan_not_active_specialization"
++        elif trade_plan is not None and trade_plan.get("atr_known") is False:
++            # owner 2026-12-12 (RULES_REVIEW section 37): an unknown ATR left the plan on its floor stop - unknown is
++            # never 0, so no order (a plan from before the field carries no flag and is judged as before)
++            reason = "trade_plan_atr_unknown"
+         elif f"{playbook}:{direction}" in shadow_only:
+             # owner's choice 3 for T5 (2026-10-26): worse than a random entry within days - recorded, never placed
+             reason = "shadow_only_strategy"
+diff --git a/scanner_config.json b/scanner_config.json
+index 1ce25d7..9b0b543 100644
+--- a/scanner_config.json
++++ b/scanner_config.json
+@@ -9,7 +9,8 @@
+     "fallback_research": "on",
+     "held_positions_limit": "none",
+     "new_orders_limit": "none",
+-    "shadow_only_strategies": ["gap_continuation:long", "mean_reversion_overextension:long", "gap_fade:long"],
++    "shadow_only_strategies": ["gap_continuation:long", "mean_reversion_overextension:long", "gap_fade:long",
++                               "gap_continuation:short"],
+     "swing_long_playbooks": ["support_bounce_swing", "controlled_breakout_swing", "early_accumulation_swing",
+                              "pre_run_breakout_confirmation", "failed_breakdown_reclaim"]
+   },
+diff --git a/tests/test_strategy_tiers.py b/tests/test_strategy_tiers.py
+index 3809836..c969c52 100644
+--- a/tests/test_strategy_tiers.py
++++ b/tests/test_strategy_tiers.py
+@@ -12,7 +12,9 @@ import strategy_tiers as st
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ CURVE = {("gap_fade", "short"): [{"sessions": 5, "edge_pct": 1.9, "edge_ci": [1, 2], "years": "5/5", "n": 1}]}
+-SHADOW = {"gap_continuation:long", "mean_reversion_overextension:long", "gap_fade:long"}
++SHADOW = {"gap_continuation:long", "mean_reversion_overextension:long", "gap_fade:long",
++          # owner 2026-12-12 (RULES_REVIEW section 37), from period P2
++          "gap_continuation:short"}
+ 
+ 
+ def record(kind, day, beat, playbook="momentum_12_1", direction="long", agent="periklis"):
+diff --git a/tests/test_yankos_after_p1.py b/tests/test_yankos_after_p1.py
+new file mode 100644
+index 0000000..2b49453
+--- /dev/null
++++ b/tests/test_yankos_after_p1.py
+@@ -0,0 +1,85 @@
++"""Owner 2026-12-12 (RULES_REVIEW section 37, docs/agent_reviews/2026-12-12/yankos.md): the Yankos changes for after P1."""
++from __future__ import annotations
++
++import json
++import unittest
++from pathlib import Path
++
++import koulis_risk_gate
++import playbook_framework
++import strategy_tiers
++import trader_trade_plan
++import yankos_strategy_agent
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++class YankosAfterP1Tests(unittest.TestCase):
++    def setUp(self) -> None:
++        self.catalog = playbook_framework.catalog_by_id(
++            playbook_framework.load_catalog(ROOT / "playbook_catalog_v2.json"))
++        self.config = json.loads((ROOT / "yankos_playbooks.json").read_text(encoding="utf-8"))
++        self.row = {
++            "agent_name": "yankos", "ticker": "TEST", "company": "Test Corp",
++            "trade_direction": "long", "playbook_name": "support_bounce_swing",
++            "signal_score": 8.2, "signal_verdict": "candidate", "confidence": "High",
++            "instrument_type": "common", "risk_level": "Low", "fresh_primary_data": True,
++            "fundamental_packet_hash": "packet_hash_test", "fundamental_thesis_id": "thesis_run_test_TEST",
++            "fundamental_thesis_hash": "thesis_hash_TEST", "fundamental_gate_status": "pass",
++            "execution_eligible": True, "atr_14_pct": 4.0, "rationale": ["Support reclaimed."],
++        }
++
++    def plan(self, row: dict) -> dict:
++        return trader_trade_plan.build_trade_plan("yankos", row, self.catalog["support_bounce_swing"],
++                                                  self.config["paper_sizing_policy"], "run_test")
++
++    def gate(self, row: dict) -> tuple[list, list]:
++        return koulis_risk_gate.candidate_rows({"results": [row]}, "yankos", 7.0, 250.0, expected_run_id="run_test",
++                                              today="2026-12-21", calendar={})
++
++    def test_a_known_atr_plans_as_before(self) -> None:
++        plan = self.plan(self.row)
++        self.assertIs(plan["atr_known"], True)
++        self.assertAlmostEqual(plan["stop_loss_pct"], 0.044)
++        candidates, blocked = self.gate({**self.row, "paper_trade_plan": plan})
++        self.assertEqual((len(candidates), blocked), (1, []))
++
++    def test_an_unknown_atr_is_never_zero_and_sends_no_order(self) -> None:
++        for missing in (None, "", "n/a", 0, -1.0, float("nan")):
++            row = {**self.row, "atr_14_pct": missing}
++            plan = self.plan(row)
++            self.assertIs(plan["atr_known"], False, missing)
++            # the floor stop stays in the plan, so the shadow measurements keep running
++            self.assertEqual(plan["stop_loss_pct"], self.config["paper_sizing_policy"]["min_stop_pct"])
++            candidates, blocked = self.gate({**row, "paper_trade_plan": plan})
++            self.assertEqual(candidates, [])
++            self.assertEqual(blocked[0]["block_reason"], "trade_plan_atr_unknown")
++
++    def test_a_plan_from_before_the_field_is_judged_as_before(self) -> None:
++        plan = self.plan(self.row)
++        plan.pop("atr_known")
++        candidates, _ = self.gate({**self.row, "paper_trade_plan": plan})
++        self.assertEqual(len(candidates), 1)
++
++    def test_gap_continuation_short_is_shadow_only_from_p2(self) -> None:
++        self.assertIn("gap_continuation:short", strategy_tiers.shadow_only())
++        self.assertEqual(strategy_tiers.tier("gap_continuation", "short", {}, strategy_tiers.shadow_only()),
++                         "shadow_only")
++
++    def test_unknown_filing_freshness_is_named_unknown_in_the_rationale(self) -> None:
++        playbook = next(p for p in self.config["playbooks"] if p["name"] == "support_bounce_swing")
++        base = {"ticker": "TEST", "instrument_type": "common", "risk_level": "Low", "atr_14_pct": 3.0}
++        unknown = yankos_strategy_agent.support_bounce_swing(playbook, base)
++        stale = yankos_strategy_agent.support_bounce_swing(playbook, {**base, "fresh_primary_data": False})
++        self.assertIn("Filing freshness unknown: scored like missing, never fresh.", unknown["rationale"])
++        self.assertIn("Fresh filing support is missing.", stale["rationale"])
++        self.assertIsNone(unknown["fresh_primary_data"])
++        self.assertEqual(unknown["long_signal_score"], stale["long_signal_score"])
++
++    def test_the_sizing_policy_says_it_is_not_read(self) -> None:
++        self.assertIn("reads none of this", self.config["paper_sizing_policy"]["_why"])
++        trader_trade_plan.validate_policy(self.config["paper_sizing_policy"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/trader_trade_plan.py b/trader_trade_plan.py
+index 3382d73..07c8b68 100644
+--- a/trader_trade_plan.py
++++ b/trader_trade_plan.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import hashlib
++import math
+ import json
+ from collections import Counter
+ from typing import Any
+@@ -87,7 +88,11 @@ def build_trade_plan(
+     estimates: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
+ ) -> dict[str, Any]:
+     notional, factors = suggested_notional(row, policy)
+-    atr_pct = max(0.0, to_float(row.get("atr_14_pct"))) / 100.0
++    # An unknown ATR is not 0 (owner 2026-12-12, RULES_REVIEW section 37): the plan keeps its floor stop so the shadow
++    # measurements still run, but says the ATR is unknown and Koulis sends no order on it.
++    atr_raw = to_float(row.get("atr_14_pct"), float("nan"))
++    atr_known = math.isfinite(atr_raw) and atr_raw > 0
++    atr_pct = (atr_raw if atr_known else 0.0) / 100.0
+     stop_pct = clamp(
+         atr_pct * to_float(policy["stop_atr_multiple"], 1.0),
+         to_float(policy["min_stop_pct"]),
+@@ -116,6 +121,7 @@ def build_trade_plan(
+         "sizing_factors": factors,
+         "sizing_policy_sha256": digest(policy),
+         "stop_loss_pct": round(stop_pct, 6),
++        "atr_known": atr_known,
+         "take_profit_pct": round(take_profit_pct, 6),
+         "holding_period_rule": str(policy["holding_period_rule"]),
+         "same_day_flatten_cutoff_eastern": str(policy.get("same_day_flatten_cutoff_eastern") or "15:55"),
+diff --git a/yankos_playbooks.json b/yankos_playbooks.json
+index 17eff59..9508440 100644
+--- a/yankos_playbooks.json
++++ b/yankos_playbooks.json
+@@ -12,6 +12,7 @@
+   "catalog_file": "playbook_catalog_v2.json",
+   "portfolio_policy": "Evaluate the full catalog for perspective breadth; only specialized active playbooks can create executable candidates.",
+   "paper_sizing_policy": {
++    "_why": "A suggestion only: Koulis sizes every order at the fixed default (notional_source default, 250 USD) and reads none of this. Both the confidence and the risk multipliers come from the company risk tier (counted twice), and every candidate so far is Low risk. The signal score did not order results inside any strategy (RULES_REVIEW section 37, owner 2026-12-12): keep the fixed size.",
+     "schema": "ecosystem.trader_sizing_policy.v1",
+     "base_notional_usd": 500.0,
+     "min_notional_usd": 100.0,
+diff --git a/yankos_strategy_agent.py b/yankos_strategy_agent.py
+index b90d815..a31a38e 100644
+--- a/yankos_strategy_agent.py
++++ b/yankos_strategy_agent.py
+@@ -482,7 +482,8 @@ def support_bounce_swing(playbook: dict[str, Any], row: dict[str, Any]) -> dict[
+         rationale.append("Fresh primary filing data is available.")
+     else:
+         score -= 1.0
+-        rationale.append("Fresh filing support is missing.")
++        rationale.append("Fresh filing support is missing." if fresh_primary_data is False
++                         else "Filing freshness unknown: scored like missing, never fresh.")
+ 
+     if timing == "near_lows_reversal":
+         score += 1.5
+@@ -717,7 +718,8 @@ def controlled_breakout_swing(playbook: dict[str, Any], row: dict[str, Any]) ->
+         rationale.append("Fresh primary filing data is available.")
+     else:
+         score -= 0.9
+-        rationale.append("Fresh filing support is missing.")
++        rationale.append("Fresh filing support is missing." if fresh_primary_data is False
++                         else "Filing freshness unknown: scored like missing, never fresh.")
+ 
+     if timing == "pre_run_watch":
+         score += 1.7
+@@ -1071,7 +1073,7 @@ def render_md(
+         for row in sorted(candidates, key=lambda item: item["signal_score"], reverse=True)[:20]:
+             lines.append(format_row(row))
+     else:
+-        lines.append("- No high-confidence support-bounce swing candidates.")
++        lines.append("- No candidates in this run.")
+ 
+     lines.extend(["", "## Watch Queue", ""])
+     watch_rows = [row for row in rows if row.get("signal_verdict") == "watch"]
+@@ -1091,7 +1093,8 @@ def render_md(
+             "## Method Note",
+             "",
+             "- Yankos is a rule-based strategy agent using approved institutional sources only.",
+-            "- Active house playbooks: support bounce and controlled breakout, now evaluated as directional trader setups.",
++            "- House playbooks: support bounce and controlled breakout, plus the daily-bar strategies of the library "
++            "(strategy_signals.py), each evaluated as a directional trader setup.",
+             "- Yankos can now express long or short bias when the technical structure clearly leans that way.",
+             "- Yankos consumes the frozen same-run fundamental thesis and cannot modify it.",
+             "- His output adds a separate technical plan; only execution-eligible rows may reach the controlled paper-trading layer.",

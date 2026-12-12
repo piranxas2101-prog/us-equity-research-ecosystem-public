@@ -159,7 +159,8 @@ def categories(row: dict[str, Any], company: dict[str, Any], petros: dict[str, A
                      else "rest"),
         "premarket_gap": ("unknown" if signed is None else "against_large" if signed < -2 else "against"
                           if signed < -0.5 else "with" if signed > 0.5 else "flat"),
-        "risk_tier": text(row.get("risk_tier")),
+        # "risk_tier" left the categories (owner 2026-12-12, RULES_REVIEW section 37): it was "High" on every record of
+        # both traders, since only Low-risk companies become candidates - a split with nothing on the other side
         "timing": text(row.get("technical_timing")),
         "market_state": text(market_state),
         "weekday": session.strftime("%a"),

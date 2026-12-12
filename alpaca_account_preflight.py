@@ -37,7 +37,7 @@ def _qty(value: Any) -> float | None:
 
 
 def queued_close_symbols(snapshot: dict[str, Any], keep: set[str] | frozenset[str] = frozenset()) -> dict[str, dict[str, Any]]:
-    """Symbol -> the open order that already closes the whole position (a sell for a long, a buy for a short, its
+    """Symbol -> the open order that already closes the whole position (a market sell for a long, a market buy for a short, its
     qty at least the position's). Since 2026-12-12 the day monitor leaves closes that did not fill at the close for
     the next open; cancelling them and closing again raced Alpaca's asynchronous cancel. An unknown qty is not a
     full close: such orders are cancelled and the position closed as before."""
@@ -56,6 +56,10 @@ def queued_close_symbols(snapshot: dict[str, Any], keep: set[str] | frozenset[st
             continue
         closing_side = "buy" if str(position.get("side") or "").lower().strip() == "short" else "sell"
         if str(order.get("side") or "").lower().strip() != closing_side:
+            continue
+        # only a market order fills at the open (the day monitor's close); a limit, stop or unknown type is
+        # cancelled and the position closed as before (code review 2026-12-12)
+        if str(order.get("type") or "").lower().strip() != "market":
             continue
         order_qty, position_qty = _qty(order.get("qty")), _qty(position.get("qty"))
         if order_qty is None or position_qty is None or order_qty < position_qty:

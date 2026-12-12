@@ -26,8 +26,8 @@ def snapshot(orders, positions=None):
     return {"account": {}, "positions": positions, "open_orders": orders}
 
 
-def order(side="sell", qty="3.963691136", symbol="ETON", status="accepted", order_id="q-1"):
-    return {"id": order_id, "symbol": symbol, "side": side, "qty": qty, "status": status}
+def order(side="sell", qty="3.963691136", symbol="ETON", status="accepted", order_id="q-1", kind="market"):
+    return {"id": order_id, "symbol": symbol, "side": side, "qty": qty, "status": status, "type": kind}
 
 
 class QueuedCloseTests(unittest.TestCase):
@@ -58,6 +58,14 @@ class QueuedCloseTests(unittest.TestCase):
         actions, close, cancel, _ = self.flatten(snapshot([order(side="buy")]))
         cancel.assert_called_once_with("q-1")
         close.assert_called_once_with("ETON")
+
+    def test_only_a_market_close_counts_as_queued(self):
+        # a limit / stop / unknown-type close does not fill at the open: cancelled and closed as before
+        for kind in ("limit", "stop", "stop_limit", "trailing_stop", None):
+            actions, close, cancel, _ = self.flatten(snapshot([order(kind=kind)]))
+            cancel.assert_called_once_with("q-1")
+            close.assert_called_once_with("ETON")
+            self.assertNotIn("close_already_queued", [a["type"] for a in actions])
 
     def test_partial_or_unknown_qty_is_not_a_full_close(self):
         for qty in ("1", None, "n/a"):

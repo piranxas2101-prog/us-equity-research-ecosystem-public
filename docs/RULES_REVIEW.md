@@ -1447,3 +1447,58 @@ owner's yes.** They reach orders from 2026-12-21, once the branch is merged afte
   printed line.
 - **Section 35: an unreadable config or a missing key caps nothing.** The general limits stay: "limits" mode, at
   most 2 per trader and strategy. A cap on a name that is no strategy caps nothing.
+
+## 36. Owner's decision, 2026-12-12: pre_run_breakout_confirmation, the long measured in P2, the findings as shadow lessons
+
+("το α, γραψτο στο P2", then "κανε και το 2 ,3"; review: `docs/PRE_RUN_BREAKOUT_CONFIRMATION_REVIEW_2026-12.md`
+§7, option 1.)
+
+**Why.** The playbook does not do what its name says.
+- The long is a second `early_accumulation_swing` long (100 of 166 live candidates the same). Its score reads no
+  Bollinger width, so no squeeze.
+- The short is exactly early_accumulation's short (125/125 live, 3,746/3,746 in the legacy lab).
+- Over five years neither side has an edge: long +0.06 beta-adjusted at 5 sessions [−0.15, +0.39], short +0.04.
+  None of 12 variants passed Holm.
+- The 8 live trades (all long) lost −5.2 points through execution, not the signal. They entered in the afternoon
+  (+3.0% above 09:35). Five of the six week positions closed the next day, mostly on `setup_gone`.
+
+**What changes (nothing that reaches orders here).**
+- **Short:** already shadow-only from 2026-12-21 (section 27). Nothing more.
+- **Entry time:** the swing longs enter at the open from 2026-12-21 (section 33). `pre_run_breakout_confirmation` is
+  in `paper_session.swing_long_playbooks`, so it is covered. The review's "09:35 against Miltos" shadow is not needed.
+- **P2-PR1** (`period_experiments.json`, hold_in_cell, beta-adjusted too): the long candidates' week held with the
+  plan's stop (week/fixed) against today's week with the `setup_gone` exit (week/thesis), lean "worse" for thesis.
+  - In sample (32 sessions): fixed minus thesis +0.74 [−0.22, +1.71] beta-adjusted.
+  - Wider than `setup_gone_shadow.py` (section 33), which only turns the "extended" rejects neutral on four
+    playbooks; that shadow keeps running on its own.
+  - A pass is a proposal to change `thesis_exit.py` (`STATE_PLAYBOOKS`) for this playbook: code, the owner's call.
+- **P2-PR2** (tag_in_cell, beta-adjusted too): the long candidates with their own squeeze against the rest, lean
+  "better".
+  - Tag `own_squeeze` from `feature_registry.bollinger_squeeze`: the 20-day Bollinger width of the last close
+    before the session, ranked against the stock's earlier widths in its last 252 sessions (the share strictly
+    below it, as the five-year lab ranked it). At or below 30 is `bottom_30pct`, else `above_30pct`.
+  - Unknown with fewer than 120 widths, a stored history ending more than 7 days before the session, or none. An
+    unknown width is in neither group. The tag is in every ledger record, so the nightly category findings test it
+    for every strategy without further code.
+  - Five years: the signals with their own squeeze +0.54 [−0.37, +1.32] beta-adjusted, against +0.06 for all.
+  - A pass is a proposal to add the squeeze to the score or to rename the playbook: a design decision after P2.
+- **If neither P2-PR1 nor P2-PR2 passes in P2, the long goes to `research` as well**, since early_accumulation covers
+  the same signals. That is a change to `periklis_playbooks.json` (release manifest), with the owner's yes.
+
+**Shadow lessons for Sokratis** (`docs/decisions/pre_run_breakout_lessons_2026-12-12.json`, recorded with
+`paper_learning.record_lessons`, straight to shadow per section 24). They change no score, limit or order.
+- `prb_review:periklis:pre_run_breakout_confirmation:long:hold_the_week` (`lesson_7d6373351da761db57ebaa90`):
+  P2-PR1.
+- `prb_review:...:long:own_squeeze` (`lesson_0c2b791531178ab7d700f61e`): P2-PR2.
+- `prb_review:...:short:same_as_early_accumulation` (`lesson_8f51c42b23da596348e4b553`): count the short once,
+  as early_accumulation's.
+- These are `prb_review` lessons: only their own tests judge them (`paper_learning.lesson_sample` returns None).
+  Sokratis teaches them to Periklis.
+
+**Measured before this (2026-12-10/11).** The ledger keeps Miltos's last view of every approved idea
+(`miltos_confirmation`, with `judged_by_miltos` false for an entry at the open). The simulation labels its rule
+`trigger_only` and replays three of Miltos's four checks on SIP bars (`miltos_checks`).
+
+**Library page.** `strategy_library/pre_run_breakout_confirmation.md` now says what the code does.
+
+Tests: `tests/test_p2_pre_run_breakout.py`.

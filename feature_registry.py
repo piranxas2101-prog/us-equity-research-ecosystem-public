@@ -106,10 +106,49 @@ def price_volatility(out: Path) -> Tags:
     return tags
 
 
+SQUEEZE_WINDOW = 252      # the stock's own sessions its Bollinger width is ranked in
+SQUEEZE_MIN_WIDTHS = 120  # fewer known widths in that window: unknown
+SQUEEZE_PCT = 30.0        # owner 2026-12-12, P2-PR2: bottom 30% of the stock's own year (the five-year lab's L2)
+SQUEEZE_STALE_DAYS = 7    # the stored history ends this long before the session: unknown, not an old day's width
+
+
+def bollinger_squeeze(out: Path) -> Tags:
+    """``own_squeeze`` (owner 2026-12-12, RULES_REVIEW section 36, P2-PR2): the 20-day Bollinger width of the last
+    close before the session, (upper - lower) / middle as in ``us_equity_monitor`` (2 standard deviations), ranked
+    against the stock's earlier widths in its last ``SQUEEZE_WINDOW`` sessions: the share strictly below it, as the
+    five-year lab ranked ``bb_width_20_pct`` (docs/PRE_RUN_BREAKOUT_CONFIRMATION_REVIEW_2026-12.md s.5 D). At or
+    below ``SQUEEZE_PCT`` is ``bottom_30pct``, above it ``above_30pct``. Fewer than ``SQUEEZE_MIN_WIDTHS`` widths, a
+    history that ends more than ``SQUEEZE_STALE_DAYS`` before the session, or none stored: unknown."""
+    import price_history_store
+
+    directory = out.parent / "data" / "price_history"
+    cache: dict[str, Any] = {}
+
+    def tags(ticker: str, session: date) -> dict[str, str]:
+        if ticker not in cache:
+            frame = price_history_store.load(ticker, directory) if directory.is_dir() else None
+            cache[ticker] = None if frame is None or "Close" not in frame else frame["Close"]
+        closes = cache[ticker]
+        if closes is None:
+            return {"own_squeeze": "unknown"}
+        before = closes[closes.index.date < session].dropna()
+        if before.empty or (session - before.index[-1].date()).days > SQUEEZE_STALE_DAYS:
+            return {"own_squeeze": "unknown"}
+        middle = before.rolling(20).mean()
+        width = (4.0 * before.rolling(20).std() / middle.where(middle != 0) * 100.0).dropna()
+        width = width[width.index >= before.index[max(0, len(before) - SQUEEZE_WINDOW)]]
+        if len(width) < SQUEEZE_MIN_WIDTHS or width.index[-1] != before.index[-1]:
+            return {"own_squeeze": "unknown"}
+        rank = float((width.iloc[:-1] < width.iloc[-1]).mean() * 100.0)
+        return {"own_squeeze": "bottom_30pct" if rank <= SQUEEZE_PCT else "above_30pct"}
+    return tags
+
+
 PROVIDERS: tuple[tuple[str, str, Callable[[Path], Tags]], ...] = (
     ("periodic_results", "output/periodic_results_latest.json", periodic_results),
     ("recent_results", "data/earnings_journal.db", recent_results),
     ("price_volatility", "data/price_history", price_volatility),
+    ("bollinger_squeeze", "data/price_history", bollinger_squeeze),
 )
 
 

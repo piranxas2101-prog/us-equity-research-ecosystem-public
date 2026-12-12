@@ -117,10 +117,10 @@ beta-adjusted (beta 252 συνεδριών πριν την είσοδο). Πεν
 
 ## Υλοποίηση για μετά το P1 (ιδιοκτήτης 2026-12-12: «ωραια καντα για μετα το p1»)
 
-Έτοιμο και ελεγμένο, **χωρίς commit** (βλ. παρακάτω).
+Έγινε και ελέγχθηκε. Ο ιδιοκτήτης είπε στις 2026-12-13 «κανε οτι αλλαγες χρειαζεται», οπότε όλα μπήκαν σε commit.
 
 **Για το κλαδί `claude/yankos-after-p1`** (αρχεία του release manifest, μπαίνουν στο main μετά το P1 μαζί με το
-Claude). Patch: `yankos_after_p1_branch.patch`, πάνω στο main 6886d8a.
+Claude). Commit a8ea70e, ανεβασμένο στο `origin/claude/yankos-after-p1`, πάνω στο main 573b837.
 - `scanner_config.json`: το `gap_continuation:short` μπαίνει στα `shadow_only_strategies` (R8).
 - `trader_trade_plan.py` + `koulis_risk_gate.py`: άγνωστο ATR → `atr_known: false` → ο Koulis μπλοκάρει με
   `trade_plan_atr_unknown` (K2). Το stop-δάπεδο μένει στο σχέδιο για τα shadow· σχέδιο χωρίς το πεδίο κρίνεται όπως
@@ -130,8 +130,7 @@ Claude). Patch: `yankos_after_p1_branch.patch`, πάνω στο main 6886d8a.
 - Tests: νέο `tests/test_yankos_after_p1.py`, ενημερωμένο `tests/test_strategy_tiers.py`. **Πλήρης σουίτα στο κλαδί:
   2167 tests, OK.**
 
-**Για το main τώρα** (όχι στο manifest). Patch: `yankos_after_p1_main.patch`· οι αλλαγές είναι και στο working tree
-αυτού του worktree.
+**Στο main** (όχι στο manifest), με το commit 217e0fd.
 - `paper_trade_ledger.py`: βγαίνει η σταθερή κατηγορία `risk_tier` (K4).
 - `jarvis_checks.json`: `yankos_after_p1` (υπενθύμιση συγχώνευσης από 19/12, κλείνει όταν το config έχει
   `gap_continuation:short`) και `yankos_unreviewed_strategies` (ανασκόπηση των R6/R7 μετά το P1).
@@ -140,10 +139,10 @@ Claude). Patch: `yankos_after_p1_branch.patch`, πάνω στο main 6886d8a.
 
 ## Αποφάσεις χωρίς τον ιδιοκτήτη
 
-- **Χωρίς commit/push/δημοσίευση.** Ο ορχηστρωτής ζήτησε ρητά «κανένα commit». Έτσι οι αλλαγές μένουν ως patch εδώ
-  και ως αλλαγές στο worktree. Το κλαδί `claude/yankos-after-p1` υπάρχει τοπικά (worktree στο scratchpad) αλλά δεν έχει
-  commit. Το commit (κλαδί + main), το push και το `publish_public.py --push` μένουν για τη συνεδρία που θα κάνει
-  commit.
+- **Commit.** Αρχικά δεν έγινε commit, γιατί ο ορχηστρωτής το ζήτησε έτσι. Στις 2026-12-13 ο ιδιοκτήτης είπε «κανε οτι
+  αλλαγες χρειαζεται»: το main μπήκε με το 217e0fd και το κλαδί με το a8ea70e. Ο έλεγχος invariants έβγαλε STOP για το
+  `koulis_risk_gate.py`. Η αλλαγή είναι η πρόταση K2, που ο ιδιοκτήτης ενέκρινε, και μένει σε κλαδί ως τη συγχώνευση
+  μετά το P1.
 - **Το «κάντα» διαβάστηκε ως ναι σε όλες τις προτάσεις**, μαζί και στο `gap_continuation` short shadow-only από το
   P2. Αυτό φτάνει σε εντολές μόνο αφού συγχωνευτεί το κλαδί μετά το P1, οπότε ο ιδιοκτήτης μπορεί ακόμα να το αφήσει.
 - **Η ανασκόπηση R6/R7 δεν έγινε τώρα.** Μπήκε ως υπενθύμιση του Jarvis για μετά το P1 («για μετά το P1»).

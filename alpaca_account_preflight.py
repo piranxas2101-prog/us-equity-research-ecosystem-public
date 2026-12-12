@@ -23,6 +23,9 @@ CANCELABLE_ORDER_STATUSES = {
 # a close refused because the qty is still held by an order being cancelled (Alpaca cancels asynchronously) is
 # tried once more after this wait (code review 2026-12-12)
 HELD_RETRY_SECONDS = 3.0
+# before closing a position whose order was just cancelled, its cancel is followed up to this long (1 s steps)
+CANCEL_WAIT_SECONDS = 10
+FINAL_ORDER_STATUSES = {"canceled", "filled", "expired", "rejected"}
 
 
 def _qty(value: Any) -> float | None:
@@ -121,6 +124,26 @@ def cancel_order(order_id: str) -> dict[str, Any]:
     return alpaca_request("DELETE", f"/v2/orders/{urlparse.quote(order_id)}")
 
 
+def fetch_order(order_id: str) -> dict[str, Any]:
+    return alpaca_request("GET", f"/v2/orders/{urlparse.quote(order_id)}")
+
+
+def wait_for_final(order_id: str) -> str | None:
+    """The order's status once final (canceled, filled, expired, rejected), or the last one seen after
+    CANCEL_WAIT_SECONDS; None when it could not be read."""
+    last: str | None = None
+    waited = 0
+    while True:
+        try:
+            last = str((fetch_order(order_id) or {}).get("status") or "").lower().strip() or None
+        except Exception:
+            return last
+        if last in FINAL_ORDER_STATUSES or waited >= CANCEL_WAIT_SECONDS:
+            return last
+        time.sleep(1)
+        waited += 1
+
+
 def close_position(symbol: str) -> dict[str, Any]:
     return alpaca_request("DELETE", f"/v2/positions/{urlparse.quote(symbol)}")
 
@@ -135,6 +158,8 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
                         "side": order.get("side"), "qty": order.get("qty"), "status_before": order.get("status"),
                         "submit_mode": "dry_run" if dry_run else "submitted", "status_after": "queued_for_open"})
     queued_ids = {str(order.get("id") or "") for order in queued.values()}
+    to_close = {str(p.get("symbol") or "").upper().strip() for p in snapshot.get("positions", [])} - set(keep) - set(queued)
+    cancelled: dict[str, list[dict[str, Any]]] = {}  # symbol -> its cancel actions, for positions about to be closed
     for order in snapshot.get("open_orders", []):
         order_id = str(order.get("id") or "").strip()
         status = str(order.get("status") or "").lower().strip()
@@ -153,6 +178,9 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
             try:
                 cancel_order(order_id)
                 action["status_after"] = "cancel_requested"
+                symbol = str(order.get("symbol") or "").upper().strip()
+                if symbol in to_close:
+                    cancelled.setdefault(symbol, []).append(action)
             except Exception as exc:
                 action["status_after"] = "cancel_failed"
                 action["error"] = str(exc)
@@ -172,6 +200,9 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
             "submit_mode": "dry_run" if dry_run else "submitted",
         }
         if not dry_run:
+            # Alpaca cancels asynchronously: closing before the cancel is final is refused (403 40310000)
+            for cancel_action in cancelled.get(symbol, []):
+                cancel_action["status_final"] = wait_for_final(str(cancel_action.get("order_id")))
             for attempt in range(2):
                 try:
                     response = close_position(symbol)
@@ -180,6 +211,11 @@ def flatten_snapshot(snapshot: dict[str, Any], dry_run: bool, keep: set[str] | f
                     action.pop("error", None)
                     break
                 except Exception as exc:
+                    if "HTTP 404" in str(exc) and symbol in cancelled:
+                        # the order filled before its cancel and closed the position: not a failure
+                        action["status_after"] = "closed_by_pending_order"
+                        action.pop("error", None)
+                        break
                     action["status_after"] = "close_failed"
                     action["error"] = str(exc)
                     if attempt or not qty_held_by_other_order(exc):

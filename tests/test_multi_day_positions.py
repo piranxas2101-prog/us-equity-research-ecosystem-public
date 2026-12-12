@@ -198,7 +198,8 @@ class PreflightTests(unittest.TestCase):
             with mock.patch.object(alpaca_account_preflight, "load_dotenv"), \
                     mock.patch.object(alpaca_account_preflight, "fetch_snapshot", return_value=self.SNAPSHOT), \
                     mock.patch.object(alpaca_account_preflight, "close_position", **close) as sent, \
-                    mock.patch.object(alpaca_account_preflight, "cancel_order", return_value={}):
+                    mock.patch.object(alpaca_account_preflight, "cancel_order", return_value={}), \
+                    mock.patch.object(alpaca_account_preflight, "fetch_order", return_value={"status": "canceled"}):
                 code = alpaca_account_preflight.run(args)
             return code, sent, json.loads((Path(folder) / "pre_latest.json").read_text(encoding="utf-8"))
 

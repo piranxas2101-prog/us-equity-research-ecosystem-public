@@ -19,6 +19,7 @@ PERFORMANCE = Path("output") / "run_performance_history.csv"
 FALLBACK = Path("output") / "fallback_research_latest.json"
 SESSION_REPORT = Path("output") / "paper_session" / "session_report_latest.json"
 PRICE_STORE_STATUS = Path("data") / "price_history" / "_status.json"
+LEFTOVERS_REPORT = Path("output") / "alpaca_preflight_leftovers_latest.json"
 # Code review 2026-12-11: past this share of the updated symbols short of the last closed session, the daily strategies
 # of the night were mostly not judged (0/0 on stale prices) - a problem line, never silent.
 PRICE_STORE_BEHIND_SHARE = 0.20
@@ -184,6 +185,31 @@ def price_store_health(root: Path) -> StepStatus | None:
     return StepStatus("price_history", "ok", detail, evidence=evidence)
 
 
+def leftovers_health(root: Path, session_date: str) -> StepStatus | None:
+    """The morning leftover preflight of the day (code review 2026-12-12): which leftovers were closed or left queued
+    for the open, and which were not - a failed one is a problem line, never silent. None without that day's report."""
+    payload = read_json(root / LEFTOVERS_REPORT)
+    if payload is None or str(payload.get("run_timestamp") or "")[:10] != session_date:
+        return None
+    groups: dict[str, list[str]] = {}
+    for item in payload.get("actions") or []:
+        if not isinstance(item, dict) or item.get("type") not in {"close_position", "close_already_queued", "cancel_order"}:
+            continue
+        status = str(item.get("status_after") or "preview")
+        if item.get("type") == "cancel_order" and not status.endswith("_failed"):
+            continue
+        groups.setdefault(status, []).append(str(item.get("symbol")))
+    failed = sorted({s for status, symbols in groups.items() if status.endswith("_failed") for s in symbols})
+    parts = [f"{status}: {', '.join(sorted(set(symbols)))}" for status, symbols in sorted(groups.items())
+             if not status.endswith("_failed")]
+    evidence = [str(LEFTOVERS_REPORT)]
+    if failed:
+        return StepStatus("leftovers", "failed", "θέσεις που έμειναν ανοιχτές και ΔΕΝ έκλεισαν το πρωί: "
+                          + ", ".join(failed) + ("; " + "; ".join(parts) if parts else ""), evidence=evidence)
+    return StepStatus("leftovers", "ok", "θέσεις που έμειναν ανοιχτές: " + ("; ".join(parts) if parts else "καμία"),
+                      evidence=evidence)
+
+
 def session_health(root: Path, session_date: str) -> list[StepStatus]:
     steps: list[StepStatus] = []
     log = _newest(root, f"afternoon_session_{session_date.replace('-', '')}_*.log")
@@ -214,4 +240,7 @@ def session_health(root: Path, session_date: str) -> list[StepStatus]:
         steps.append(StepStatus("session_report", "ok",
                                 f"θέσεις {day.get('positions', 'άγνωστο')}, μέσο αποτέλεσμα "
                                 f"{'άγνωστο' if average is None else f'{average}%'}", evidence=[str(SESSION_REPORT)]))
+    leftovers = leftovers_health(root, session_date)
+    if leftovers is not None:
+        steps.append(leftovers)
     return steps

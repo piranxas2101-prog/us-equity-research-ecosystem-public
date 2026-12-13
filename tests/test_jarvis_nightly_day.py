@@ -40,6 +40,18 @@ class NightlyDayTests(unittest.TestCase):
         self.assertEqual(day, date(2026, 12, 5))
         self.assertTrue(jarvis.is_saturday_nightly("after-nightly", day))
 
+    def test_a_late_start_belongs_to_the_evening_before(self):
+        # code review 2026-12-14 (F1): after 07:00 Athens New York already has the next date; two nights shared one day
+        self.write(STATE, {"after-nightly": {"day": "2026-12-04", "finished_at": "2026-12-05T10:00:00+02:00"}})
+        for started, now, day in (
+                ("2026-12-06T00:44:00+02:00", datetime(2026, 12, 6, 21, 15, tzinfo=ATHENS), date(2026, 12, 5)),
+                ("2026-12-14T00:33:00+02:00", datetime(2026, 12, 14, 9, 0, tzinfo=ATHENS), date(2026, 12, 13)),
+                ("2026-12-14T09:00:00+02:00", datetime(2026, 12, 14, 17, 0, tzinfo=ATHENS), date(2026, 12, 13)),
+                ("2026-12-15T00:33:00+02:00", datetime(2026, 12, 15, 9, 0, tzinfo=ATHENS), date(2026, 12, 14))):
+            with self.subTest(started=started):
+                self.write(POINTER, {"run_id": "r", "status": "completed", "started_at": started})
+                self.assertEqual(jarvis.nightly_day(self.root, now), day)
+
     def test_failed_long_run_also_takes_the_day_it_started(self):
         self.write(POINTER, {"run_id": "r", "status": "failed", "started_at": "2026-12-06T00:44:05+02:00"})
         self.write(STATE, {"after-nightly": {"day": "2026-12-04", "finished_at": "2026-12-05T10:00:00+02:00"}})

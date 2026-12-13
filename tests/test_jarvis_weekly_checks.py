@@ -1,114 +1,95 @@
-"""Code review 2026-12-13 (Y2b): due weekly checks run before the every-pass producers.
+"""The order of the due checks in a Jarvis pass, on the real jarvis_checks.json (code reviews 2026-12-13, 2026-12-14).
 
-The every-pass producers alone use about the whole 600 s budget (unchanged, the owner's bound), so a weekly
-self-review run after them ended skipped_budget / timeout and waited another week. When a weekly check is due is
-decided by jarvis_checks.weekly_done / weekly_overdue (be4278f); this only fixes the order.
+The every-pass producers alone use about the whole 600 s budget (the owner's bound), so a weekly check after them was
+cut and waited another week: the due weekly ones run first. A weekly check that may need more than the whole budget
+(babis, 1200 s) and never finishes stays overdue on every nightly pass: on a weekday it runs last, or it would take the
+time of every other check night after night. When a weekly check is due: jarvis_checks.weekly_done / weekly_overdue.
 """
 from __future__ import annotations
 
 from datetime import date
-import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import time
 import types
 import unittest
 
 import jarvis
+import jarvis_checks
 
-SATURDAY = date(2026, 12, 5)
-WEEKLY = {"id": "giannis_weekly_review", "due": {"kind": "weekly"}, "producer": "giannis_review",
-          "output": "output/giannis/weekly_review_latest.json", "verdict_path": "verdict", "waiting_values": ["learning"]}
-EVERY = {"id": "exit_lab_horizon", "due": {"kind": "every_pass"}, "producer": "exit_lab_horizon",
-         "output": "output/strategy_lab/horizon_curve_latest.json", "verdict_path": "verdict",
-         "waiting_values": ["learning"]}
+SATURDAY, MONDAY = date(2026, 12, 12), date(2026, 12, 14)
+REGISTRY = Path(jarvis.__file__).with_name("jarvis_checks.json")
+CHECKS = {c["id"]: c for c in jarvis_checks.load_registry(REGISTRY)}
+WEEKLY = [i for i, c in CHECKS.items() if c["due"]["kind"] == "weekly"]
+EVERY_PRODUCERS = [i for i, c in CHECKS.items() if c["due"]["kind"] == "every_pass" and c.get("producer")]
+BY_SCRIPT = {tuple(jarvis_checks.PRODUCERS[c["producer"]]): i for i, c in CHECKS.items() if c.get("producer")}
 
 
-class WeeklyOrderTests(unittest.TestCase):
+class CheckOrderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        (self.root / "jarvis_checks.json").write_text(json.dumps({"checks": [EVERY, WEEKLY]}), encoding="utf-8")
-        week_ago = time.time() - 7 * 86400  # last weekend's outputs: the weekly is due this Saturday
-        for check in (EVERY, WEEKLY):
-            path = self.root / check["output"]
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"verdict": "learning"}), encoding="utf-8")
-            os.utime(path, (week_ago, week_ago))
-        self.now = [0.0]
-        self.calls: list[str] = []
+        shutil.copy(REGISTRY, self.root / "jarvis_checks.json")
+        for check in CHECKS.values():
+            if check.get("output"):
+                self.age(check["id"], 1)
+        self.now = 0.0
+        self.seconds: dict[str, float] = {}
 
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+    def age(self, check_id: str, days: float) -> None:
+        path = self.root / CHECKS[check_id]["output"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"verdict": "learning"}', encoding="utf-8")
+        written = time.time() - days * 86400
+        os.utime(path, (written, written))
 
-    def runner(self, args, **_kwargs):
-        self.calls.append(args[1])
-        self.now[0] += 590 if args[1] == "exit_lab.py" else 580
+    def runner(self, args, *, timeout, **_kwargs):
+        needed = self.seconds.get(BY_SCRIPT[tuple(args[1:])], 10.0)
+        self.now += min(needed, timeout)
+        if needed > timeout:
+            raise subprocess.TimeoutExpired(args, timeout)
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    def test_weekly_runs_before_the_every_pass_producers(self):
-        section, _ = jarvis._checks(self.root, kind="after-nightly", day=SATURDAY, python="py", deadline=600.0,
-                                    since=lambda _: 0, runner=self.runner, clock=lambda: self.now[0])
-        states = {r["id"]: r["state"] for r in section["results"]}
-        self.assertEqual(states["giannis_weekly_review"], "waiting")
-        self.assertEqual(states["exit_lab_horizon"], "skipped_budget")
-        self.assertEqual(self.calls, ["giannis_review.py"])
+    def run_pass(self, day: date, kind: str = "after-nightly") -> dict[str, str]:
+        section, _ = jarvis._checks(self.root, kind=kind, day=day, python="py",
+                                    deadline=float(jarvis.JARVIS_BUDGET_SECONDS), since=lambda _: 0,
+                                    runner=self.runner, clock=lambda: self.now)
+        self.assertNotIn("error", section)
+        return {r["id"]: r["state"] for r in section["results"]}
 
-    def test_without_a_due_weekly_the_every_pass_producer_runs(self):
-        section, _ = jarvis._checks(self.root, kind="after-session", day=SATURDAY, python="py", deadline=600.0,
-                                    since=lambda _: 0, runner=self.runner, clock=lambda: self.now[0])
-        self.assertEqual([r["id"] for r in section["results"]], ["exit_lab_horizon"])
-        self.assertEqual(self.calls, ["exit_lab.py"])
+    def test_weekend_pass_runs_the_weekly_first_and_babis_last_of_them(self):
+        for check_id in WEEKLY:
+            self.age(check_id, 7)
+        order = list(self.run_pass(SATURDAY))
+        self.assertEqual(order[:5], ["agents_weekly_review", "petros_weekly_review", "giannis_weekly_review",
+                                     "exit_lab_horizon", "babis_weekly_review"])
+        self.assertEqual(order[5:], [i for i in CHECKS if i in order[5:]])  # the rest in registry order
 
+    def test_an_overdue_weekly_runs_before_a_long_every_pass_producer(self):
+        self.age("petros_weekly_review", 9)
+        self.seconds["debate_shadow_s12"] = 180.0
+        self.seconds["reentry_after_stop"] = 590.0
+        states = self.run_pass(MONDAY)
+        self.assertEqual(next(iter(states)), "petros_weekly_review")
+        self.assertEqual(states["petros_weekly_review"], "waiting")
+        self.assertEqual(states["profit_lock_flip"], "skipped_budget")
 
-def check(cid: str, kind: str, producer: str, timeout: int) -> dict:
-    return {"id": cid, "due": {"kind": kind}, "producer": producer, "timeout_seconds": timeout,
-            "output": f"output/{cid}.json", "verdict_path": "verdict", "waiting_values": ["learning"]}
+    def test_weekday_make_up_of_babis_never_starves_the_every_pass_checks(self):
+        self.age("babis_weekly_review", 9)
+        self.seconds["babis_weekly_review"] = 5000.0
+        states = self.run_pass(MONDAY)
+        self.assertEqual([i for i in EVERY_PRODUCERS if states[i] in ("skipped_budget", "timeout")], [])
+        self.assertEqual(list(states)[-1], "babis_weekly_review")
+        self.assertEqual(states["babis_weekly_review"], "timeout")
 
-
-class WeeklyOrderByCostTests(unittest.TestCase):
-    """Code review 2026-12-13 (A2b): the cheap weekly ones first (agents, petros, giannis, 300 s), then babis
-    (1200 s), then exit_lab_horizon, then the rest in registry order."""
-
-    REGISTRY = [check("period_experiments_p1", "every_pass", "period_experiments", 600),
-                check("exit_lab_horizon", "every_pass", "exit_lab_horizon", 600),
-                check("agents_weekly_review", "weekly", "agent_reviews", 300),
-                check("babis_weekly_review", "weekly", "babis_review", 1200),
-                check("petros_weekly_review", "weekly", "petros_review", 300),
-                check("giannis_weekly_review", "weekly", "giannis_review", 300)]
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        (self.root / "jarvis_checks.json").write_text(json.dumps({"checks": self.REGISTRY}), encoding="utf-8")
-        week_ago = time.time() - 7 * 86400
-        for item in self.REGISTRY:
-            path = self.root / item["output"]
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"verdict": "learning"}), encoding="utf-8")
-            os.utime(path, (week_ago, week_ago))
-        self.calls: list[str] = []
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
-
-    def runner(self, args, **_kwargs):
-        self.calls.append(args[1])
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    def order(self, kind: str) -> list[str]:
-        section, _ = jarvis._checks(self.root, kind=kind, day=SATURDAY, python="py", deadline=10_000.0,
-                                    since=lambda _: 0, runner=self.runner, clock=lambda: 0.0)
-        return [r["id"] for r in section["results"]]
-
-    def test_saturday_order(self):
-        self.assertEqual(self.order("after-nightly"),
-                         ["agents_weekly_review", "petros_weekly_review", "giannis_weekly_review",
-                          "babis_weekly_review", "exit_lab_horizon", "period_experiments_p1"])
-
-    def test_no_due_weekly_keeps_registry_order(self):
-        self.assertEqual(self.order("after-session"), ["period_experiments_p1", "exit_lab_horizon"])
+    def test_without_a_due_weekly_the_registry_order_stays(self):
+        order = list(self.run_pass(MONDAY, kind="after-session"))
+        self.assertEqual(order, [i for i in CHECKS if i in order])
+        self.assertFalse(set(order) & set(WEEKLY))
 
 
 if __name__ == "__main__":

@@ -65,8 +65,8 @@ def _parse_moment(value: Any) -> datetime | None:
 
 def nightly_day(root: Path, now: datetime | None = None) -> date:
     """The New York date of the nightly behind this after-nightly pass (code review 2026-12-13, Y1). A run that ended
-    (completed or failed) and started after the last after-nightly pass finished is the one this pass follows: its
-    start date, however long it ran (full_research_20261206_004405 ran 20.5 h and the clock named the wrong day).
+    (completed or failed) and started after the last after-nightly pass finished is the one this pass follows: the
+    evening of its start, however long it ran (full_research_20261206_004405 ran 20.5 h; the clock named the wrong day).
     Otherwise the clock, which keeps the 2026-11-16 case of a pointer still naming an older run."""
     clock_day = nightly_day_from_clock(now)
     pointer = jarvis_health.read_json(root / jarvis_health.POINTER) or {}
@@ -77,7 +77,8 @@ def nightly_day(root: Path, now: datetime | None = None) -> date:
     final = str(pointer.get("status") or "") in (jarvis_health.OK_RUN | jarvis_health.FAILED_RUN)
     if not final or started is None or finished is None or started <= finished:
         return clock_day
-    return started.astimezone(NEW_YORK).date()
+    # the clock's noon rule on the start: one after 07:00 Athens is past midnight in New York (code review 2026-12-14)
+    return nightly_day_from_clock(started)
 
 
 def expected_nightly_day(kind: str, day: date) -> date:
@@ -134,10 +135,16 @@ def _is_weekly(check: dict[str, Any]) -> bool:
     return (check.get("due") or {}).get("kind") == "weekly"
 
 
-def _weekly_first(check: dict[str, Any]) -> tuple[int, float]:
-    if _is_weekly(check):
-        return 0, float(check.get("timeout_seconds") or 300)
-    return (1, 0.0) if check.get("id") == "exit_lab_horizon" else (2, 0.0)
+def _check_order(check: dict[str, Any], *, weekend: bool) -> tuple[int, float]:
+    """The due weekly checks first, the shortest first (agents, petros, giannis, exit_lab_horizon, babis), then the
+    rest in registry order: the every-pass producers alone use about the whole budget and run again next pass, the
+    weekly ones would wait another week (code review 2026-12-13). On a weekday make-up pass a weekly check that may
+    need more than the whole budget (babis) runs last: unfinished, it stays overdue and would take the time of every
+    other check night after night (code review 2026-12-14)."""
+    if not _is_weekly(check):
+        return 1, 0.0
+    seconds = float(check.get("timeout_seconds") or 300)
+    return (0 if weekend or seconds <= JARVIS_BUDGET_SECONDS else 2), seconds
 
 
 def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
@@ -157,12 +164,8 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
             if not due or jarvis_checks.is_done(check, root=root):
                 continue
             due_checks.append(check)
-        # code review 2026-12-13 (Y2b): the due weekly checks first, the cheapest first (agents, petros, giannis
-        # 300 s, then babis 1200 s), then exit_lab_horizon, then the rest in registry order - the every-pass producers
-        # alone use about the whole 600 s budget and run again next pass, the weekly ones would wait another week.
-        # Without a due weekly check the registry order stays.
-        if any(_is_weekly(check) for check in due_checks):
-            due_checks.sort(key=_weekly_first)
+        weekend = is_saturday_nightly(kind, day)
+        due_checks.sort(key=lambda check: _check_order(check, weekend=weekend))
         for check in due_checks:
             result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline, runner=runner,
                                              clock=clock)

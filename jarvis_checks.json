@@ -374,6 +374,22 @@
       }
     },
     {
+      "id": "miltos_calendar_after_p1",
+      "title": "Miltos από 19/12: το παράθυρο εισόδου ακολουθεί το ημερολόγιο του χρηματιστηρίου (E6 πρόωρο κλείσιμο, E7 αργίες): συγχώνευση του κλαδιού claude/miltos-calendar-after-p1 στο main μαζί με το Claude, ΠΡΙΝ τη μικρή συνεδρία της 24/12 (κλείσιμο 13:00), τελείωσε η P1",
+      "rules_review": "docs/agent_reviews/2026-12-12/miltos.md E6, E7 (owner's yes 2026-12-13)",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "done_when": {
+        "file": "jarvis_checks.json",
+        "path": "merged_branches",
+        "contains": "claude/miltos-calendar-after-p1"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
       "id": "yankos_unreviewed_strategies",
       "title": "Yankos μετά την P1: ανασκόπηση των mean_reversion_overextension short και failed_breakout_reversal short (ισχυρή πενταετία, σχεδόν καμία εκτέλεση), όπως οι ενότητες 25-36 - μόνο έρευνα, μετά απόφαση του ιδιοκτήτη",
       "rules_review": "section 37 (owner 2026-12-12)",

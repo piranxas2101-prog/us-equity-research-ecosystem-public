@@ -105,6 +105,28 @@ class EvaluateRiskLevelTests(unittest.TestCase):
         self.assertEqual(flags, ["sub_1usd_price_instability_risk"])
 
 
+class RiskLevelShadowTests(unittest.TestCase):
+    """Babis review 2026-12-12: the shadow level (nothing reads it); the live level above is unchanged."""
+
+    def test_too_few_inputs_is_unknown_not_low(self):
+        self.assertEqual(m.evaluate_risk_level({"close": 20.0}), ("Low", []))           # live: unchanged
+        self.assertEqual(m.evaluate_risk_level_shadow({"close": 20.0}), ("Unknown", []))
+        self.assertEqual(m.evaluate_risk_level_shadow({"current_ratio": 2.0, "close": 20.0}), ("Unknown", []))
+        self.assertEqual(m.risk_inputs_known({"current_ratio": 2.0, "close": 20.0}), ["current_ratio", "close"])
+
+    def test_the_debt_to_equity_flag_does_not_count_in_the_shadow(self):
+        row = {"debt_to_equity": 300, "current_ratio": 2.0, "operating_cashflow": 5.0}
+        self.assertEqual(m.evaluate_risk_level(row)[0], "Medium")
+        self.assertEqual(m.evaluate_risk_level_shadow(row), ("Low", []))
+        high = {"debt_to_equity": 300, "current_ratio": 0.5, "operating_cashflow": -1, "free_cashflow": -1}
+        self.assertEqual(m.evaluate_risk_level_shadow(high)[0], "High")
+
+    def test_the_handoff_row_carries_the_shadow_and_the_known_inputs(self):
+        [row] = m.build_babis_handoff_rows([{"symbol": "AAA", "ticker": "AAA", "close": 20.0}])
+        self.assertEqual((row["risk_level"], row["risk_level_shadow"]), ("Low", "Unknown"))
+        self.assertEqual(row["risk_inputs_known"], ["close"])
+
+
 class ClassifyInstrumentTests(unittest.TestCase):
     def test_common_by_default(self):
         result = m.classify_instrument({"symbol": "AAPL"})

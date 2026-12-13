@@ -878,6 +878,41 @@ First read (dry run, 2026-12-04):
 - debt/equity flag reversed over five years;
 - desk 62 open.
 
+**Review of 2026-12-12 and the owner's «κανε οτι αλλαγες χρειαζεται» (2026-12-13): the membership's data-gap bug fixed, the risk level's unknown inputs made explicit and its proposal put in shadow (report `docs/agent_reviews/2026-12-12/babis.md`).**
+
+The fix a213ea4 works: 308 additions on 2026-12-05, then 7 by 12-12, and no shortlist name outside the membership.
+
+*Bug fixes (research files `us_equity_monitor.py`, `shortlist_membership.py`; not in the release manifest).*
+- **A data gap removed members.** A missing value fails its rule against the full weight. So one night of missing data scored a member 0 or 10 and removed it, and the next night it needed the entry threshold. This broke the documented "a data failure never removes a name". Out of 126 member exits in 79 nights, 5 were one-night drops (BAP 78.9 -> 0 -> 78.9, BKNG 63.2 -> 10.5 -> 63.2, INTR, WING, BWMX); 3 never came back. Now:
+  - a member below its threshold only because rules had no data (`shortlist_membership.undetermined`: the missing rules passing could still reach it), or below the minimum coverage, is *held*;
+  - a held member stays a member, is not listed that night, is marked `data_gap_at`, and appears in `membership.held_data_gap` / `membership_data_gaps`;
+  - a real fall below 55 with known data still removes.
+- **Coverage is checked before the score.** The score can never exceed the coverage, so the 50% coverage filter never fired. About 110 companies a night with no data were logged as "composite 0 < 70", and are now logged as `below_min_fundamental_coverage`. A newcomer's outcome is the same either way: it is left out.
+- **Stale members leave.** Six seed members were never scanned again after 2026-10-01 and stayed active forever. A member without a result (not scanned or held) for 14 days in a row now leaves with the reason `no_result_14_days`.
+- **Stale marks are cleared.** `not_scanned_at` is cleared when the member is seen again (930 active members still carried one).
+- **More events kept.** Events kept: 1,000 -> 5,000.
+
+Expected effect: members are kept through one-night gaps, so a few more names keep the 55-70 band. None of these files is in the release manifest; the effect reaches the shortlist, not any order rule.
+
+*The risk level: unknown made explicit, proposal in shadow (live level unchanged inside P1).*
+
+The five-year lab, 289,007 month starts, 60 sessions, Holm in each family:
+- **"Low because the inputs are unknown".** At most 2 of the 5 inputs known did -3.72% [-4.85, -2.64] against a Low with at least 4 known, 6/6 years, Holm p < 0.01. It holds at 20 sessions (-1.57) and at 120 sessions (-6.30). It is strong in small caps (-6.44) and borderline in large ones (-1.29 [-2.40, +0.05]). Against Medium it is +0.42 [-1.29, +1.87], i.e. it behaves like a Medium.
+- **Without the debt/equity flag.** Low against Medium is +3.78 [1.63, 5.32], 6/6, Holm 0.004 (+3.42 with the flag). A Medium made only by debt/equity did -0.62 [-1.36, +0.33] against Low.
+- **Membership.** In the 55-70 band, members kept by the band against same-score non-members: -0.12 [-1.12, +1.02]. The band costs no return and cuts monthly membership flips by about 25%.
+- **Live, 45 sessions.** Low with few inputs known: -1.13 [-3.63, +0.93] against Low with them known. Same direction, not settled.
+
+What changed: every shortlist row now carries `risk_inputs_known` (the known inputs of the live level) and `risk_level_shadow` (`monitor_core.evaluate_risk_level_shadow`). The shadow level is "Unknown" when at most 1 of the 4 balance-sheet/cash-flow inputs is known; otherwise the live counting without the debt/equity flag. Nothing reads it.
+
+**Pre-registered test (2026-12-13, before any data).**
+- Babis's weekend review (`babis_review.shadow_risk_record`) measures shadow Low minus shadow Unknown: the mean over entry sessions of the median 10-session excess over SPY.
+- It is judged once 20 sessions have both levels, and it passes at >= 0.5 points.
+- Adoption is the owner's call after P1. Adopting means changing the live level in `evaluate_risk_level` together with how Giannis, Petros and Core read "Unknown"; that is a change with Claude and with tests.
+
+Not changed (owner's call after P1): the live risk level, the Medium penalty, the entry and exit thresholds. On thresholds, the five-year curve is flat above a score of ~58; 70 is a size choice, not a return line.
+
+Open: the classification desk has 69 open items, 32 of them since September (seen 77 times). The 46 symbols on the `classification_review` route get no fundamental research meanwhile.
+
 ## 21. Owner's request, 2026-12-04: the sector agents, the same way
 
 ("ωραία, ξεκίνα με τους agents των κλάδων"; then "ναι, δοκίμασέ τα".)

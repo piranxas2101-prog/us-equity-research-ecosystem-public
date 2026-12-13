@@ -29,6 +29,39 @@ class MembershipModuleTests(unittest.TestCase):
         self.assertEqual(third, [{"at": "t3", "ticker": "BBB", "event": "added"}])
         self.assertEqual(state["members"]["BBB"]["since"], "t3")
 
+    def test_a_member_seen_again_loses_its_stale_marks(self):
+        # Babis review 2026-12-12 (E5): 930 active members still carried a not_scanned_at from an earlier night
+        state = {"schema": sm.SCHEMA, "updated_at": None, "members": {}, "events": []}
+        sm.update(state, ["AAA"], {}, "2026-12-01T03:00:00+02:00")
+        sm.update(state, [], {}, "2026-12-02T03:00:00+02:00", held={"AAA": "exit_undetermined_missing_data"})
+        self.assertEqual(state["members"]["AAA"]["data_gap_at"], "2026-12-02T03:00:00+02:00")
+        sm.update(state, ["AAA"], {}, "2026-12-03T03:00:00+02:00")
+        member = state["members"]["AAA"]
+        self.assertEqual(member["status"], "active")
+        for mark in ("not_scanned_at", "not_scanned_since", "data_gap_at"):
+            self.assertNotIn(mark, member)
+
+    def test_a_member_without_a_result_for_two_weeks_leaves_with_its_reason(self):
+        # Babis review 2026-12-12 (E4): seed members never scanned again stayed active for ever
+        state = {"schema": sm.SCHEMA, "updated_at": None, "members": {}, "events": []}
+        sm.update(state, ["AAA", "BBB"], {}, "2026-12-01T03:00:00+02:00")
+        self.assertEqual(sm.update(state, ["BBB"], {}, "2026-12-02T03:00:00+02:00"), [])
+        self.assertEqual(sm.update(state, ["BBB"], {}, "2026-12-15T03:00:00+02:00"), [])   # 13 days: stays
+        events = sm.update(state, ["BBB"], {}, "2026-12-16T03:00:00+02:00")                # 14 days: leaves
+        self.assertEqual(events, [{"at": "2026-12-16T03:00:00+02:00", "ticker": "AAA", "event": "removed",
+                                   "reason": sm.STALE_REASON}])
+        self.assertEqual(state["members"]["AAA"]["reason"], "no_result_14_days")
+
+    def test_undetermined_only_when_the_missing_rules_could_reach_the_threshold(self):
+        self.assertTrue(sm.undetermined(0.0, 100.0, 55.0))       # BAP: no data at all
+        self.assertTrue(sm.undetermined(52.6, 63.2, 55.0))       # one rule without data could lift it
+        self.assertFalse(sm.undetermined(52.6, 52.6, 55.0))      # every rule known: a real exit
+        self.assertFalse(sm.undetermined(60.0, 100.0, 55.0))     # above the threshold anyway
+        self.assertFalse(sm.undetermined(10.0, 100.0, None))
+
+    def test_events_keep_more_than_a_seed_and_a_large_night(self):
+        self.assertGreaterEqual(sm.KEEP_EVENTS, 5000)
+
     def test_unreadable_or_foreign_state_means_everyone_is_new(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "m.json"
@@ -89,6 +122,46 @@ class ScanMembershipTests(unittest.TestCase):
         sources = {d["metric"]: d["value_source"] for d in row["fundamental_rule_details"]}
         self.assertEqual(sources, {"roe": "sec_edgar", "profit_margin": "yfinance_secondary"})
         self.assertEqual(payload["excluded_tickers"], {"YF": "below_min_composite"})
+
+    def test_a_data_gap_keeps_a_member_without_listing_it(self):
+        # Babis review 2026-12-12 (E2): BKNG 63.2 -> 10.5 -> 63.2 was removed by one night of missing data and then
+        # needed the entry threshold; a real fall below the exit still removes
+        gap = {"symbol": "GAP", "price_metrics": {"close": 10.0}, "news": [], "sec_recent_filings": [],
+               "source_base": {}, "fundamentals": {"roe": None, "profit_margin": 0.2}}   # 40 known of a possible 100
+        snaps = {"GAP": gap, "GONE": snapshot_for("GONE", roe_ok=False, margin_ok=True)}
+        payload = self.scan(snaps, {"GAP", "GONE"})
+        self.assertEqual(payload["results"], [])
+        self.assertEqual(payload["excluded_tickers"], {"GONE": "below_exit_composite"})
+        self.assertEqual(payload["membership_data_gaps"], {"GAP": "exit_undetermined_missing_data"})
+        state = {"schema": sm.SCHEMA, "updated_at": None, "events": [],
+                 "members": {t: {"status": "active", "since": "t0", "last_seen": "t0"} for t in ("GAP", "GONE")}}
+        sm.update(state, [], payload["excluded_tickers"], "2026-12-08T03:00:00+02:00",
+                  held=payload["membership_data_gaps"])
+        self.assertEqual(state["members"]["GAP"]["status"], "active")
+        self.assertEqual(state["members"]["GONE"]["status"], "removed")
+
+    def test_a_newcomer_with_a_data_gap_is_not_held(self):
+        gap = {"symbol": "NEW", "price_metrics": {"close": 10.0}, "news": [], "sec_recent_filings": [],
+               "source_base": {}, "fundamentals": {"roe": None, "profit_margin": 0.2}}
+        payload = self.scan({"NEW": gap}, set())
+        self.assertEqual(payload["excluded_tickers"], {"NEW": "below_min_composite"})
+        self.assertEqual(payload["membership_data_gaps"], {})
+
+    def test_coverage_is_checked_before_the_score(self):
+        # Babis review 2026-12-12 (E3): the score never exceeds the coverage, so checked second it never fired
+        empty = {"symbol": "NONE", "price_metrics": {"close": 10.0}, "news": [], "sec_recent_filings": [],
+                 "source_base": {}, "fundamentals": {"roe": None, "profit_margin": None}}
+        member = dict(empty, symbol="MEM")
+        with mock.patch.object(monitor, "fetch_snapshot",
+                               side_effect=lambda symbol, *a, **k: {"NONE": empty, "MEM": member}[symbol]),              mock.patch.object(monitor, "fetch_fred_macro_context", return_value={}):
+            payload = monitor.scan_market_core(
+                symbols=["NONE", "MEM"], lookback_days=10, min_history_days=1, max_price=None,
+                min_composite_score=70.0, min_fundamental_coverage=50.0, ma_rules=[], fundamental_rules=RULES,
+                ma_weight=0.0, fundamental_weight=1.0, data_sources_cfg={},
+                membership_active={"MEM"}, exit_composite_score=55.0)
+        self.assertEqual(payload["excluded_tickers"], {"NONE": "below_min_fundamental_coverage"})
+        self.assertEqual(payload["excluded_counts"]["below_min_fundamental_coverage"], 1)
+        self.assertEqual(payload["membership_data_gaps"], {"MEM": "below_min_fundamental_coverage"})
 
     def test_without_membership_the_entry_threshold_applies_to_everyone(self):
         snaps = {"OLD": snapshot_for("OLD", roe_ok=True, margin_ok=False)}

@@ -10,7 +10,7 @@ It is not financial advice and does not promise returns.
 
 ## High-Level Flow
 
-1. `babis` classifies and routes every listed symbol, collects the market and SEC data, and keeps the shortlist as an index-style membership (entry and exit rules, see `docs/SHORTLIST_MEMBERSHIP.md`); technical fields do not contribute. It does not rank: the stage-1 rules only decide membership.
+1. `babis` classifies and routes every listed symbol, collects the market and SEC data, and keeps the shortlist as an index-style membership (entry and exit rules, see `docs/SHORTLIST_MEMBERSHIP.md`); technical fields do not contribute (`pipeline.fundamental_first`, default true: the stage-1 score is the fundamental score alone; `weights.moving_average` applies only if it is set to false). Every shortlist row carries its risk level, the known inputs of that level (`risk_inputs_known`) and a shadow level nothing reads (`risk_level_shadow`, RULES_REVIEW section 20). It does not rank: the stage-1 rules only decide membership.
 2. `giannis` scores fundamental quality SEC-first (yfinance only as a labelled fallback, see `docs/SEC_FIRST_FUNDAMENTALS.md`) and reviews balance-sheet risk, evidence gaps, and structural risk; fundamental freshness is the age of the last periodic report (`docs/GIANNIS_FUNDAMENTAL_FRESHNESS.md`).
 3. `petros` performs the final fundamental-only synthesis and separates company-thesis quality from security readiness.
 4. The pipeline freezes an immutable, same-run `Fundamental Research Packet` with source hashes, blockers, and prove/kill criteria.

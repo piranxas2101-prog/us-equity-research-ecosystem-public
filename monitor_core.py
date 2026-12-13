@@ -174,6 +174,31 @@ def evaluate_risk_level(row: dict[str, Any]) -> tuple[str, list[str]]:
     return "Low", flags
 
 
+# Babis review 2026-12-12 (docs/agent_reviews/2026-12-12/babis.md, RULES_REVIEW section 20): measured in SHADOW only,
+# nothing reads it. Over five years a "Low" given because the inputs were unknown did 3.7 points worse at 60 sessions
+# than a Low with its inputs known (6/6 years) - like a Medium - and the debt/equity flag points the wrong way. The
+# shadow level: "Unknown" when at most one of the four balance-sheet/cash-flow inputs is known; otherwise the live
+# counting without the debt/equity flag. The live level (evaluate_risk_level) is unchanged.
+RISK_FUNDAMENTAL_INPUTS = ("debt_to_equity", "current_ratio", "operating_cashflow", "free_cashflow")
+RISK_SHADOW_MIN_KNOWN = 2
+
+
+def risk_inputs_known(row: dict[str, Any]) -> list[str]:
+    """The live risk level's inputs that are known (the four fundamentals and the price)."""
+    keys = RISK_FUNDAMENTAL_INPUTS + ("close",)
+    return [key for key in keys if to_float(row.get(key)) is not None]
+
+
+def evaluate_risk_level_shadow(row: dict[str, Any]) -> tuple[str, list[str]]:
+    """The shadow risk level (see above): ``("Unknown", [])`` with too few inputs, else Low/Medium/High."""
+    known = [key for key in RISK_FUNDAMENTAL_INPUTS if to_float(row.get(key)) is not None]
+    if len(known) < RISK_SHADOW_MIN_KNOWN:
+        return "Unknown", []
+    level, flags = evaluate_risk_level(row)
+    flags = [flag for flag in flags if flag != "high_debt_to_equity"]
+    return ("High" if len(flags) >= 3 else "Medium" if flags else "Low"), flags
+
+
 def classify_instrument(row: dict[str, Any]) -> dict[str, Any]:
     """Security type of a row: the registry's type when the row carries one, else a name/ticker heuristic."""
     return instrument_profile(

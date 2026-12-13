@@ -56,6 +56,29 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(set(risk["medians"]), {"Low", "Medium", "High"})
         self.assertEqual(risk["sessions"], 1)
 
+    def test_the_shadow_risk_level_is_measured_from_the_archived_shortlist(self):
+        # Babis review 2026-12-12: Low minus Unknown, judged at SHADOW_MIN_SESSIONS; runs without the field are unknown
+        days = pd.bdate_range("2026-12-14", periods=br.HORIZON + 3)
+        frames = {"SPY": pd.DataFrame({"Open": 100.0, "Close": 100.0}, index=days),
+                  "UP": pd.DataFrame({"Open": 10.0, "Close": 11.0}, index=days),
+                  "DOWN": pd.DataFrame({"Open": 10.0, "Close": 9.0}, index=days)}
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write(runs / "full_research_20261211_010000" / "artifacts" / "babis_shortlist_latest.json",
+                  {"shortlist": [{"ticker": "UP", "risk_level": "Low"}]})          # before the shadow field
+            self.assertIsNone(br.shadow_risk_record(runs, frames.get))
+            write(runs / "full_research_20261214_010000" / "artifacts" / "babis_shortlist_latest.json",
+                  {"shortlist": [{"ticker": "UP", "risk_level_shadow": "Low"},
+                                 {"ticker": "DOWN", "risk_level_shadow": "Unknown"}]})
+            shadow = br.shadow_risk_record(runs, frames.get)
+        self.assertEqual((shadow["sessions"], shadow["sessions_with_both"]), (1, 1))
+        self.assertAlmostEqual(shadow["low_minus_unknown"], 20.0)
+        self.assertEqual(shadow["verdict"], "collecting")                        # 1 < 20 sessions
+        review = br.build(book={}, record=None, risk=None, desk=None, lab=None, history=[], today=date(2026, 12, 19),
+                          shadow=shadow)
+        self.assertEqual((review["verdict"], review["would_adopt"]), ("learning", []))
+        self.assertIn("Unknown", br.render(review))
+
 
 class ReviewTests(unittest.TestCase):
     def test_review_sentences_and_nothing_adopted(self):

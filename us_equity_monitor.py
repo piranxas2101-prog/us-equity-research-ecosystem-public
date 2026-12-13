@@ -96,11 +96,13 @@ from monitor_core import (
     classify_instrument,
     deep_merge_dict,
     evaluate_risk_level,
+    evaluate_risk_level_shadow,
     format_metric_line,
     normalize_symbol,
     now_athens,
     parse_iso_date,  # noqa: F401  re-exported for backward compatibility
     provider_symbol_candidates,
+    risk_inputs_known,
     to_float,
     valid_symbol,
     weighted_score,
@@ -2255,6 +2257,7 @@ def scan_market_core(
         if start_index > len(symbols):
             start_index = len(symbols)
         excluded_reasons = dict(resume_state.get("excluded_tickers") or {})
+        membership_held = dict(resume_state.get("membership_data_gaps") or {})
         macro_context = resume_state.get("macro_context")
         if not isinstance(macro_context, dict):
             macro_context = fetch_fred_macro_context(data_sources_cfg)
@@ -2271,6 +2274,7 @@ def scan_market_core(
         excluded_fundamental_coverage_count = 0
         start_index = 0
         excluded_reasons = {}
+        membership_held = {}
         macro_context = fetch_fred_macro_context(data_sources_cfg)
 
     checkpoint_every = max(0, int(checkpoint_every))
@@ -2430,31 +2434,55 @@ def scan_market_core(
                                 print(f"[SKIP] {symbol} | Close {close:.2f} > max_price {max_price:.2f}")
                                 skip_row = True
 
-                        required_score = shortlist_membership.threshold_for(
-                            symbol in membership_active, min_composite_score, exit_composite_score
-                        )
-                        if not skip_row and required_score is not None and composite_score < required_score:
-                            excluded_score_count += 1
-                            excluded_reasons[symbol] = (
-                                "below_exit_composite" if symbol in membership_active else "below_min_composite"
-                            )
-                            print(
-                                f"[SKIP] {symbol} | Composite {composite_score:.2f} < required score {required_score:.2f}"
-                                f"{' (member: exit threshold)' if symbol in membership_active else ''}"
-                            )
-                            skip_row = True
-
+                        is_member = symbol in membership_active
+                        # Babis review 2026-12-12 (E3): coverage first. The score can never exceed the coverage
+                        # (a missing rule fails against the full weight), so checked after the score this filter
+                        # never fired and a company with no data was recorded as a low score.
                         if (
                             not skip_row
                             and min_fundamental_coverage is not None
                             and fundamental_coverage < min_fundamental_coverage
                         ):
-                            excluded_fundamental_coverage_count += 1
-                            excluded_reasons[symbol] = "below_min_fundamental_coverage"
-                            print(
-                                f"[SKIP] {symbol} | Fundamental coverage {fundamental_coverage:.2f}% "
-                                f"< minimum {min_fundamental_coverage:.2f}%"
+                            if is_member:  # (E2) a data gap on a member: unknown tonight, kept, not listed
+                                membership_held[symbol] = "below_min_fundamental_coverage"
+                                print(f"[HOLD] {symbol} | member | fundamental coverage {fundamental_coverage:.2f}% "
+                                      f"< minimum {min_fundamental_coverage:.2f}%: data gap, membership kept")
+                            else:
+                                excluded_fundamental_coverage_count += 1
+                                excluded_reasons[symbol] = "below_min_fundamental_coverage"
+                                print(
+                                    f"[SKIP] {symbol} | Fundamental coverage {fundamental_coverage:.2f}% "
+                                    f"< minimum {min_fundamental_coverage:.2f}%"
+                                )
+                            skip_row = True
+
+                        required_score = shortlist_membership.threshold_for(
+                            is_member, min_composite_score, exit_composite_score
+                        )
+                        if not skip_row and required_score is not None and composite_score < required_score:
+                            # (E2) the best this member could score if every rule without data had passed
+                            upper_bound = weighted_score(
+                                min(100.0, ma_score + 100.0 - ma_coverage),
+                                min(100.0, fundamental_score + 100.0 - fundamental_coverage),
+                                ma_weight, fundamental_weight,
                             )
+                            if is_member and shortlist_membership.undetermined(
+                                composite_score, upper_bound, required_score
+                            ):
+                                membership_held[symbol] = "exit_undetermined_missing_data"
+                                print(
+                                    f"[HOLD] {symbol} | member | Composite {composite_score:.2f} < {required_score:.2f} "
+                                    f"only for missing data (could reach {upper_bound:.2f}): membership kept"
+                                )
+                            else:
+                                excluded_score_count += 1
+                                excluded_reasons[symbol] = (
+                                    "below_exit_composite" if is_member else "below_min_composite"
+                                )
+                                print(
+                                    f"[SKIP] {symbol} | Composite {composite_score:.2f} < required score "
+                                    f"{required_score:.2f}{' (member: exit threshold)' if is_member else ''}"
+                                )
                             skip_row = True
 
                         if not skip_row:
@@ -2528,6 +2556,7 @@ def scan_market_core(
                     "history_exclusions": history_exclusions,
                     "coverage_exclusions": coverage_exclusions,
                     "excluded_tickers": excluded_reasons,
+                    "membership_data_gaps": membership_held,
                     "errors": errors,
                 }
                 write_checkpoint(checkpoint_path, checkpoint_payload)
@@ -2612,6 +2641,7 @@ def scan_market_core(
         "history_exclusions": history_exclusions,
         "coverage_exclusions": coverage_exclusions,
         "excluded_tickers": excluded_reasons,
+        "membership_data_gaps": membership_held,  # Babis review 2026-12-12 (E2): members kept through a data gap
         "errors": errors,
     }
     if checkpoint_path is not None:
@@ -2939,6 +2969,10 @@ def build_babis_handoff_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "data_age_flags": data_age_flags,
                 "time_horizon": "Immediate / 1-4 τρίμηνα",
                 "risk_level": risk_level,
+                # Babis review 2026-12-12: the live level's known inputs made explicit (unknown stays unknown), and
+                # the shadow level nothing reads (Unknown with too few inputs; no debt/equity flag)
+                "risk_inputs_known": risk_inputs_known(row),
+                "risk_level_shadow": evaluate_risk_level_shadow(row)[0],
                 "verdict": "Watchlist candidate" if risk_level != "High" else "Fragile setup",
                 "instrument_type": instrument["instrument_type"],
                 "complex_security": instrument["complex_security"],
@@ -3455,6 +3489,7 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
             membership_tickers(stage1_payload["results"]),
             dict(stage1_payload.get("excluded_tickers") or {}),
             now_athens().isoformat(),
+            held=dict(stage1_payload.get("membership_data_gaps") or {}),
         )
         shortlist_membership.save(membership_path, membership_state)
         print(f"[PIPELINE] Shortlist membership: {sum(e['event'] == 'added' for e in membership_events)} added, "
@@ -3582,6 +3617,8 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
             "added": [e["ticker"] for e in membership_events if e["event"] == "added"],
             "removed": [{"ticker": e["ticker"], "reason": e.get("reason")}
                         for e in membership_events if e["event"] == "removed"],
+            # Babis review 2026-12-12 (E2): members kept through tonight's data gap (not listed tonight)
+            "held_data_gap": dict(sorted((stage1_payload.get("membership_data_gaps") or {}).items())),
         },
         "runtime_summary": stage1_payload.get("runtime_summary", {}),
         "shortlist_deep_enrichment": shortlist_enrichment_meta,

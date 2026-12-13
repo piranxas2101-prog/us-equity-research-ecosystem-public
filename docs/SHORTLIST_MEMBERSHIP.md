@@ -6,8 +6,8 @@ time), not by one absolute score threshold re-applied to every symbol each night
 ## Problem
 
 Babis kept a company only if its stage-1 fundamental score reached `stage1_min_composite_score` (70), re-tested
-nightly. The score is the share of rule weight matched (weights sum to 10.5), so one rule worth 1.5 moves a name by
-about 14 points. A name near 70 flipped in and out from one night to the next, and each flip re-ran its downstream
+nightly. The score is the share of rule weight matched (weights sum to 10.5 then; 9.5 since debt/equity got weight 0 on
+2026-11-03), so one rule worth 1.5 moved a name by about 14 points (now 15.8; ROE, worth 2.0, 21). A name near 70 flipped in and out from one night to the next, and each flip re-ran its downstream
 analysis and changed its Giannis tier.
 
 ## Rule
@@ -19,8 +19,19 @@ analysis and changed its Giannis tier.
 - The 15-point band is slightly more than the weight of one 1.5 rule, so one rule flipping does not move a member out.
 - A member that was not scanned tonight (provider error, deferred) stays a member, unchanged and marked
   `not_scanned_at`; a data failure never removes a name.
+- A member scanned with gaps in its data (Babis review 2026-12-12) is *held*, not removed: below the minimum fundamental
+  coverage, or below its threshold only because rules had no data (the missing rules passing could still reach it,
+  `shortlist_membership.undetermined`). It is not listed that night, stays a member and is marked `data_gap_at`; the
+  run lists it under `membership.held_data_gap`. Before this, one night of missing data scored members 0 or 10 and
+  removed them (BAP, BKNG, INTR in the autumn), and the next night they needed the entry threshold.
+- A member without a result (not scanned or held) for 14 days in a row leaves with reason `no_result_14_days`
+  (six seed members had not been scanned since 2026-10-01). The stale marks are cleared when it is seen again.
+- The coverage minimum is checked before the score (the score never exceeds the coverage, so checked second it never
+  fired); a newcomer without enough data is excluded as `below_min_fundamental_coverage`.
+- Scores move in steps of 100/9.5 = 5.26, so the entry is in effect 73.7 and the exit 57.9: the band covers a 1.5 rule
+  turning, not ROE (2.0) - a member at 73.7 that loses ROE falls to 52.6 and leaves.
 - Every addition and removal is recorded with date and reason in `output/shortlist_membership.json` (events keep the
-  last 1000) and in `babis_shortlist_latest.json` under `membership`. The daily report shows the removal reason.
+  last 5000) and in `babis_shortlist_latest.json` under `membership`. The daily report shows the removal reason.
 
 The membership file only records state; it changes no score. A missing or unreadable file means every name is new
 (entry threshold for all), which is the previous behaviour. The file was seeded on 2026-10-01 from the then current

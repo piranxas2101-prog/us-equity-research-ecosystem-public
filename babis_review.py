@@ -16,6 +16,11 @@ section 20). Every weekend (Jarvis check ``babis_weekly_review``, Saturday's nig
 * **five years** - the membership band and each risk flag (``fundamental_rules_latest.json``, section ``babis``);
 * **self-critique** - plain sentences; **to propose** - the flags the five-year lab finds reversed (an owner's change,
   after the measurement period P1). Babis has no pre-registered shadow yet, so he would adopt nothing.
+* **shadow risk level** (Babis review 2026-12-12, RULES_REVIEW section 20) - ``risk_level_shadow`` on the archived
+  shortlist rows (from the 2026-12-13 nightly on): "Unknown" with too few inputs, no debt/equity flag. Pre-registered:
+  Low minus Unknown, mean over entry sessions of the median 10-session excess over SPY, judged once there are
+  ``SHADOW_MIN_SESSIONS`` sessions; it passes at >= ``SHADOW_MIN_POINTS`` points. Measured only; adopting it is the
+  owner's call after P1.
 """
 from __future__ import annotations
 
@@ -35,6 +40,9 @@ LOOKBACK = 20
 LEVELS = ("Low", "Medium", "High")
 SAME_POINTS = 0.5  # Medium within half a point of Low reads as "no worse" (the control margin)
 READY = "would adopt a proven shadow"
+SHADOW_LEVELS = ("Low", "Medium", "High", "Unknown")
+SHADOW_MIN_SESSIONS = 20
+SHADOW_MIN_POINTS = 0.5
 
 
 def _day(value: Any) -> str | None:
@@ -105,6 +113,55 @@ def membership_record(runs_dir: Path, frames: Any, lookback: int = LOOKBACK) -> 
             "member_minus_non_member": round(statistics.fmean(r[1] - r[2] for r in rows), 3)}
 
 
+def shadow_risk_record(runs_dir: Path, frames: Any) -> dict[str, Any] | None:
+    """The shadow risk level on the archived shortlist: per entry session the median excess by level, then means."""
+    import pandas as pd
+
+    spy = frames("SPY")
+    if spy is None or not len(spy):
+        return None
+    sessions = list(spy.index.date)
+    lists = giannis_v2.session_runs(runs_dir, sessions, "babis_shortlist_latest.json")
+    per: dict[str, list[float]] = {level: [] for level in SHADOW_LEVELS}
+    gaps: list[float] = []
+    counted = 0
+    for session in sorted(lists):
+        start = sessions.index(session)
+        if start + HORIZON - 1 >= len(sessions):
+            continue
+        try:
+            rows = json.loads(lists[session].read_text(encoding="utf-8")).get("shortlist") or []
+        except (OSError, ValueError):
+            continue
+        if not any(r.get("risk_level_shadow") in SHADOW_LEVELS for r in rows):
+            continue  # before the shadow field existed: unknown, left out
+        start_ts, end_ts = pd.Timestamp(session), pd.Timestamp(sessions[start + HORIZON - 1])
+        bench = float(spy["Close"].loc[end_ts]) / float(spy["Open"].loc[start_ts]) - 1
+        by_level: dict[str, list[float]] = {level: [] for level in SHADOW_LEVELS}
+        for row in rows:
+            level = row.get("risk_level_shadow")
+            frame = frames(str(row.get("ticker") or ""))
+            if level not in by_level or frame is None or start_ts not in frame.index or end_ts not in frame.index:
+                continue
+            o = float(frame["Open"].loc[start_ts])
+            if o > 0:
+                by_level[level].append((float(frame["Close"].loc[end_ts]) / o - 1 - bench) * 100)
+        counted += 1
+        medians = {level: statistics.median(v) for level, v in by_level.items() if v}
+        for level, value in medians.items():
+            per[level].append(value)
+        if "Low" in medians and "Unknown" in medians:
+            gaps.append(medians["Low"] - medians["Unknown"])
+    if not counted:
+        return None
+    low_minus_unknown = round(statistics.fmean(gaps), 3) if gaps else None
+    verdict = ("collecting" if len(gaps) < SHADOW_MIN_SESSIONS else
+               "passes" if low_minus_unknown is not None and low_minus_unknown >= SHADOW_MIN_POINTS else "fails")
+    return {"sessions": counted, "sessions_with_both": len(gaps),
+            "medians": {level: round(statistics.fmean(v), 3) if v else None for level, v in per.items()},
+            "low_minus_unknown": low_minus_unknown, "verdict": verdict}
+
+
 def risk_record(runs_dir: Path, frames: Any, lookback: int = LOOKBACK) -> dict[str, Any] | None:
     found = giannis_v2.archived_entries(runs_dir, frames, "giannis_rule_based_latest.json",
                                         lambda row: row.get("risk_level") in LEVELS,
@@ -123,7 +180,7 @@ def risk_record(runs_dir: Path, frames: Any, lookback: int = LOOKBACK) -> dict[s
 
 def build(*, book: dict[str, Any], record: dict[str, Any] | None, risk: dict[str, Any] | None,
           desk: dict[str, Any] | None, lab: dict[str, Any] | None, history: list[dict[str, Any]],
-          today: date) -> dict[str, Any]:
+          today: date, shadow: dict[str, Any] | None = None) -> dict[str, Any]:
     weeks_without = 0
     if book.get("added_7d") == 0:
         weeks_without = 1
@@ -175,6 +232,7 @@ def build(*, book: dict[str, Any], record: dict[str, Any] | None, risk: dict[str
     return {"schema": "ecosystem.babis_weekly_review.v1", "date": today.isoformat(), "bookkeeping": book,
             "weeks_without_additions": weeks_without, "membership_record": record, "risk_record": risk,
             "desk_open": desk_open, "five_year": {"membership": babis_lab.get("membership"), "flags": flags},
+            "shadow_risk": shadow,
             "self_critique": critique,
             "to_propose": [f for f in reversed_flags if f["flag"] == "high_debt_to_equity"],
             "would_adopt": [], "verdict": "learning", "active_decisions_changed": False}
@@ -204,7 +262,16 @@ def render(review: dict[str, Any]) -> str:
               "## Τι θα πρότεινα στον ιδιοκτήτη (μετά την περίοδο μέτρησης)", ""]
     lines += [f"- Να μην ανεβάζει το ρίσκο το σημάδι {p['flag']} (πέντε χρόνια {v(p['spread_pct'])}%, 95% "
               f"{v(p['ci95_pct'])})." for p in review["to_propose"]] or ["- Τίποτα αυτή την εβδομάδα."]
-    lines += ["", "Δεν έχω ακόμα shadow με τεστ ορισμένο από πριν· δεν υιοθετώ τίποτα. Άγνωστο μένει άγνωστο."]
+    sh = review.get("shadow_risk") or {}
+    shm = sh.get("medians") or {}
+    lines += ["", f"## Shadow: επίπεδο ρίσκου με «Unknown» και χωρίς χρέος/ίδια ({HORIZON} συνεδρίες)", "",
+              "| Low | Medium | High | Unknown |", "|---|---|---|---|",
+              " | ".join(v(shm.get(x)) for x in SHADOW_LEVELS).join(["| ", " |"]), "",
+              f"- Low μείον Unknown: {v(sh.get('low_minus_unknown'))} μονάδες σε {v(sh.get('sessions_with_both'))} "
+              f"συνεδρίες (κρίνεται στις {SHADOW_MIN_SESSIONS}, περνά με ≥ {SHADOW_MIN_POINTS}) · "
+              f"{v(sh.get('verdict'))}. Μόνο μέτρηση: δεν αλλάζει το ζωντανό επίπεδο.",
+              "", "Το shadow δεν το υιοθετώ μόνος: η απόφαση είναι του ιδιοκτήτη μετά την περίοδο μέτρησης. "
+              "Άγνωστο μένει άγνωστο."]
     return "\n".join(lines) + "\n"
 
 
@@ -223,6 +290,7 @@ def run(root: Path, *, frames: Any = None, today: date | None = None, write: boo
     review = build(book=bookkeeping(read(root / "output" / "shortlist_membership.json"),
                                     read(root / "output" / "babis_shortlist_latest.json"), today=today),
                    record=membership_record(runs, frames), risk=risk_record(runs, frames),
+                   shadow=shadow_risk_record(runs, frames),
                    desk=read(root / "output" / "classification_review_latest.json"),
                    lab=read(root / "output" / "strategy_lab" / "fundamental_rules_latest.json"), history=history,
                    today=today)

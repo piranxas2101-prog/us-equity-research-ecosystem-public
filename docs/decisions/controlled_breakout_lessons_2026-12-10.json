@@ -1,0 +1,53 @@
+{
+  "schema": "ecosystem.lesson_items.v1",
+  "decided_by": "owner",
+  "decided_at": "2026-12-10",
+  "decision": "RULES_REVIEW section 31: the controlled_breakout_swing review's findings become shadow lessons that Sokratis teaches (\"ναι στο 6, μαθήματα στον Σωκράτη\"); recorded with paper_learning.record_lessons (task paper_trading, straight to shadow, section 24). They change no score, limit or order.",
+  "source": "docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.md",
+  "items": [
+    {
+      "target_agent": "yankos",
+      "criterion_id": "cbs_review:yankos:controlled_breakout_swing:long:entry_at_open",
+      "proposed_change": "In yankos controlled_breakout_swing (long), the 15-minute confirmation buys after the move: enter at the open with the same plan. The confirmation chased a median +1.46% from the open, and the same plan from the open would have made 2.04 points more per trade (partly selection bias). A change to Miltos is a code change after P1, for all swing longs together.",
+      "support": 13,
+      "evidence": {"trades": 13, "mean_excess_pct": -0.52, "median_open_to_entry_pct": 1.46,
+                   "trade_minus_same_plan_from_open_pct": -2.04, "ci95": [-3.01, -1.07],
+                   "five_year_lab": "entry at the next open, 5 sessions: +0.06 against the universe, -0.19 against SPY (beta-adjusted)",
+                   "window": "2026-10-15..2026-12-09", "literature": "Jegadeesh 1990; Lehmann 1990"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "cbs_review:yankos:controlled_breakout_swing:long:setup_gone_not_on_extension",
+      "proposed_change": "In yankos controlled_breakout_swing (long), a breakout that worked is rejected the next night for being extended (range position > 92%, RSI > 72, already_extended), and the one-night setup_gone exit then closes the winner: do not treat extension alone as the setup being gone.",
+      "support": 7,
+      "evidence": {"week_hold_trades": 7, "closed_next_open_by_setup_gone": 6,
+                   "candidates_thesis_minus_fixed_week_pct": -0.39,
+                   "day1_risers_over_2pct": {"n": 74, "thesis_pct": 4.11, "fixed_pct": 6.58},
+                   "window": "2026-10-15..2026-12-09"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "cbs_review:yankos:controlled_breakout_swing:short:no_edge",
+      "proposed_change": "In yankos controlled_breakout_swing (short), the short side is the shared legacy reversal score (build_short_case), not a breakout idea, and it has no edge: it is measured in shadow only from period P2 (RULES_REVIEW section 27).",
+      "support": 3,
+      "evidence": {"trades": 3, "mean_excess_pct": -3.43, "candidates_week_pct": -1.43, "candidates_month_pct": -3.92,
+                   "five_year_lab_vs_universe_week_beta_adjusted": 0.26, "hold_60_vs_spy_pct": -1.63}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "category:avoid:yankos:controlled_breakout_swing:long:vol_126d=50pct_plus",
+      "proposed_change": "In yankos controlled_breakout_swing (long), avoid candidates whose 126-day volatility is 50% a year or more: high idiosyncratic volatility earns less (Ang, Hodrick, Xing & Zhang 2006).",
+      "support": 207,
+      "evidence": {"five_year_dates": 207, "kept_minus_dropped_week_beta_adjusted_pct": 0.34, "ci95": [0.04, 0.65],
+                   "in_sample": 0.35, "out_of_sample": 0.34, "holm_among_12_variants": 0.47, "period_test": "P2-CB1"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "category:prefer:yankos:controlled_breakout_swing:long:giannis_v2=60_plus",
+      "proposed_change": "In yankos controlled_breakout_swing (long), prefer companies with Giannis v2 of 60 or more: quality earns more (Novy-Marx 2013).",
+      "support": 207,
+      "evidence": {"five_year_dates": 207, "kept_minus_dropped_week_beta_adjusted_pct": 0.21, "ci95": [0.01, 0.41],
+                   "holm_among_12_variants": 0.47, "period_test": "P2-CB2"}
+    }
+  ]
+}

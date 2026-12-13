@@ -112,5 +112,32 @@ class MarketWindowTests(unittest.TestCase):
         self.assertEqual(result["latest_bar"]["t"], "2026-08-25T14:15:00Z")
 
 
+
+class EarlyCloseWindowTests(unittest.TestCase):
+    """Miltos's entry windows on an early close (code review 2026-12-13, list A, A15; docs/agent_reviews/2026-12-12/
+    miltos.md E6/E12). They pin today's behaviour; miltos_entry_stalker.py is not changed."""
+
+    config = {"entry_allowed_from_eastern": "09:30", "entry_allowed_until_eastern": "15:00",
+              "agent_horizon_entry_until_eastern": "15:45"}
+    eastern = ZoneInfo("America/New_York")
+
+    def test_the_horizon_window_ends_15_minutes_before_an_early_close(self) -> None:
+        early = datetime(2026, 11, 27, 10, 0, tzinfo=self.eastern)          # NYSE closes 13:00
+        window = miltos_entry_stalker.horizon_entry_window(self.config, early)
+        self.assertEqual(window["entry_allowed_until_eastern"], "12:45")
+        normal = datetime(2026, 12, 14, 10, 0, tzinfo=self.eastern)
+        self.assertEqual(miltos_entry_stalker.horizon_entry_window(self.config, normal)["entry_allowed_until_eastern"],
+                         "15:45")
+        after = datetime(2026, 11, 27, 12, 50, tzinfo=self.eastern)
+        self.assertFalse(miltos_entry_stalker.entry_window_open(window, after)[0])
+        self.assertTrue(miltos_entry_stalker.entry_window_finished(window, after))
+
+    def test_the_same_day_window_is_not_cut_on_an_early_close(self) -> None:
+        # known gap, list C, owner's decision (E6): the same-day window stays open until 15:00 after a 13:00 close
+        # (ESTC entered 12:43 on 2026-11-27); after the close only require_regular_market_open protects
+        after_close = datetime(2026, 11, 27, 13, 30, tzinfo=self.eastern)
+        self.assertTrue(miltos_entry_stalker.entry_window_open(self.config, after_close)[0])
+        self.assertFalse(miltos_entry_stalker.entry_window_finished(self.config, after_close))
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,27 @@
+{
+  "schema": "ecosystem.lesson_items.v1",
+  "decided_by": "owner",
+  "decided_at": "2026-12-10",
+  "decision": "RULES_REVIEW section 30: the rsi2_mean_reversion review's hold finding, pre-registered as P2-R1 (long) and P2-R2 (short) (\"Ναι, με P2-R1/R2\"); recorded with paper_learning.record_lessons (task paper_trading, straight to shadow, section 24)",
+  "source": "docs/RSI2_MEAN_REVERSION_REVIEW_2026-12.md",
+  "items": [
+    {
+      "target_agent": "yankos",
+      "criterion_id": "holding_class:yankos:rsi2_mean_reversion:long:week:sma5",
+      "proposed_change": "In yankos rsi2_mean_reversion (long), an RSI(2) pullback is not a same-day trade: hold until the first close above the 5-day average, at most 10 sessions (Connors & Alvarez 2009), instead of closing the same day.",
+      "support": 29,
+      "evidence": {"trades": 29, "mean_excess_pct": -0.24, "five_year_oos_edge_vs_random_pct": 0.16,
+                   "five_year_oos_edge_ci": [0.06, 0.27], "five_year_oos_vs_today_pct": 0.14,
+                   "window": "2026-10-15..2026-12-09 (paper); 2024-07..2026-12 (out of sample)", "period_test": "P2-R1"}
+    },
+    {
+      "target_agent": "yankos",
+      "criterion_id": "holding_class:yankos:rsi2_mean_reversion:short:week:sma5",
+      "proposed_change": "In yankos rsi2_mean_reversion (short), an RSI(2) bounce in a downtrend is not a same-day trade: hold until the first close below the 5-day average, at most 10 sessions (Connors & Alvarez 2009), instead of closing the same day.",
+      "support": 27,
+      "evidence": {"trades": 27, "mean_excess_pct": -1.02, "five_year_oos_edge_vs_random_pct": 0.24,
+                   "five_year_oos_edge_ci": [0.12, 0.36], "five_year_oos_vs_today_pct": 0.17,
+                   "window": "2026-10-15..2026-12-09 (paper); 2024-07..2026-12 (out of sample)", "period_test": "P2-R2"}
+    }
+  ]
+}

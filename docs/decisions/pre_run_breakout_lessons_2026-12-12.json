@@ -1,0 +1,38 @@
+{
+  "schema": "ecosystem.lesson_items.v1",
+  "decided_by": "owner",
+  "decided_at": "2026-12-12",
+  "decision": "RULES_REVIEW section 36: option 1 of the pre_run_breakout_confirmation review (\"το α, γραψτο στο P2\", then \"κανε και το 2 ,3\"); the review's findings become shadow lessons that Sokratis teaches, recorded with paper_learning.record_lessons (task paper_trading, straight to shadow, section 24). They change no score, limit or order. Two are judged in period P2 (P2-PR1, P2-PR2).",
+  "source": "docs/PRE_RUN_BREAKOUT_CONFIRMATION_REVIEW_2026-12.md",
+  "items": [
+    {
+      "target_agent": "periklis",
+      "criterion_id": "prb_review:periklis:pre_run_breakout_confirmation:long:hold_the_week",
+      "proposed_change": "In periklis pre_run_breakout_confirmation (long, week hold), the setup_gone exit closes the week at the next open once the nightly board rejects the playbook, often after one breakout day that leaves the stock 'too extended' for the score: hold the week with the plan's stop instead. P2-PR1 judges it (fixed week against today's thesis week, beta-adjusted too); a pass is a proposal to change thesis_exit for this playbook, code after P2 with the owner's yes.",
+      "support": 32,
+      "evidence": {"week_fixed_minus_thesis_beta_adjusted_pct": 0.74, "ci95": [-0.22, 1.71], "sessions": 32,
+                   "live_week_positions": 6, "left_on_setup_gone": 4, "at_the_first_open": 3,
+                   "second_open_share_of_thesis_weeks_pct": 35, "those_minus_fixed_pct": -0.85,
+                   "window": "2026-10-15..2026-12-09", "period_experiment": "P2-PR1"}
+    },
+    {
+      "target_agent": "periklis",
+      "criterion_id": "prb_review:periklis:pre_run_breakout_confirmation:long:own_squeeze",
+      "proposed_change": "In periklis pre_run_breakout_confirmation (long), the playbook's name promises a squeeze its score never reads: prefer the candidates whose 20-day Bollinger width is in the bottom 30% of the stock's own year (tag own_squeeze). The best long variant over five years, not proof. P2-PR2 judges it; a pass is a proposal to add the squeeze to the score or to rename the playbook, a design decision after P2 with the owner's yes.",
+      "support": 515,
+      "evidence": {"five_year_signals": 515, "with_squeeze_beta_adjusted_pct": 0.54, "ci95": [-0.37, 1.32],
+                   "all_signals_beta_adjusted_pct": 0.06, "variants": 12, "holm": "not passed",
+                   "literature_squeeze_breakout_signals": 10421, "literature_squeeze_breakout": "no edge",
+                   "period_experiment": "P2-PR2"}
+    },
+    {
+      "target_agent": "periklis",
+      "criterion_id": "prb_review:periklis:pre_run_breakout_confirmation:short:same_as_early_accumulation",
+      "proposed_change": "In periklis pre_run_breakout_confirmation (short), the short has no rule of its own: it is the shared swing short score, exactly early_accumulation's short. Count it once, as early_accumulation's, in reviews and lessons. From 2026-12-21 it sends no order (shadow only, section 27); it may return only through the section 8 test.",
+      "support": 125,
+      "evidence": {"live_candidates_same": 125, "live_candidates": 125, "legacy_lab_same": 3746, "legacy_lab": 3746,
+                   "five_year_short_beta_adjusted_pct_5_sessions": 0.04, "trades": 0,
+                   "shadow_only_from": "2026-12-21"}
+    }
+  ]
+}

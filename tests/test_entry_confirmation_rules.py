@@ -345,5 +345,41 @@ class IexShadowTests(unittest.TestCase):
         self.assertEqual((lines[0]["ticker"], lines[0]["sip_trigger"], lines[0]["confirmed"]), ("APT", True, False))
 
 
+
+class IexTriggerSipParticipationTests(unittest.TestCase):
+    """The IEX trigger with SIP's participation and RSI (code review 2026-12-13, list A, A15; docs/agent_reviews/
+    2026-12-12/miltos.md E2/E12). They pin today's behaviour; entry_confirmation_rules.py is not changed."""
+
+    def case(self, sip_volume: float, iex: dict) -> dict:
+        bars = falling_session(trigger_volume=sip_volume, trigger_close=96.55)   # SIP's latest candle: green, no break
+        candle = START + timedelta(minutes=15 * 25)
+        minutes = [{"t": (candle + timedelta(minutes=15)).isoformat(), "o": 95.4, "h": 95.4, "l": 95.4, "c": 95.4,
+                    "v": 100}]
+        return rules.evaluate("short", bars, minutes, session_bars=bars, parse=parse, iex=iex)
+
+    def iex_break(self) -> dict:
+        return {"iex_trigger": True, "iex_close": 95.5, "iex_edge": 96.0,
+                "iex_bar_t": (START + timedelta(minutes=15 * 25)).isoformat(), "iex_minutes": 15}
+
+    def test_participation_is_judged_on_the_latest_sip_candle_not_the_iex_one(self):
+        # known gap, list C, owner's decision (E2): the volume of SIP's latest candle - an older one than the IEX
+        # trigger candle - decides participation: a heavy older candle "confirms" the IEX break, a thin one waits
+        heavy = self.case(3000, self.iex_break())
+        self.assertTrue(heavy["confirmed"], heavy["reason"])
+        self.assertEqual((heavy["checks"]["trigger_feed"], heavy["checks"]["volume_x_last_bars"]), ("iex", 3.0))
+        self.assertEqual(heavy["latest"]["t"], (START + timedelta(minutes=15 * 24)).isoformat())
+        thin = self.case(400, self.iex_break())
+        self.assertEqual((thin["checks"]["trigger_feed"], thin["checks"]["participation"]), ("iex", False))
+        self.assertFalse(thin["confirmed"])
+
+    def test_a_thin_iex_candle_leaves_sip_alone_deciding(self):
+        first = [minute(k, 97.0, 97.0, 96.9, 97.1) for k in range(3)]                     # 3 traded minutes: thin
+        fall = [minute(15 + k, 96.8 - k * 0.05, 96.75 - k * 0.05) for k in range(15)]
+        iex = rules.iex_trigger("short", first + fall, now=START + timedelta(minutes=30), parse=parse, tz=NEW_YORK)
+        self.assertIsNone(iex["iex_trigger"])
+        result = self.case(3000, iex)
+        self.assertEqual((result["checks"]["trigger"], result["checks"]["trigger_feed"]), (False, "sip"))
+        self.assertFalse(result["confirmed"])
+
 if __name__ == "__main__":
     unittest.main()

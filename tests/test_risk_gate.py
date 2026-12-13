@@ -229,3 +229,100 @@ class KoulisRiskGateTests(unittest.TestCase):
                 signal("yankos", "ABC", "long", 8.0),
                 250.0,
             )
+
+
+class KoulisRejectionBranchTests(unittest.TestCase):
+    """Characterization tests of Koulis's rejection branches that had none (code review 2026-12-13, list A, A13;
+    docs/agent_reviews/2026-12-12/koulis.md K10). They pin today's behaviour; koulis_risk_gate.py is not changed
+    (release manifest, period P1). Known gaps are marked "known gap, list C, owner's decision"."""
+
+    def gate(self, rows: list[dict], *, preflight: dict | None = None, notional_source: str = "default",
+             max_total_orders: int = 5, max_total_notional: float = 10000.0, max_short_orders: int = 5) -> dict:
+        return koulis_risk_gate.build_gate(
+            [("yankos", strategy("yankos", rows)), ("periklis", strategy("periklis", []))],
+            preflight or clean_preflight(), run_id="run_test", min_score=7.0, max_total_orders=max_total_orders,
+            notional_per_trade=250.0, max_total_notional=max_total_notional, max_short_orders=max_short_orders,
+            notional_source=notional_source)
+
+    def reasons(self, payload: dict) -> dict[str, str]:
+        return {item["ticker"]: item["block_reason"] for item in payload["blocked_intents"]}
+
+    def plan(self, row: dict, **change) -> dict:
+        return {"run_id": "run_test", "agent": "yankos", "ticker": row["ticker"], "direction": row["trade_direction"],
+                "playbook_id": row["playbook_name"], "execution_authority": False,
+                "portfolio_status_required": "active", "suggested_notional_usd": 250.0, **change}
+
+    def test_non_common_instrument(self) -> None:
+        row = {**signal("yankos", "WRNT", "long", 8.0), "instrument_type": "warrant"}
+        self.assertEqual(self.reasons(self.gate([row]))["WRNT"], "non_common_instrument")
+        row = signal("yankos", "MISS", "long", 8.0)
+        del row["instrument_type"]  # a missing instrument type reads as common
+        self.assertEqual(self.gate([row])["approved_count"], 1)
+
+    def test_invalid_trade_identity(self) -> None:
+        rows = [signal("yankos", "FLAT", "flat", 8.0), signal("yankos", "NOPB", "long", 8.0, playbook="")]
+        payload = self.gate(rows)
+        self.assertEqual(self.reasons(payload), {"FLAT": "invalid_trade_identity", "NOPB": "invalid_trade_identity"})
+        self.assertEqual(payload["approved_count"], 0)
+
+    def test_score_below_threshold(self) -> None:
+        payload = self.gate([signal("yankos", "LOW", "long", 6.99), signal("yankos", "EDGE", "long", 7.0)])
+        self.assertEqual(self.reasons(payload), {"LOW": "score_below_threshold"})
+        self.assertEqual([item["ticker"] for item in payload["approved_intents"]], ["EDGE"])
+
+    def test_a_missing_score_reads_0_and_is_blocked_as_below_threshold(self) -> None:
+        # known gap, list C, owner's decision (K2): safe, but labelled score_below_threshold and recorded as 0.0
+        row = signal("yankos", "NOSC", "long", 8.0)
+        del row["signal_score"]
+        blocked = self.gate([row])["blocked_intents"][0]
+        self.assertEqual((blocked["block_reason"], blocked["signal_score"]), ("score_below_threshold", 0.0))
+
+    def test_a_nan_score_passes_the_threshold(self) -> None:
+        # known gap, list C, owner's decision (K2): NaN < 7.0 is False, so the candidate is approved
+        payload = self.gate([signal("yankos", "NANS", "long", float("nan"))])
+        self.assertEqual(payload["approved_count"], 1)
+
+    def test_missing_agent_trade_plan(self) -> None:
+        payload = self.gate([signal("yankos", "NOPL", "long", 8.0)], notional_source="agent_suggestion")
+        self.assertEqual(self.reasons(payload)["NOPL"], "missing_agent_trade_plan")
+        self.assertEqual(self.gate([signal("yankos", "NOPL", "long", 8.0)])["approved_count"], 1)  # default: no plan
+
+    def test_trade_plan_identity_mismatch_on_any_source(self) -> None:
+        for field, value in (("run_id", "other_run"), ("agent", "periklis"), ("ticker", "OTHR"),
+                             ("direction", "short"), ("playbook_id", "other")):
+            row = signal("yankos", "IDNT", "long", 8.0)
+            row["paper_trade_plan"] = self.plan(row, **{field: value})
+            self.assertEqual(self.reasons(self.gate([row]))["IDNT"], "trade_plan_identity_mismatch", field)
+
+    def test_trade_plan_authority_violation(self) -> None:
+        for authority in (True, None, "false"):
+            row = signal("yankos", "AUTH", "long", 8.0)
+            row["paper_trade_plan"] = self.plan(row, execution_authority=authority)
+            self.assertEqual(self.reasons(self.gate([row]))["AUTH"], "trade_plan_authority_violation")
+        row = signal("yankos", "RSCH", "long", 8.0)
+        row["paper_trade_plan"] = self.plan(row, portfolio_status_required="research")
+        self.assertEqual(self.reasons(self.gate([row]))["RSCH"], "trade_plan_not_active_specialization")
+
+    def test_portfolio_short_limit(self) -> None:
+        rows = [signal("yankos", "SHA", "short", 9.0, playbook="pb_a"), signal("yankos", "SHB", "short", 8.0,
+                                                                               playbook="pb_b")]
+        payload = self.gate(rows, max_short_orders=1)
+        self.assertEqual(payload["approved_count"], 1)
+        self.assertEqual(list(self.reasons(payload).values()), ["portfolio_short_limit"])
+        # a short the preflight kept open (held on its horizon) counts toward the limit in the "count" mode
+        held = {**clean_preflight(), "kept_positions": [{"symbol": "OLD", "side": "short", "market_value": -250.0}]}
+        payload = self.gate(rows[:1], preflight=held, max_short_orders=1)
+        self.assertEqual(self.reasons(payload)["SHA"], "portfolio_short_limit")
+
+    def test_portfolio_notional_limit_and_its_tolerance(self) -> None:
+        rows = [signal("yankos", "NA", "long", 9.0, playbook="pb_a"), signal("yankos", "NB", "long", 8.0,
+                                                                             playbook="pb_b")]
+        payload = self.gate(rows, max_total_notional=499.99)
+        self.assertEqual(list(self.reasons(payload).values()), ["portfolio_notional_limit"])
+        self.assertEqual(self.gate(rows, max_total_notional=500.0)["approved_count"], 2)  # exactly at the limit
+
+    def test_alpaca_preflight_blocked_empties_the_gate(self) -> None:
+        payload = self.gate([signal("yankos", "PRE", "long", 8.0)],
+                            preflight={**clean_preflight(), "block_trader_run": True})
+        self.assertEqual((payload["gate_status"], payload["gate_reason"], payload["approved_count"],
+                          payload["completion_status"]), ("blocked", "alpaca_preflight_blocked", 0, "blocked"))

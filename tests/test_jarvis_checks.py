@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 
-from jarvis_checks import check_proposal, is_due, load_registry, run_check
+from jarvis_checks import check_proposal, is_due, load_registry, run_check, weekly_done, weekly_overdue
 
 ROOT = Path(__file__).resolve().parents[1]
 SAT = date(2026, 11, 21)
@@ -54,6 +54,34 @@ class ChecksTests(unittest.TestCase):
     def test_weekly_only_on_saturday_nightly(self):
         self.assertFalse(is_due(WEEKLY, today=SAT, is_saturday_nightly=False, sessions_since=lambda d: 0))
         self.assertTrue(is_due(WEEKLY, today=SAT, is_saturday_nightly=True, sessions_since=lambda d: 0))
+
+    def test_weekly_runs_once_a_weekend(self):
+        # review 2026-12-12: a weekly check skipped on Saturday runs on Sunday's pass, but not twice in one weekend
+        self.assertFalse(is_due(WEEKLY, today=SAT, is_saturday_nightly=True, sessions_since=lambda d: 0,
+                                weekly_done=True))
+        check = {"id": "w", "due": {"kind": "weekly"}, "output": "output/w/weekly_latest.json"}
+        self.assertFalse(weekly_done(check, root=self.root))  # never written
+        self.write("output/w/weekly_latest.json", {"verdict": "learning"})
+        written = (self.root / "output/w/weekly_latest.json").stat().st_mtime
+        self.assertTrue(weekly_done(check, root=self.root, now=written + 2 * 86400))   # Saturday -> Sunday
+        self.assertFalse(weekly_done(check, root=self.root, now=written + 5 * 86400))  # late Sunday -> next Saturday
+        self.assertFalse(weekly_done({"id": "x", "due": {"kind": "weekly"}}, root=self.root))  # no output: not done
+
+    def test_a_missed_week_is_made_up_on_the_next_nightly(self):
+        # owner 2026-12-13: a weekend without a weekly run (late pass, computer off) is made up on the next nightly
+        MON = date(2026, 11, 23)
+        self.assertTrue(is_due(WEEKLY, today=MON, is_saturday_nightly=False, sessions_since=lambda d: 0,
+                               weekly_overdue=True))
+        self.assertFalse(is_due(WEEKLY, today=MON, is_saturday_nightly=False, sessions_since=lambda d: 0,
+                                weekly_overdue=False))
+        check = {"id": "w", "due": {"kind": "weekly"}, "output": "output/w/weekly_latest.json"}
+        self.assertTrue(weekly_overdue(check, root=self.root))  # never written: overdue
+        self.write("output/w/weekly_latest.json", {"verdict": "learning"})
+        written = (self.root / "output/w/weekly_latest.json").stat().st_mtime
+        self.assertFalse(weekly_overdue(check, root=self.root, now=written + 6 * 86400))  # Saturday -> Friday: on time
+        self.assertTrue(weekly_overdue(check, root=self.root, now=written + 9 * 86400))   # weekend missed
+        self.assertFalse(weekly_overdue({"id": "x", "due": {"kind": "weekly"}}, root=self.root))  # no output: never
+        self.assertFalse(weekly_overdue({**check, "due": {"kind": "every_pass"}}, root=self.root))  # not weekly
 
     def test_sessions_since_counts(self):
         self.assertFalse(is_due(T3, today=D, is_saturday_nightly=False, sessions_since=lambda d: 19))

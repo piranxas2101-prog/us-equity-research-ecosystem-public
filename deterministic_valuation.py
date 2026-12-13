@@ -86,14 +86,15 @@ def peer_multiples(row: dict[str, Any], peers: list[dict[str, Any]] | None) -> d
     revenue = _pick(row, "revenue_ttm")
     earnings = _pick(row, "net_income_ttm")
     shares = _pick(row, "shares_outstanding", "sharesOutstanding")
-    cash, debt = _pick(row, "cash", "total_cash") or 0.0, _pick(row, "debt", "total_debt") or 0.0
+    # review 2026-12-12: an unknown cash or debt stays unknown; the EV/Sales value needs both, the P/E value neither
+    cash, debt = _pick(row, "cash", "total_cash"), _pick(row, "debt", "total_debt")
     ev_sales = [value for peer in peers if (value := _pick(peer, "enterprise_to_sales")) is not None and value > 0]
     pe = [value for peer in peers if (value := _pick(peer, "trailing_pe")) is not None and value > 0]
     if not shares or len(pe) + len(ev_sales) < 3:
         return {"status": "not_assessed", "reason": "insufficient_peer_observations",
                 "peer_count": len(pe) + len(ev_sales)}
     values = {}
-    if revenue and ev_sales:
+    if revenue and ev_sales and cash is not None and debt is not None:
         values["ev_sales_fair_value"] = (revenue * statistics.median(ev_sales) + cash - debt) / shares
     if earnings and earnings > 0 and pe:
         values["pe_fair_value"] = earnings * statistics.median(pe) / shares
@@ -124,10 +125,13 @@ def assess(row: dict[str, Any], peers: list[dict[str, Any]] | None = None) -> di
     price = _pick(row, "share_price", "current_price", "close")
     shares = _pick(row, "shares_outstanding", "sharesOutstanding")
     fcf = _pick(row, "free_cash_flow_ttm", "free_cashflow", "free_cash_flow", "cash_burn_proxy_fcf")
-    cash = _pick(row, "cash", "total_cash") or 0.0
-    debt = _pick(row, "debt", "total_debt") or 0.0
+    # review 2026-12-12 (RULES_REVIEW section 19): an unknown cash or debt was read as 0, against "unknown stays
+    # unknown"; the equity bridge needs both, so without them there is no valuation (a known 0 is a value)
+    cash = _pick(row, "cash", "total_cash")
+    debt = _pick(row, "debt", "total_debt")
     missing = [name for name, value in (("price", price), ("shares_outstanding", shares),
                                         ("positive_free_cash_flow", fcf)) if value is None or value <= 0]
+    missing += [name for name, value in (("cash", cash), ("debt", debt)) if value is None]
     if missing:
         return {"schema": "ecosystem.deterministic_valuation.v1", "status": "not_assessed",
                 "reason": "missing_required_inputs", "missing": missing,

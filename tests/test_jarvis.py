@@ -155,6 +155,19 @@ class PassTests(unittest.TestCase):
         self.write("scanner_config.json", {"paper_session": {"shadow_only_strategies": ["momentum_12_1:long"]}})
         self.assertEqual(ids(), [])
 
+    def test_a_missed_weekly_check_runs_on_the_next_nightly_pass(self):
+        # owner 2026-12-13: the weekend of 12-05 gave no weekly self-review; the next nightly pass makes it up
+        check = {"id": "wk", "title": "weekly", "due": {"kind": "weekly"}, "producer": None,
+                 "output": "output/wk/weekly_latest.json"}
+        self.write("jarvis_checks.json", {"checks": [check]})
+        monday = date(2026, 12, 14)
+        ids = lambda kind: [r["id"] for r in jarvis._checks(self.root, kind=kind, day=monday, python="py",  # noqa: E731
+                                                             deadline=0.0, since=lambda _d: 0)[0]["results"]]
+        self.assertEqual(ids("after-nightly"), ["wk"])  # never written: made up on a weekday nightly
+        self.assertEqual(ids("after-session"), [])      # never in the afternoon pass
+        self.write("output/wk/weekly_latest.json", {"verdict": "learning"})
+        self.assertEqual(ids("after-nightly"), [])      # written this week: waits for the weekend
+
     def test_prices_short_of_the_last_session_reach_the_report_as_a_problem(self):
         # code review 2026-12-11: a night of daily strategies judged on nothing must not pass silently
         self.write("data/price_history/_status.json", {"counts": {"symbols": 50}, "behind_last_closed": 40,
@@ -167,6 +180,9 @@ class PassTests(unittest.TestCase):
     def test_saturday_nightly_runs_weekly_checks(self):
         self.assertTrue(jarvis.is_saturday_nightly("after-nightly", date(2026, 11, 21)))
         self.assertFalse(jarvis.is_saturday_nightly("after-session", date(2026, 11, 21)))
+        # review 2026-12-12: a Saturday run that ends on Sunday gives the pass Sunday's date; it still counts
+        self.assertTrue(jarvis.is_saturday_nightly("after-nightly", date(2026, 11, 22)))
+        self.assertFalse(jarvis.is_saturday_nightly("after-nightly", date(2026, 11, 23)))
 
     def test_sessions_since_counts_ledger_days(self):
         db = self.root / "data" / "paper_learning.db"

@@ -45,8 +45,9 @@ LIVE_FROM = date(2026, 12, 21)
 #   month. Before, the test ran every morning and a proposal was proven on any day it happened to pass.
 # - Identical proposals (same action, scope, condition and exit rule) are one test in the Holm family, not several.
 # - Only ``avoid`` and ``prefer`` (skip / rank) can be followed (``FOLLOWABLE``). A hold or one-slot proposal is still
-#   measured but never followed: its comparison is not yet the one it claims (a week hold against the same-day close,
-#   when the lesson replaces a month or a quarter; one slot measured as the whole strategy against the rest).
+#   measured but never followed. Since 2026-12-13 (owner: «να γίνουν κι αυτά») each is measured as following it would
+#   act: a week hold against the hold it replaces (``ss.versus``: the same day, or the month for week_vs_month; never
+#   the same day for a swing long), one slot as the ideas after the strategy's first that day against the first.
 TEST = {"version": 2, "min_windows": 10, "window_sessions": 5, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm",
         "unit": "ticker within a 5-session window", "judged": "monthly, on holds ended before the 1st",
         "followable": ["avoid", "prefer"]}
@@ -115,12 +116,7 @@ def window_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str
         if key is None:
             continue
         if action == "one_slot":
-            if not ss.in_scope({**idea, "agent": trader}, {**suggestion, "scope": {"agent": trader}}, swing):
-                continue
-            inside = all(idea.get(k) == v for k, v in suggestion["scope"].items())
-            by.setdefault(key, ([], []))[0 if inside else 1].append((ticker, idea[field]))
-            sessions.add(idea["session_date"])
-            continue
+            continue  # measured per session below: the first idea of the strategy against the others
         if not ss.in_scope(idea, suggestion, swing):
             continue
         state = ss.condition_state(idea, suggestion)
@@ -128,12 +124,17 @@ def window_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str
             continue  # unknown stays unknown: in neither group
         if action in ("hold_week", "close_same_day"):
             # the hold of the lesson's own exit rule (code review 2026-12-11), unknown while pending
+            ended = ss.hold_last_exit(idea, suggestion)  # both holds compared ended before the date
+            if before is not None and (ended is None or ended >= before):
+                continue
             if state == "met" and (gain := ss.hold_gain(idea, suggestion, field)) is not None:
                 by.setdefault(key, ([], []))[0].append((ticker, gain))
                 sessions.add(idea["session_date"])
             continue
         by.setdefault(key, ([], []))[0 if state == "met" else 1].append((ticker, idea[field]))
         sessions.add(idea["session_date"])
+    if action == "one_slot":
+        by, sessions = _one_slot(suggestion, mine, swing, field, windows)
     out = []
     for key in sorted(by):
         flagged, rest = (_ticker_means(side) for side in by[key])
@@ -143,6 +144,39 @@ def window_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str
         elif flagged and rest:
             out.append(statistics.fmean(flagged) - statistics.fmean(rest))
     return out, len(sessions)
+
+
+def _one_slot(suggestion: dict[str, Any], mine: list[dict[str, Any]], swing: set[str], field: str,
+              windows: dict[str, int]) -> tuple[dict[int, tuple[list[tuple[str, float]], list[tuple[str, float]]]],
+                                                set[str]]:
+    """"Keep only the strongest idea of the strategy that day" (owner 2026-12-12), as following it would: each session
+    with at least two ideas of the strategy, the ideas after the first (``flagged``: the ones it would drop) against
+    the first (``rest``: the one it keeps), strongest by ``signal_score``. Each ticker once a session (its best
+    score, its mean result); a session with an idea of unknown score is left out (unknown stays unknown)."""
+    per_day: dict[str, dict[str, tuple[list[float], list[float]]]] = {}
+    unknown: set[str] = set()
+    for idea in mine:
+        if not ss.in_scope(idea, suggestion, swing):
+            continue
+        score = idea.get("signal_score")
+        if score is None:
+            unknown.add(idea["session_date"])
+            continue
+        ticker = str(idea.get("ticker") or idea.get("record_id"))
+        scores, values = per_day.setdefault(idea["session_date"], {}).setdefault(ticker, ([], []))
+        scores.append(float(score))
+        values.append(idea[field])
+    by: dict[int, tuple[list[tuple[str, float]], list[tuple[str, float]]]] = {}
+    sessions: set[str] = set()
+    for day, tickers in per_day.items():
+        if day in unknown or len(tickers) < 2 or (key := windows.get(day)) is None:
+            continue
+        ranked = sorted(tickers.items(), key=lambda kv: (-max(kv[1][0]), kv[0]))
+        dropped, kept = by.setdefault(key, ([], []))
+        kept.append((ranked[0][0], statistics.fmean(ranked[0][1][1])))
+        dropped.extend((ticker, statistics.fmean(v[1])) for ticker, v in ranked[1:])
+        sessions.add(day)
+    return by, sessions
 
 
 def _same_test(suggestion: dict[str, Any]) -> str:

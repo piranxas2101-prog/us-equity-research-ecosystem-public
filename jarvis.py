@@ -76,7 +76,9 @@ def keep_awake(on: bool) -> None:
 
 
 def is_saturday_nightly(kind: str, day: date) -> bool:
-    return kind == "after-nightly" and day.weekday() == 5
+    """The weekend's nightly pass: Saturday's, or Sunday's when Saturday's run ended late and the pass took Sunday's
+    date (review 2026-12-12). A weekly check runs once: ``jarvis_checks.weekly_done`` skips it when it already ran."""
+    return kind == "after-nightly" and day.weekday() in (5, 6)
 
 
 def sessions_since(root: Path) -> Callable[[str], int]:
@@ -109,8 +111,12 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
     def part() -> dict[str, Any]:
         results = []
         for check in jarvis_checks.load_registry(root / "jarvis_checks.json"):
-            if not jarvis_checks.is_due(check, today=day, is_saturday_nightly=is_saturday_nightly(kind, day),
-                                        sessions_since=since) or jarvis_checks.is_done(check, root=root):
+            # a missed week is made up on the next nightly pass, never in the afternoon's (owner 2026-12-13)
+            overdue = kind == "after-nightly" and jarvis_checks.weekly_overdue(check, root=root)
+            due = jarvis_checks.is_due(check, today=day, is_saturday_nightly=is_saturday_nightly(kind, day),
+                                       sessions_since=since, weekly_done=jarvis_checks.weekly_done(check, root=root),
+                                       weekly_overdue=overdue)
+            if not due or jarvis_checks.is_done(check, root=root):
                 continue
             result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline)
             results.append(result)

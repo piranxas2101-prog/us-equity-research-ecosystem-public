@@ -15,6 +15,7 @@ import market_intel_db
 import deterministic_valuation
 import petros_features
 import petros_gate_v2
+import primary_data_freshness
 import priced_in_assessment
 import technical_setup
 import research_readiness
@@ -628,7 +629,10 @@ def score_petros_fundamental(
     merged = {**babis_row, **giannis_row}
     ticker = str(giannis_row.get("ticker") or "").upper().strip()
     score = to_float(giannis_row.get("score_final")) or 0.0
-    risk_level = str(giannis_row.get("risk_level") or "Medium")
+    # review 2026-12-12 (RULES_REVIEW section 19): an unknown risk level stays "Unknown" (primary_data_freshness, as
+    # the traders and Koulis read it) instead of a default "Medium"; it is scored like Medium and never passes
+    risk_level = primary_data_freshness.risk_level(giannis_row)
+    risk_known = risk_level in primary_data_freshness.TRADABLE_RISK
     instrument_type = classify_instrument(merged)
     fresh = bool(giannis_row.get("fresh_primary_data", babis_row.get("fresh_primary_data")))
     unknown_fields = list(giannis_row.get("unknown_fields") or babis_row.get("unknown_fields") or [])
@@ -647,6 +651,9 @@ def score_petros_fundamental(
     elif risk_level == "Medium":
         score -= 0.35
         rationale.append("Medium risk requires additional fundamental diligence.")
+    elif not risk_known:
+        score -= 0.35
+        rationale.append("Risk level is unknown: scored like Medium and never passed to the traders.")
     if instrument_type != "common":
         score -= 1.5
         rationale.append(f"Instrument {instrument_type} is outside the common-equity thesis lane.")
@@ -674,9 +681,9 @@ def score_petros_fundamental(
         rationale.append("Explicit user feedback requests additional evidence review.")
 
     final_score = round(clamp(score, 0.0, 10.0), 2)
-    if final_score >= 8.0 and risk_level != "High" and instrument_type == "common":
+    if final_score >= 8.0 and risk_known and instrument_type == "common":
         verdict = "candidate"
-    elif final_score >= 6.25 and risk_level != "High" and instrument_type == "common":
+    elif final_score >= 6.25 and risk_known and instrument_type == "common":
         verdict = "manual_review"
     elif final_score >= 4.5:
         verdict = "watch"
@@ -684,7 +691,7 @@ def score_petros_fundamental(
         verdict = "reject"
 
     confidence = "Medium" if fresh else "Low"
-    if risk_level == "High" or len(unknown_fields) >= 4:
+    if not risk_known or len(unknown_fields) >= 4:
         confidence = "Low"
 
     valuation_fields = {

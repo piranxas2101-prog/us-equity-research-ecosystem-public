@@ -230,5 +230,41 @@ class DecideAndEvaluateTests(unittest.TestCase):
         self.assertIn("periklis, οι δικές του αποφάσεις στην πρόβα: όσα θα απέφευγε -0.8", md)
 
 
+class OneSlotTests(unittest.TestCase):
+    """Owner 2026-12-13: one slot is measured as following it would act - the ideas after the strategy's strongest
+    that day (they would be dropped) against the strongest (it is kept)."""
+
+    ONE = {**AVOID, "lesson_id": "O1", "action": "one_slot", "condition": {}}
+
+    def test_the_extra_ideas_against_the_first(self) -> None:
+        ideas = [{**idea(d, "x", 2.0 + i % 3 if k == 0 else -1.0 - (i + k) % 2, ticker=f"T{k}"), "signal_score": 9 - k}
+                 for i, d in enumerate(days(50)) for k in range(3)]
+        rec = ta.track_record("periklis", [self.ONE], ideas, set())["O1"]
+        self.assertEqual(rec["windows"], 10)
+        self.assertLess(rec["mean_pct"], -2.5)  # the dropped ideas did worse than the kept one: right
+        self.assertEqual((rec["passes_test"], rec["proven"]), (True, False))  # measured, never followed
+
+    def test_a_session_with_an_unknown_score_or_one_idea_is_left_out(self) -> None:
+        d1, d2 = days(2)
+        ideas = [{**idea(d1, "x", 1.0, ticker="A"), "signal_score": None},
+                 {**idea(d1, "x", 0.0, ticker="B"), "signal_score": 5},
+                 {**idea(d2, "x", 1.0, ticker="A"), "signal_score": 5}]
+        self.assertEqual(ta.window_effects("periklis", self.ONE, ideas, set()), ([], 0))
+
+
+class HoldVersusTests(unittest.TestCase):
+    def test_a_week_vs_month_lesson_waits_for_the_month_to_end_before_the_date(self) -> None:
+        hold = {**AVOID, "lesson_id": "M1", "action": "hold_week", "condition": {}, "versus": "month"}
+        ideas = [{**idea(d, "x", 1.0, ticker=f"T{k}"),
+                  "class_holds": {"month": {"fixed": {"excess_pct": 0.0, "beta_excess_pct": 0.0,
+                                                      "exit_date": (date.fromisoformat(d) + timedelta(days=28))
+                                                      .isoformat()}}}}
+                 for d in days(60) for k in range(2)]
+        before = days(60)[-1]
+        values, sessions = ta.window_effects("periklis", hold, ideas, set(), before=before)
+        self.assertEqual(sessions, 31)  # only months ended before the date, not the week alone
+        self.assertTrue(all(v == 1.0 for v in values))
+
+
 if __name__ == "__main__":
     unittest.main()

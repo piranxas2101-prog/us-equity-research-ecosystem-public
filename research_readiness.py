@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import primary_data_freshness
 import priced_in_assessment
 
 
@@ -28,6 +29,7 @@ BLOCKER_METADATA = {
         "Add enough independent valuation and fundamental observations for Medium confidence.",
     ),
     "high_risk": ("risk", "Resolve or explicitly accept the high-risk condition before paper execution."),
+    "risk_unknown": ("risk", "Record the risk level; an unknown risk level is never execution-ready."),
     "unsupported_instrument": ("instrument", "Use a supported common-stock instrument or add an explicit instrument playbook."),
     "catalyst_not_classified": ("catalyst", "Classify the catalyst and its directional relevance."),
     "verdict_not_execution_candidate": ("decision", "Promote the thesis to candidate/manual_review only with new supporting evidence."),
@@ -54,7 +56,9 @@ def fundamentals_current(row: dict[str, Any], fallback: bool, source_row: dict[s
 def assess(row: dict[str, Any], source_row: dict[str, Any] | None = None) -> dict[str, Any]:
     source_row = source_row or {}
     fresh = fundamentals_current(row, bool(row.get("fresh_primary_data")), source_row)
-    risk = str(row.get("risk_level") or "Medium").strip()
+    # review 2026-12-12: unknown stays unknown, never a default "Medium" (primary_data_freshness.risk_level)
+    risk = primary_data_freshness.risk_level(row)
+    risk_known = risk in primary_data_freshness.TRADABLE_RISK
     catalyst_status = str(row.get("catalyst_scoring_status") or "").strip().lower()
     valuation_fields = [
         row.get("forward_pe", source_row.get("forward_pe")),
@@ -104,6 +108,8 @@ def assess(row: dict[str, Any], source_row: dict[str, Any] | None = None) -> dic
         blockers.append("priced_in_confidence_too_low")
     if risk.lower() == "high":
         blockers.append("high_risk")
+    elif not risk_known:
+        blockers.append("risk_unknown")
     if not common_stock:
         blockers.append("unsupported_instrument")
     if not catalyst_usable:
@@ -120,7 +126,7 @@ def assess(row: dict[str, Any], source_row: dict[str, Any] | None = None) -> dic
         verdict in {"candidate", "manual_review"}
         and security_readiness == "ready"
         and catalyst_usable
-        and risk.lower() != "high"
+        and risk_known
         and common_stock
     )
     blocker_details = [

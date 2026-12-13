@@ -85,14 +85,51 @@ def is_done(check: dict[str, Any], *, root: Path) -> bool:
     return isinstance(value, list) and done["contains"] in value
 
 
+WEEKLY_FRESH_DAYS = 4
+
+
+def weekly_done(check: dict[str, Any], *, root: Path, now: float | None = None) -> bool:
+    """A weekly check already ran this weekend: its output was written within ``WEEKLY_FRESH_DAYS`` days (review
+    2026-12-12: the Saturday nightly of 12-05 ended on Sunday evening, the pass took Sunday's date and no weekly check
+    ever ran). A check without an output, or an output that cannot be read, is not done."""
+    output = check.get("output")
+    if not output:
+        return False
+    try:
+        written = (root / str(output)).stat().st_mtime
+    except OSError:
+        return False
+    return ((now if now is not None else time.time()) - written) < WEEKLY_FRESH_DAYS * 86400
+
+
+WEEKLY_OVERDUE_DAYS = 8
+
+
+def weekly_overdue(check: dict[str, Any], *, root: Path, now: float | None = None) -> bool:
+    """A weekly check missed its weekend (owner 2026-12-13, "make up the lost week"): its output was never written or
+    is ``WEEKLY_OVERDUE_DAYS`` days old or more, so the next nightly pass runs it whatever the weekday. Eight days
+    keep an on-time week (Saturday -> Friday, six days) from running twice. A check without an output is never
+    overdue (nothing tells when it last ran)."""
+    if (check.get("due") or {}).get("kind") != "weekly" or not check.get("output"):
+        return False
+    try:
+        written = (root / str(check["output"])).stat().st_mtime
+    except OSError:
+        return True
+    return ((now if now is not None else time.time()) - written) >= WEEKLY_OVERDUE_DAYS * 86400
+
+
 def is_due(check: dict[str, Any], *, today: date, is_saturday_nightly: bool,
-           sessions_since: Callable[[str], int]) -> bool:
+           sessions_since: Callable[[str], int], weekly_done: bool = False, weekly_overdue: bool = False) -> bool:
+    """``is_saturday_nightly``: the after-nightly pass of a weekend night (Saturday or Sunday, so a late Saturday run
+    still counts); ``weekly_done``: the weekly check already ran this weekend (``weekly_done()``);
+    ``weekly_overdue``: a nightly pass on any day finds the weekly check's week missed (``weekly_overdue()``)."""
     due = check.get("due") or {}
     kind = due.get("kind")
     if kind == "every_pass":
         return True
     if kind == "weekly":
-        return is_saturday_nightly
+        return (is_saturday_nightly and not weekly_done) or weekly_overdue
     if kind == "after_date":
         return today.isoformat() >= str(due["date"])
     if kind == "sessions_since":

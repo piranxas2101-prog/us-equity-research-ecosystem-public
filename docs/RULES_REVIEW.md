@@ -838,6 +838,20 @@ A shadow counts as proven only when its own one-time pre-registered test passes 
 
 First read (dry run, 2026-12-04): at 20 sessions the gate passed +0.48% against +2.54% for the blocked names; manual_review is his worst verdict; the model's AUC is 0.586, below 0.60; the v2 gate is collecting.
 
+**Review of 2026-12-12 and the owner's "κανε οτι δουλειες χρειαζονται" (2026-12-13): bug fixes, stricter only (report `docs/agent_reviews/2026-12-12/petros.md`).**
+- Unknown cash or debt is no longer 0. `deterministic_valuation.assess` returns `not_assessed` (cash/debt in `missing`) when either is unknown; a known 0 is still a value. The peer EV/Sales value needs both too, while the P/E value needs neither. Exposure over the autumn: 310 of 45,177 valuations (0.7%), none of them passed the gate.
+- An unknown risk level is no longer a default "Medium". Petros reads it as `primary_data_freshness.risk_level` does for the traders and Koulis (`Unknown`). It is scored like Medium (-0.35), is never candidate or manual_review, and has Low confidence. `research_readiness` blocks it with `risk_unknown`. There were 0 such names in the latest run, so no verdict of P1 changes. Not changed: the v2 gate shadow still reads "not High", as it was pre-registered.
+- The weekly checks now run on the weekend's nightly pass, Saturday's or Sunday's (`jarvis.is_saturday_nightly`), once a weekend (`jarvis_checks.weekly_done`: output written within 4 days). Before this, the Saturday run of 12-05 ended on Sunday evening and no weekly self-review (Petros, Giannis, Babis, the other agents) was ever written. Jarvis is not in the release manifest.
+- The live evidence, 45 entry sessions at 10 sessions:
+  - The gate passes as it blocks: +0.01 [-1.1, +1.3].
+  - manual_review did worse than watch: -0.8.
+  - watch did better than reject: +1.0 [+0.6, +1.4], Holm 0.001.
+  - Medium risk did worse than Low: -0.6 [-1.0, -0.25], Holm 0.02.
+  - The expectations burden is reversed: IC +0.09.
+  - The DCF level: IC 0.00.
+  - A valuation at all (positive FCF): +2.1 [+1.5, +2.6], Holm < 0.001.
+  - Proposals for after P1, all the owner's call: three gate variants in shadow (positive FCF required, manual_review only without Medium risk, candidate only) and a DCF v2 with the discount from WACC. Nothing else changed.
+
 ## 20. Owner's request, 2026-12-04: Babis, the same way
 
 ("μετά ξεκίνα με τον Babis".) Babis classifies and routes every listed symbol and keeps the shortlist as an index-style membership: a company enters at a stage-1 rule score of 70 and stays until below 55 (`docs/SHORTLIST_MEMBERSHIP.md`). He also sets the risk level that bars Core and Petros's gate (`monitor_core.evaluate_risk_level`). The level counts five flags: debt/equity > 150, current ratio < 1, operating cash flow < 0, free cash flow < 0, price < $1. Three or more flags is High, one or two is Medium. An unknown input raises no flag.
@@ -1617,9 +1631,22 @@ windows have matured since the ledger began (2026-10-15). The first judgement th
 only once a proposal has been proven under this test, and only for avoid / prefer. Nothing here reaches orders, and
 `trader_advice.py` is not a release-manifest file.
 
-**Left for later (not decided).**
-- Measure a hold lesson against the class it replaces (`hold_compare … week_vs_month`: a week against a month).
-- Measure `one_slot` as ideas 2..n of the strategy that day against the first.
-- Decide whether the 13 `*_review` lessons sent to Sokratis (sections 31, 34, 36) say plainly "taught, not proposed".
+**Done as well (owner 2026-12-13, «να γίνουν κι αυτά»).** These three were first left for later. None makes
+anything followable; they only make the measurement say what following would do.
+- **A hold lesson is measured against the hold it replaces.** This is `sokratis_suggestions.versus`. A
+  `hold_compare … week_vs_<class>` lesson is a week against that class: a week against a month, from the month hold
+  in `paper_holding_shadows`, carried by `load_ideas` as `class_holds`. Every other week lesson is a week against
+  the same day. A swing long is never measured against the same day: a week against the same day is no choice it
+  ever has. That rules out the "proven" of `lesson_774513640bd9689fd1299235`. The traders' test reads a comparison
+  only once both holds ended before its date (`hold_last_exit`). A pending month stays unknown.
+- **`one_slot` is the ideas after the strategy's strongest that day, against the strongest.** Strongest means by
+  `signal_score`; the others would be dropped, the strongest kept. Each ticker counts once a session. A session with
+  an idea of unknown score, or with only one idea, is left out.
+- **"Taught, not proposed" is said plainly.** Some lessons about a trader never become a daily proposal: a review's
+  entry or exit finding (`sbs_review`, `cbs_review`, `prb_review`, `gap_review`, `momentum_review`,
+  `swing_hold_review`), or a month or quarter hold. They are counted by family in the morning proposals
+  (`lessons_taught_not_proposed`). In Sokratis's report each one says: "διδάσκεται, δεν προτείνεται καθημερινά: για να
+  γίνει πράξη θέλει κώδικα και δική του μέτρηση, όχι το test των traders". The sentence of section 31 that
+  `trader_advice.py` would let a trader follow such a lesson does not apply to these.
 
-Tests: `tests/test_trader_advice.py`.
+Tests: `tests/test_trader_advice.py`, `tests/test_sokratis_suggestions.py`.

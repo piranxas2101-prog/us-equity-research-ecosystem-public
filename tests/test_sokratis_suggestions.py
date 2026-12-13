@@ -317,5 +317,69 @@ class HoldRuleTests(unittest.TestCase):
         self.assertEqual((result["ideas"], result["mean_daily_gain_pct"]), (1, 2.0))
 
 
+class AgainstWhatItReplacesTests(unittest.TestCase):
+    """Owner 2026-12-12/13 (RULES_REVIEW section 38): a week hold is measured against the hold it replaces, and a swing
+    long is never measured against the same day; lessons the proposals cannot carry say they are taught only."""
+
+    def test_week_vs_month_is_measured_against_the_month(self) -> None:
+        compare = ss.parse(lesson("hold_compare:yankos:sbs:long:week_vs_month", agent="yankos"))
+        self.assertEqual(ss.versus(compare), "month")
+        idea = {"agent": "yankos", "playbook": "sbs", "direction": "long", "session_date": "2026-11-20",
+                "excess_pct": 1.0, "same_day_pct": -3.0, "hold_exit_date": "2026-11-26",
+                "class_holds": {"month": {"fixed": {"excess_pct": 2.5, "beta_excess_pct": 2.0,
+                                                    "exit_date": "2026-12-18"}}}}
+        self.assertEqual(ss.hold_gain(idea, compare), -1.5)  # the week did worse than the month: wrong
+        self.assertEqual(ss.hold_last_exit(idea, compare), "2026-12-18")
+        self.assertIsNone(ss.hold_gain({**idea, "class_holds": {}}, compare))  # month pending: unknown
+        self.assertIsNone(ss.parse(lesson("hold_compare:yankos:sbs:long:month_vs_quarter", agent="yankos")))
+
+    def test_a_swing_long_is_never_measured_against_the_same_day(self) -> None:
+        idea = {"agent": "yankos", "playbook": "sbs", "direction": "long", "categories": {}}
+        day = ss.parse(lesson("holding_class:yankos:sbs:long:week:fixed", agent="yankos"))
+        month = ss.parse(lesson("hold_compare:yankos:sbs:long:week_vs_month", agent="yankos"))
+        self.assertFalse(ss.in_scope(idea, day, {"sbs"}))
+        self.assertTrue(ss.in_scope(idea, month, {"sbs"}))
+        self.assertTrue(ss.in_scope(idea, day, set()))  # not a swing long: the same day is a real choice
+
+    def test_load_ideas_carries_the_longer_classes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "paper_learning.db"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT,"
+                             " complete INT, record_json TEXT, recorded_at TEXT)")
+                conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT,"
+                             " excess_pct REAL, beta_excess_pct REAL, exit_date TEXT)")
+                conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?,?,?)",
+                             ("r1", "2026-11-02", "trade", 1, json.dumps({"record_id": "r1", "agent": "yankos"}), "t"))
+                for cls, rule, value, ended in (("week", "fixed", 1.0, "2026-11-06"), ("day", "fixed", 0.0, "2026-11-02"),
+                                                ("month", "fixed", 3.0, "2026-11-27")):
+                    conn.execute("INSERT INTO paper_holding_shadows VALUES (?,?,?,?,?,?)",
+                                 ("r1", cls, rule, value, value, ended))
+                conn.commit()
+            (idea,) = ss.load_ideas(db)
+        self.assertEqual(idea["class_holds"]["month"]["fixed"],
+                         {"excess_pct": 3.0, "beta_excess_pct": 3.0, "exit_date": "2026-11-27"})
+        self.assertEqual(idea["hold_exit_date"], "2026-11-06")
+
+    def test_lessons_the_proposals_cannot_carry_are_counted_as_taught_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "market_intel.db"
+            with closing(market_intel_db.connect(db)) as conn:
+                learning.init_schema(conn)
+                for criterion, agent in (("sbs_review:yankos:sbs:long:no_chase_entry", "yankos"),
+                                         ("holding_class:periklis:pb:long:month:fixed", "periklis"),
+                                         ("category:avoid:yankos:pb:long:volatility=very_high", "koulis"),
+                                         ("results:drift5:growth_bucket=<-10%:worse", "giannis")):
+                    learning.upsert_lesson_candidate(conn, target_agent=agent, task_id="paper_trading",
+                                                     rubric_version="r", criterion_id=criterion, support_count=1,
+                                                     proposal={"proposed_change": criterion}, evidence={})
+                conn.execute("UPDATE agent_lesson_candidates SET status='shadow'")
+                conn.commit()
+            self.assertEqual(ss.taught_not_proposed(db), {"holding_class": 1, "sbs_review": 1})
+        import sokratis_strategy_teacher as teacher
+        self.assertTrue(teacher.taught_only("sbs_review:yankos:sbs:long:no_chase_entry", "yankos"))
+        self.assertFalse(teacher.taught_only("category:avoid:yankos:pb:long:volatility=very_high", "koulis"))
+
+
 if __name__ == "__main__":
     unittest.main()

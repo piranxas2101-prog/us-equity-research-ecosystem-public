@@ -60,17 +60,45 @@ def action_label(suggestion: dict[str, Any]) -> str:
     return ACTION_GR.get(action, action)
 
 
+def versus(suggestion: dict[str, Any]) -> str:
+    """The hold a week-hold lesson replaces (owner 2026-12-12): "day" (the same-day close) unless the lesson names
+    another class (``hold_compare … week_vs_month`` replaces the month)."""
+    return str(suggestion.get("versus") or "day")
+
+
+def _other_side(idea: dict[str, Any], suggestion: dict[str, Any], field: str) -> float | None:
+    cls = versus(suggestion)
+    if cls == "day":
+        return idea.get(SAME_DAY_FIELD[field])
+    return ((((idea.get("class_holds") or {}).get(cls)) or {}).get("fixed") or {}).get(field)
+
+
 def hold_gain(idea: dict[str, Any], suggestion: dict[str, Any], field: str = "excess_pct") -> float | None:
-    """The hold the suggestion proposes minus the same-day close on the yardstick ``field``, in the suggestion's own
-    direction (positive = it was right); the week hold of the suggestion's own exit rule (code review 2026-12-11).
-    None while either side is unknown (a pending SMA5 hold stays unknown, it is never replaced by the fixed week)."""
-    same = idea.get(SAME_DAY_FIELD[field])
+    """The hold the suggestion proposes minus the hold it replaces (``versus``: the same-day close, or the month for a
+    ``week_vs_month`` lesson - owner 2026-12-12) on the yardstick ``field``, in the suggestion's own direction
+    (positive = it was right); the week hold of the suggestion's own exit rule (code review 2026-12-11). None while
+    either side is unknown (a pending SMA5 or month hold stays unknown, it is never replaced by another)."""
+    other = _other_side(idea, suggestion, field)
     rule = hold_rule(suggestion)
     held = idea.get(field) if rule == "fixed" else (((idea.get("week_holds") or {}).get(rule)) or {}).get(field)
-    if held is None or same is None:
+    if held is None or other is None:
         return None
-    gain = held - same
+    gain = held - other
     return gain if suggestion["action"] == "hold_week" else -gain
+
+
+def hold_last_exit(idea: dict[str, Any], suggestion: dict[str, Any]) -> str | None:
+    """The last session of both holds a hold lesson compares (None while either is unknown): the traders' test reads
+    a comparison only once both ended before its date."""
+    rule = hold_rule(suggestion)
+    held = idea.get("hold_exit_date") if rule == "fixed" else \
+        (((idea.get("week_holds") or {}).get(rule)) or {}).get("exit_date")
+    cls = versus(suggestion)
+    other = idea.get("session_date") if cls == "day" else \
+        ((((idea.get("class_holds") or {}).get(cls)) or {}).get("fixed") or {}).get("exit_date")
+    if held is None or other is None:
+        return None
+    return max(str(held), str(other))
 # The results journal's tags whose ledger category has another name (feature_registry.periodic_results): without it
 # the runway lessons looked for "results_runway_bucket", which no record carries (code review 2026-12-01).
 JOURNAL_TO_LEDGER = {"runway_bucket": "results_runway"}
@@ -134,9 +162,10 @@ def parse(lesson: dict[str, Any]) -> dict[str, Any] | None:
     if parts[0] == "live_strategy_underperforms" and len(parts) == 4:
         return {**base, "action": "one_slot", "scope": {"agent": parts[1], "playbook": parts[2], "direction": parts[3]},
                 "condition": {}}
-    if parts[0] == "hold_compare" and len(parts) == 5:
+    if parts[0] == "hold_compare" and len(parts) == 5 and parts[4].startswith("week_vs_"):
+        # owner 2026-12-12: measured against the class it replaces (week_vs_month: a week against a month)
         return {**base, "action": "hold_week", "scope": {"agent": parts[1], "playbook": parts[2], "direction": parts[3]},
-                "condition": {}}
+                "condition": {}, "versus": parts[4].removeprefix("week_vs_")}
     if parts[0] == "holding_by_category" and len(parts) == 4 and parts[1] == "week" and "=" in parts[2] \
             and agent in TRADERS:
         tag, value = parts[2].split("=", 1)
@@ -181,6 +210,31 @@ def load_suggestions(db: Path) -> tuple[list[dict[str, Any]], int]:
     return sorted(out, key=lambda s: s["lesson_id"]), skipped
 
 
+def taught_not_proposed(db: Path) -> dict[str, int]:
+    """Open lessons about a trader that never become a daily proposal, by family (owner 2026-12-12, RULES_REVIEW
+    section 38): a review's entry or exit finding (``sbs_review``, ``cbs_review``, ``prb_review``...), a month or
+    quarter hold. Sokratis teaches them; making one real needs code and its own measurement, not the traders' test."""
+    if not db.exists():
+        return {}
+    try:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
+            marks = ",".join("?" for _ in TASKS)
+            rows = conn.execute(
+                "SELECT lesson_id, target_agent, criterion_id, status, created_at FROM agent_lesson_candidates "
+                f"WHERE task_id IN ({marks}) AND status IN ('shadow','candidate')", TASKS).fetchall()
+    except sqlite3.Error:
+        return {}
+    out: dict[str, int] = {}
+    for lesson_id, agent, criterion, status, created in rows:
+        criterion = str(criterion)
+        about_trader = agent in TRADERS or any(f":{t}:" in f":{criterion}:" for t in TRADERS)
+        if about_trader and parse({"lesson_id": lesson_id, "target_agent": agent, "criterion_id": criterion,
+                                   "status": status, "created_at": created}) is None:
+            family = criterion.split(":")[0]
+            out[family] = out.get(family, 0) + 1
+    return dict(sorted(out.items()))
+
+
 def swing_longs(root: Path) -> set[str]:
     try:
         config = json.loads((root / "scanner_config.json").read_text(encoding="utf-8-sig"))
@@ -190,8 +244,11 @@ def swing_longs(root: Path) -> set[str]:
 
 
 def in_scope(idea: dict[str, Any], suggestion: dict[str, Any], swing: set[str] = frozenset()) -> bool:
-    if suggestion["action"] == "close_same_day" and idea.get("direction") == "long" and idea.get("playbook") in swing:
-        return False  # owner 2026-11-05: a swing long never closes the same day; Sokratis does not suggest it
+    if idea.get("direction") == "long" and idea.get("playbook") in swing:
+        if suggestion["action"] == "close_same_day":
+            return False  # owner 2026-11-05: a swing long never closes the same day; Sokratis does not suggest it
+        if suggestion["action"] == "hold_week" and versus(suggestion) == "day":
+            return False  # owner 2026-12-12: a week against the same day is no choice a swing long ever has
     return all(idea.get(k) == v for k, v in suggestion["scope"].items())
 
 
@@ -255,7 +312,8 @@ def _notes(idea: dict[str, Any], usable: list[dict[str, Any]], swing: set[str]) 
             pending += 1  # depends on what the morning does not know yet (gap, results, market cap...)
         elif state == "met":
             notes.append({"lesson_id": s["lesson_id"], "action": s["action"], "status": s["status"], "text": s["text"],
-                          **({"hold_rule": s["hold_rule"]} if "hold_rule" in s else {})})
+                          **({"hold_rule": s["hold_rule"]} if "hold_rule" in s else {}),
+                          **({"versus": s["versus"]} if "versus" in s else {})})
     return notes, pending
 
 
@@ -299,7 +357,9 @@ def suggest(root: Path, session: date) -> dict[str, Any]:
               "pending_on_later_data": pending_total,
               # lessons on a field no ledger record carries: never applicable until that field is recorded
               "lessons_never_applicable": dict(sorted(never.items())),
-              "lessons_not_for_traders": skipped, "rows": rows, "watch_rows": watch_rows,
+              "lessons_not_for_traders": skipped,
+              "lessons_taught_not_proposed": taught_not_proposed(root / "data" / "market_intel.db"),
+              "rows": rows, "watch_rows": watch_rows,
               "watch_lessons": {s["lesson_id"]: {"action": s["action"], "text": s["text"]} for s in usable
                                 if any(n["lesson_id"] == s["lesson_id"] for r in watch_rows for n in r["suggestions"])},
               "authority": "proposal only: no trader, gate or order reads this; nothing is switched on or off"}
@@ -322,6 +382,11 @@ def render_suggestions(result: dict[str, Any]) -> str:
     if never:
         lines += ["Διδάγματα σε πεδίο που δεν καταγράφεται σε καμία εγγραφή, άρα δεν εφαρμόζονται ποτέ: "
                   + ", ".join(f"{field} ({n})" for field, n in never.items()) + ".", ""]
+    taught = result.get("lessons_taught_not_proposed") or {}
+    if taught:
+        lines += ["Διδάγματα για τους traders που διδάσκονται αλλά δεν γίνονται ποτέ πρόταση (θέλουν κώδικα και δική "
+                  "τους μέτρηση, όχι το test των traders): " + ", ".join(f"{k} ({n})" for k, n in taught.items()) + ".",
+                  ""]
     for row in result["rows"]:
         lines.append(f"## {row['agent']} · {row['ticker']} · {row['playbook']} ({row['direction']})")
         for s in row["suggestions"]:
@@ -352,7 +417,8 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     same-day close when matured (``same_day_pct``, None while unknown). Both also beta-adjusted (owner 2026-12-10:
     ``beta_excess_pct``, ``same_day_beta_pct``; None while unknown, and for a table stored before the beta measure).
     ``hold_exit_date``: the last session of the fixed week hold.
-    ``week_holds``: the week holds of the other exit rules ({rule: {excess_pct, beta_excess_pct}}, None while pending),
+    ``class_holds``: the longer classes' holds ({class: {rule: {excess_pct, beta_excess_pct, exit_date}}}).
+    ``week_holds``: the week holds of the other exit rules ({rule: {excess_pct, beta_excess_pct, exit_date}}),
     which a hold lesson of that rule is measured on (code review 2026-12-11).
     With ``root``, each idea also carries the market's five sides as learning reads them (``attach_market``)."""
     if not db.exists():
@@ -370,13 +436,20 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
                 "LEFT JOIN paper_holding_shadows d ON d.record_id=l.record_id AND d.holding_class=? AND d.rule=?",
                 (*MEASURE, *SAME_DAY)).fetchall()
             other_beta = "beta_excess_pct" if "beta_excess_pct" in columns else "NULL"
-            others: dict[str, dict[str, dict[str, float | None]]] = {}
-            for record_id, rule, excess, beta_excess in conn.execute(
-                    f"SELECT record_id, rule, excess_pct, {other_beta} FROM paper_holding_shadows"
-                    " WHERE holding_class=? AND rule<>?", (MEASURE[0], MEASURE[1])).fetchall():
-                others.setdefault(str(record_id), {})[str(rule)] = {
-                    "excess_pct": None if excess is None else float(excess),
-                    "beta_excess_pct": None if beta_excess is None else float(beta_excess)}
+            other_exit = "exit_date" if "exit_date" in columns else "NULL"
+            others: dict[str, dict[str, dict[str, Any]]] = {}
+            classes: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+            for record_id, cls, rule, excess, beta_excess, ended in conn.execute(
+                    f"SELECT record_id, holding_class, rule, excess_pct, {other_beta}, {other_exit}"
+                    " FROM paper_holding_shadows WHERE holding_class NOT IN (?, ?) OR (holding_class=? AND rule<>?)",
+                    (MEASURE[0], SAME_DAY[0], MEASURE[0], MEASURE[1])).fetchall():
+                value = {"excess_pct": None if excess is None else float(excess),
+                         "beta_excess_pct": None if beta_excess is None else float(beta_excess),
+                         "exit_date": None if ended is None else str(ended)}
+                if cls == MEASURE[0]:
+                    others.setdefault(str(record_id), {})[str(rule)] = value
+                else:
+                    classes.setdefault(str(record_id), {}).setdefault(str(cls), {})[str(rule)] = value
     except sqlite3.Error:
         return []
     out = []
@@ -389,6 +462,8 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
                     "beta_excess_pct": None if beta_excess is None else float(beta_excess),
                     "same_day_beta_pct": None if same_day_beta is None else float(same_day_beta),
                     "week_holds": others.get(str(record_id), {}),
+                    # the longer classes (month, quarter), which a week_vs_<class> lesson is measured against
+                    "class_holds": classes.get(str(record_id), {}),
                     # the fixed week hold's last session: the traders' test reads only holds ended before its date
                     # (owner 2026-12-12); unknown for a table without it, and then never read under a date
                     "hold_exit_date": None if exit_date is None else str(exit_date)})

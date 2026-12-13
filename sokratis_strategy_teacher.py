@@ -430,6 +430,21 @@ def build_backdrop_lesson(lab: dict[str, Any], macro: dict[str, Any]) -> dict[st
 TRADERS = ("yankos", "periklis")
 
 
+# Owner 2026-12-12 (RULES_REVIEW section 38): a lesson the daily proposals cannot carry (a review's entry or exit
+# finding, a month or quarter hold) is taught, never proposed, so the traders' own test can never follow it; making
+# it real needs code (Miltos, thesis_exit, the holding plan) and its own measurement.
+TAUGHT_ONLY_GR = ("διδάσκεται, δεν προτείνεται καθημερινά: για να γίνει πράξη θέλει κώδικα και δική του μέτρηση, "
+                  "όχι το test των traders")
+
+
+def taught_only(criterion: str, target_agent: str) -> bool:
+    """True for a lesson that never becomes a daily proposal (``sokratis_suggestions.parse`` gives none)."""
+    import sokratis_suggestions
+
+    return sokratis_suggestions.parse({"lesson_id": "", "target_agent": target_agent, "criterion_id": criterion,
+                                       "status": "shadow", "created_at": ""}) is None
+
+
 def jarvis_shadow_lessons(report: dict[str, Any]) -> list[dict[str, Any]]:
     """Jarvis's loss rules in shadow, with how they held after entering shadow (output/jarvis/report_latest.json)."""
     learning = ((report or {}).get("sections") or {}).get("learning") or {}
@@ -474,8 +489,9 @@ def build_paper_trade_lesson(evaluation: dict[str, Any], jarvis: dict[str, Any] 
             agent = next((name for name in ("yankos", "periklis") if f":{name}:" in f":{criterion}:"), None)
         if agent:
             traders.setdefault(agent, {"live_trades": {}, "signals": {}, "findings": []}).setdefault(
-                "shadow_lessons", []).append({k: item.get(k) for k in (
-                    "lesson_id", "target_agent", "proposed_change", "shadow_since", "sessions_after", "verdict")})
+                "shadow_lessons", []).append({**{k: item.get(k) for k in (
+                    "lesson_id", "target_agent", "proposed_change", "shadow_since", "sessions_after", "verdict")},
+                    "taught_only": taught_only(criterion, str(item.get("target_agent") or ""))})
     # the results-journal lessons in shadow (owner 2026-12-07: straight to shadow), each to the trader it names, with
     # whether our own candidates and trades agree so far
     for item in evaluation.get("shadow_lessons") or []:
@@ -923,7 +939,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
                                  f"in shadow since {item.get('shadow_since')}")
                     continue
                 lines.append(f"- {trader} | shadow lesson | {item.get('proposed_change')} | {item.get('verdict')} "
-                             f"after {item.get('sessions_after')} sessions since {item.get('shadow_since')}")
+                             f"after {item.get('sessions_after')} sessions since {item.get('shadow_since')}"
+                             + (f" | {TAUGHT_ONLY_GR}" if item.get("taught_only") else ""))
             for item in view.get("waiting_lessons", []):
                 lines.append(f"- {trader} | waiting lesson (not measured yet, changes nothing) | "
                              f"{item.get('proposed_change')} | since {item.get('waiting_since')}")

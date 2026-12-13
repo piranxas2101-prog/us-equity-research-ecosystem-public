@@ -204,6 +204,19 @@ class DecideAndEvaluateTests(unittest.TestCase):
         path.write_text(json.dumps(stored), encoding="utf-8")
         self.assertEqual(ta.decide(self.root, date(2026, 10, 29))["proven"]["periklis"], [self.lesson])
 
+    def test_a_failed_load_does_not_freeze_the_months_judgement(self) -> None:
+        # code review 2026-12-13 R2: a locked or empty ledger on the 1st must not be kept as the month's judgement
+        good = self.root / "data" / "paper_learning.db"
+        hidden = self.root / "data" / "paper_learning.db.away"
+        good.rename(hidden)
+        result = ta.judgement(self.root, self.day)
+        self.assertTrue(result["incomplete"])
+        self.assertEqual(result["proven"]["periklis"], [])
+        self.assertFalse((self.root / ta.OUT / "judgement_2026-10.json").exists())
+        hidden.rename(good)  # the next morning reads the data and keeps that judgement
+        self.assertEqual(ta.judgement(self.root, self.day)["proven"]["periklis"], [self.lesson])
+        self.assertTrue((self.root / ta.OUT / "judgement_2026-10.json").exists())
+
     def test_evaluate_applies_what_was_accepted_before_the_session_to_that_days_ideas(self) -> None:
         ta.decide(self.root, self.day)
         result = ta.evaluate(self.root)

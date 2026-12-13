@@ -593,7 +593,8 @@ def build_key_lessons(backdrop: dict[str, Any], paper: dict[str, Any], advice: d
             proven = None
         shadow = view.get("shadow_lessons") or []
         confirmed = [{"lesson_id": item.get("lesson_id"), "text": item.get("proposed_change"),
-                      "shadow_since": item.get("shadow_since"), "sessions_after": item.get("sessions_after")}
+                      "shadow_since": item.get("shadow_since"), "sessions_after": item.get("sessions_after"),
+                      "trades_after": item.get("trades_after")}
                      for item in shadow if item.get("verdict") == "confirmed"]
         market = [item for item in (backdrop_traders.get(name) or {}).get("strategies") or []
                   if item.get("verdict") in ("works_in_state", "weak_in_state")]
@@ -761,8 +762,10 @@ def render_key_lessons(key: dict[str, Any]) -> list[str]:
         for item in proven or []:
             lines.append(f"- Proven on his own ideas (trader advice test): {item.get('text') or item.get('lesson_id')}")
         for item in view.get("confirmed_in_shadow") or []:
-            lines.append(f"- Confirmed in shadow after {fmt(item.get('sessions_after'))} sessions since "
-                         f"{item.get('shadow_since')}: {item.get('text')}")
+            # a Jarvis loss rule counts trades, not sessions (code review 2026-12-13 K9a); neither known stays unknown
+            after = (f"{item['sessions_after']} sessions" if item.get("sessions_after") is not None else
+                     f"{item['trades_after']} trades" if item.get("trades_after") is not None else "unknown sessions")
+            lines.append(f"- Confirmed in shadow after {after} since {item.get('shadow_since')}: {item.get('text')}")
         for item in view.get("market_state") or []:
             lines.append(f"- Market state: {item['strategy_side']} {item['verdict']} "
                          f"(edge {fmt(item['edge_vs_random_pct_points'])} vs random, {item['signals']} lab signals)")

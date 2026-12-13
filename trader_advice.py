@@ -262,10 +262,15 @@ def judgement(root: Path, session: date) -> dict[str, Any]:
     ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
     swing = ss.swing_longs(root)
     records = {t: track_record(t, suggestions, ideas, swing, before=day.isoformat()) for t in ss.TRADERS}
+    # no proposals or no matured ideas read (a locked or missing database, a bad nightly on the 1st): judged as
+    # nothing proven today, and not kept, so the next morning judges the month again (code review 2026-12-13 R2)
+    incomplete = not suggestions or not ideas
     result = {"schema": "ecosystem.trader_advice_judgement.v1", "judged_on": day.isoformat(),
               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "test": TEST,
-              "records": records,
+              "incomplete": incomplete, "records": records,
               "proven": {t: sorted(k for k, r in rec.items() if r["proven"]) for t, rec in records.items()}}
+    if incomplete:
+        return result
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return result

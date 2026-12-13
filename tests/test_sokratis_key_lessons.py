@@ -60,6 +60,15 @@ class KeyLessonsTest(unittest.TestCase):
         self.assertIn("Proven on his own ideas (trader advice test): After results 10..25%, prefer long.", text)
         self.assertEqual(text.count("Fixed in code since 2026-04-30"), 2)
 
+    def test_a_jarvis_rule_confirmed_on_trades_says_trades_not_na_sessions(self):
+        # code review 2026-12-13 K9a: a loss rule from Jarvis has no session count, only its trades
+        paper = {"status": "ok", "traders": {"yankos": {"shadow_lessons": [
+            {"lesson_id": "j1", "proposed_change": "Avoid rsi2 longs.", "verdict": "confirmed",
+             "shadow_since": "2026-12-01", "sessions_after": None, "trades_after": 10}]}}}
+        text = "\n".join(render_key_lessons(build_key_lessons(BACKDROP, paper, ADVICE)))
+        self.assertIn("Confirmed in shadow after 10 trades since 2026-12-01: Avoid rsi2 longs.", text)
+        self.assertNotIn("N/A sessions", text)
+
     def test_advisory_only(self):
         self.assertTrue(build_key_lessons({}, {}, {})["authority"].startswith("advisory_only"))
 

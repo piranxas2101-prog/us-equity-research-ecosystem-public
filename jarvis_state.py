@@ -114,8 +114,11 @@ def upsert_proposal(conn: sqlite3.Connection, p: Proposal, *, session_date: str)
 def decide(conn: sqlite3.Connection, proposal_id: str, decision: str, *, note: str, session_date: str) -> dict[str, Any]:
     if decision not in DECISIONS:
         raise ValueError("decision must be 'yes', 'no' or 'later'")
-    if conn.execute("SELECT 1 FROM proposals WHERE proposal_id=?", (proposal_id,)).fetchone() is None:
+    row = conn.execute("SELECT state FROM proposals WHERE proposal_id=?", (proposal_id,)).fetchone()
+    if row is None:
         raise ValueError(f"unknown proposal: {proposal_id}")
+    if row[0] == "withdrawn":  # code review 2026-12-13 (M2): its verdict no longer stands; it returns if it does
+        raise ValueError(f"withdrawn proposal: {proposal_id}")
     state = DECISIONS[decision]
     conn.execute("UPDATE proposals SET state=?, decided_session=?, updated_at=? WHERE proposal_id=?",
                  (state, session_date, _now(), proposal_id))

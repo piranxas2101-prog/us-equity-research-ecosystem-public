@@ -115,6 +115,17 @@ class DecisionsTests(unittest.TestCase):
         self.assertIn("δεν εφαρμόστηκε: accept?", md)
         self.assertEqual(data["problems"], 1)
 
+    def test_a_yes_never_carries_out_a_target_other_than_rejected_or_archived(self) -> None:
+        # code review 2026-12-13 (X2): accepting a lesson is done with Claude, with tests (CLAUDE.md)
+        shadow = self.lesson("s")
+        self.propose(jarvis_state.Proposal(source="period_experiment", source_key="s", title="accept?",
+                                           evidence={"action": jd.lesson_action([shadow], "accepted")}), "yes")
+        (item,) = jd.apply_approved(self.root)
+        self.assertEqual((item["result"], item["lessons"][0]["result"]), ("refused", "refused"))
+        self.assertIn("με το Claude", item["lessons"][0]["why"])
+        self.assertEqual(self.status(shadow), "shadow")
+        self.assertEqual(jd.apply_approved(self.root), [])  # recorded once
+
     def test_no_store_means_nothing_to_apply(self) -> None:
         self.assertEqual(jd.apply_approved(self.root), [])
 

@@ -86,6 +86,9 @@ FORBIDDEN_PATTERNS = ("alpaca_*", "koulis_*", "thymios_*", "start_*", "run_*", "
                       "release_manifest.json", "release_guard.py", "jarvis_coder*", "jarvis_tiers.py",
                       "jarvis_checks.py", "jarvis_checks.json", "jarvis_decisions.py", "jarvis_state.py",
                       "jarvis_config.json", "publish_public.py",
+                      # code review 2026-12-13 (M5): what moves lessons, gates, the debate or the owner's page
+                      "agent_learning_control_plane.py", "trader_advice.py", "paper_learning.py", "jarvis_learning.py",
+                      "debate_shadow.py", "jarvis_chat.py", "control_center.py",
                       # the tests that guard those files, and what changes how Python, ruff or the tests start
                       "test_alpaca_*", "test_koulis_*", "test_thymios_*", "test_release_*", "test_jarvis_coder*",
                       "test_jarvis_tiers*", "test_jarvis_decisions*", "test_powershell_*", "test_invariants*",
@@ -308,8 +311,24 @@ def _git(cwd: Path, *args: str, check: bool = True) -> str:
 
 
 def _changed(worktree: Path) -> list[str]:
-    lines = _git(worktree, "status", "--porcelain", "--untracked-files=all").splitlines()
-    return sorted(line[3:].strip().strip('"').replace("\\", "/") for line in lines if line.strip())
+    """Changed and new files, NUL-separated and never stripped (code review 2026-12-13, M1: a stripped " M x.py" lost
+    its leading space and line[3:] its first letter). A rename's second entry (its old path) is skipped."""
+    done = subprocess.run(["git", "status", "--porcelain", "-z", "--untracked-files=all"], cwd=worktree,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        raise RuntimeError(f"git status: {(done.stderr or done.stdout).strip()[:300]}")
+    entries = done.stdout.split("\0")
+    paths: list[str] = []
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        paths.append(entry[3:].replace("\\", "/"))
+        if entry[0] in "RC":
+            index += 1
+    return sorted(paths)
 
 
 def _digest(worktree: Path, paths: list[str]) -> dict[str, str | None]:

@@ -34,6 +34,9 @@ import jarvis_tiers
 from jarvis_state import Proposal
 
 ACTION_KIND = "lesson_status"
+# code review 2026-12-13 (X2): the only lesson moves a yes is carried out for here; any other (accepting, making live)
+# is code done with Claude, with tests (CLAUDE.md)
+APPLY_TARGETS = frozenset({"rejected", "archived"})
 NEXT_PERIOD_PROPOSALS = 10
 PERIOD_OUTPUT = Path("output") / "paper_learning" / "period_experiments_latest.json"
 PERIOD_CONFIG = "period_experiments.json"
@@ -247,7 +250,17 @@ def apply_approved(root: Path, *, proposals_db: Path | None = None) -> list[dict
                 continue
             reason = f"owner via Jarvis ({decided}): {title}"
             lesson_ids = [str(i) for i in action.get("lesson_ids") or []]
-            moved = _verdict_moved(root, source, evidence, lesson_ids)
+            if action.get("to") not in APPLY_TARGETS:  # code review 2026-12-13 (X2): accepting is code, with Claude
+                results = [{"lesson_id": i, "to": action.get("to"), "result": "refused",
+                            "why": "ο Jarvis μόνο απορρίπτει ή αρχειοθετεί· αυτό γίνεται με το Claude, με tests"}
+                           for i in lesson_ids]
+                conn.execute("INSERT OR REPLACE INTO applied VALUES (?,?,?,?)",
+                             (pid, datetime.now(timezone.utc).isoformat(), "refused",
+                              json.dumps(results, ensure_ascii=False)))
+                conn.commit()
+                done.append({"proposal_id": pid, "title": title, "result": "refused", "lessons": results})
+                continue
+            moved =_verdict_moved(root, source, evidence, lesson_ids)
             results = [{"lesson_id": i, "to": action.get("to"), "result": "refused",
                         "why": f"η ετυμηγορία άλλαξε από τότε ({verdict})"} for i, verdict in moved.items()]
             kept = [i for i in lesson_ids if i not in moved]

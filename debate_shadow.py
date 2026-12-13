@@ -590,7 +590,8 @@ def evaluate(root: Path, *, as_of: date) -> dict[str, Any]:
 
 # ----------------------------------------------------------------------------------------------- command line
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, now: Callable[[], datetime] | None = None) -> int:
+    clock = now or (lambda: datetime.now(timezone.utc))
     parser = argparse.ArgumentParser(description="Debate shadow: opinions on approved trades, in shadow.")
     parser.add_argument("command", choices=("run", "evaluate"))
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -604,6 +605,10 @@ def main(argv: list[str] | None = None) -> int:
         result = evaluate(root, as_of=today)
         print(f"DEBATE {result['verdict']} opinions={result['opinions']}")
         return 0
+    if args.morning and past_morning_stop(clock()):
+        # code review 2026-12-13 (Y3): never start Ollama once the session's preparation has begun
+        print("DEBATE past morning stop; nothing judged")
+        return 0
     import jarvis_chat
 
     client = DebateClient(num_thread=MORNING_THREADS if args.morning else NUM_THREAD)
@@ -613,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     lower_ollama_priority()
     if args.morning:  # no session running: nothing to guard; only the safety stop before the session's preparation
         result = run(root, client=client, session_date=args.session_date or today.isoformat(),
-                     deadline=lambda: past_morning_stop(datetime.now(timezone.utc)), guard=None,
+                     deadline=lambda: past_morning_stop(clock()), guard=None,
                      intents=load_candidates(root))
     else:
         result = run(root, client=client, session_date=args.session_date or today.isoformat(),

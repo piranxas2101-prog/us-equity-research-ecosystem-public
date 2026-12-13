@@ -24,6 +24,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import time
 from typing import Any, Callable
@@ -52,6 +53,31 @@ def nightly_day_from_clock(now: datetime | None = None) -> date:
     before the next New York noon, so twelve hours back lands on the evening it started. Taken from the clock, not
     from the run pointer, which still names the previous run when tonight's did not start (review 2026-11-16)."""
     return ny_today((now or datetime.now(NEW_YORK)).astimezone(NEW_YORK) - timedelta(hours=12))
+
+
+def _parse_moment(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def nightly_day(root: Path, now: datetime | None = None) -> date:
+    """The New York date of the nightly behind this after-nightly pass (code review 2026-12-13, Y1). A run that ended
+    (completed or failed) and started after the last after-nightly pass finished is the one this pass follows: its
+    start date, however long it ran (full_research_20261206_004405 ran 20.5 h and the clock named the wrong day).
+    Otherwise the clock, which keeps the 2026-11-16 case of a pointer still naming an older run."""
+    clock_day = nightly_day_from_clock(now)
+    pointer = jarvis_health.read_json(root / jarvis_health.POINTER) or {}
+    state = jarvis_health.read_json(root / "data" / "jarvis" / "pass_state.json") or {}
+    last = state.get("after-nightly")
+    started = _parse_moment(pointer.get("started_at"))
+    finished = _parse_moment(last.get("finished_at")) if isinstance(last, dict) else None
+    final = str(pointer.get("status") or "") in (jarvis_health.OK_RUN | jarvis_health.FAILED_RUN)
+    if not final or started is None or finished is None or started <= finished:
+        return clock_day
+    return started.astimezone(NEW_YORK).date()
 
 
 def expected_nightly_day(kind: str, day: date) -> date:
@@ -105,11 +131,13 @@ def _guard(part: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 
 
 def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
-            since: Callable[[str], int]) -> tuple[dict[str, Any], list[jarvis_state.Proposal]]:
+            since: Callable[[str], int], runner: Callable[..., Any] = subprocess.run,
+            clock: Callable[[], float] = time.time) -> tuple[dict[str, Any], list[jarvis_state.Proposal]]:
     proposals: list[jarvis_state.Proposal] = []
 
     def part() -> dict[str, Any]:
         results = []
+        due_checks = []
         for check in jarvis_checks.load_registry(root / "jarvis_checks.json"):
             # a missed week is made up on the next nightly pass, never in the afternoon's (owner 2026-12-13)
             overdue = kind == "after-nightly" and jarvis_checks.weekly_overdue(check, root=root)
@@ -118,7 +146,13 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
                                        weekly_overdue=overdue)
             if not due or jarvis_checks.is_done(check, root=root):
                 continue
-            result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline)
+            due_checks.append(check)
+        # code review 2026-12-13 (Y2b): the due weekly checks first - the every-pass producers alone use about the
+        # whole 600 s budget and run again next pass, the weekly ones would wait another week
+        due_checks.sort(key=lambda check: (check.get("due") or {}).get("kind") != "weekly")
+        for check in due_checks:
+            result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline, runner=runner,
+                                             clock=clock)
             results.append(result)
             proposal = jarvis_checks.check_proposal(result, check)
             if proposal is not None:
@@ -376,11 +410,15 @@ def morning_session_day(now: datetime | None = None) -> date:
     return (now or datetime.now(athens)).astimezone(athens).date()
 
 
-def run_debate_morning(root: Path, day: date) -> None:
+def run_debate_morning(root: Path, day: date, now: datetime | None = None) -> None:
     """The debate on every trade the traders proposed for today, after the nightly run (owner 2026-11-18: prepare
-    the day in the morning, never during the session). Its own failure stays its own."""
+    the day in the morning, never during the session). Its own failure stays its own. Past the morning stop it is not
+    called at all (code review 2026-12-13, Y3: it would start Ollama during the session)."""
     import debate_shadow
 
+    if debate_shadow.past_morning_stop(now or datetime.now(NEW_YORK)):
+        print("DEBATE past morning stop; nothing judged")
+        return
     try:
         debate_shadow.main(["run", "--root", str(root), "--session-date", day.isoformat(), "--morning"])
     except Exception as exc:  # noqa: BLE001 - the Jarvis pass is already written
@@ -519,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.today is not None:
         day = args.today
     elif args.kind == "after-nightly":
-        day = nightly_day_from_clock()
+        day = nightly_day(root)
     else:
         day = ny_today()
     keep_awake(True)

@@ -129,5 +129,35 @@ class MaterialEvidenceTests(ProposalStoreTests):
         self.assertEqual(open_ids, [b])
 
 
+class WithdrawnDecisionTests(unittest.TestCase):
+    """Code review 2026-12-13 (M2): a yes on a withdrawn proposal is refused; its verdict no longer stands."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = connect(Path(self.tmp.name) / "data" / "jarvis" / "proposals.sqlite3")
+
+    def tearDown(self) -> None:
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_yes_on_a_withdrawn_proposal_raises_and_changes_nothing(self):
+        from jarvis_state import withdraw_stale
+
+        pid, _ = upsert_proposal(self.conn, P, session_date="2026-11-16")
+        self.assertEqual(withdraw_stale(self.conn, source=P.source, seen=None, ready=set(), session_date="2026-11-17"),
+                         [pid])
+        with self.assertRaises(ValueError):
+            decide(self.conn, pid, "yes", note="", session_date="2026-11-17")
+        state = self.conn.execute("SELECT state FROM proposals WHERE proposal_id=?", (pid,)).fetchone()[0]
+        self.assertEqual(state, "withdrawn")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 0)
+
+    def test_a_decided_proposal_can_still_be_decided_again(self):
+        pid, _ = upsert_proposal(self.conn, P, session_date="2026-11-16")
+        decide(self.conn, pid, "yes", note="", session_date="2026-11-16")
+        self.assertEqual(decide(self.conn, pid, "no", note="", session_date="2026-11-17")["state"], "declined")
+        self.assertEqual(decide(self.conn, pid, "later", note="", session_date="2026-11-17")["state"], "later")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -62,5 +62,54 @@ class WeeklyOrderTests(unittest.TestCase):
         self.assertEqual(self.calls, ["exit_lab.py"])
 
 
+def check(cid: str, kind: str, producer: str, timeout: int) -> dict:
+    return {"id": cid, "due": {"kind": kind}, "producer": producer, "timeout_seconds": timeout,
+            "output": f"output/{cid}.json", "verdict_path": "verdict", "waiting_values": ["learning"]}
+
+
+class WeeklyOrderByCostTests(unittest.TestCase):
+    """Code review 2026-12-13 (A2b): the cheap weekly ones first (agents, petros, giannis, 300 s), then babis
+    (1200 s), then exit_lab_horizon, then the rest in registry order."""
+
+    REGISTRY = [check("period_experiments_p1", "every_pass", "period_experiments", 600),
+                check("exit_lab_horizon", "every_pass", "exit_lab_horizon", 600),
+                check("agents_weekly_review", "weekly", "agent_reviews", 300),
+                check("babis_weekly_review", "weekly", "babis_review", 1200),
+                check("petros_weekly_review", "weekly", "petros_review", 300),
+                check("giannis_weekly_review", "weekly", "giannis_review", 300)]
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "jarvis_checks.json").write_text(json.dumps({"checks": self.REGISTRY}), encoding="utf-8")
+        week_ago = time.time() - 7 * 86400
+        for item in self.REGISTRY:
+            path = self.root / item["output"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"verdict": "learning"}), encoding="utf-8")
+            os.utime(path, (week_ago, week_ago))
+        self.calls: list[str] = []
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def runner(self, args, **_kwargs):
+        self.calls.append(args[1])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def order(self, kind: str) -> list[str]:
+        section, _ = jarvis._checks(self.root, kind=kind, day=SATURDAY, python="py", deadline=10_000.0,
+                                    since=lambda _: 0, runner=self.runner, clock=lambda: 0.0)
+        return [r["id"] for r in section["results"]]
+
+    def test_saturday_order(self):
+        self.assertEqual(self.order("after-nightly"),
+                         ["agents_weekly_review", "petros_weekly_review", "giannis_weekly_review",
+                          "babis_weekly_review", "exit_lab_horizon", "period_experiments_p1"])
+
+    def test_no_due_weekly_keeps_registry_order(self):
+        self.assertEqual(self.order("after-session"), ["period_experiments_p1", "exit_lab_horizon"])
+
+
 if __name__ == "__main__":
     unittest.main()

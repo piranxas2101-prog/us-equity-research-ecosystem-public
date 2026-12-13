@@ -130,6 +130,16 @@ def _guard(part: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         return {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
 
 
+def _is_weekly(check: dict[str, Any]) -> bool:
+    return (check.get("due") or {}).get("kind") == "weekly"
+
+
+def _weekly_first(check: dict[str, Any]) -> tuple[int, float]:
+    if _is_weekly(check):
+        return 0, float(check.get("timeout_seconds") or 300)
+    return (1, 0.0) if check.get("id") == "exit_lab_horizon" else (2, 0.0)
+
+
 def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
             since: Callable[[str], int], runner: Callable[..., Any] = subprocess.run,
             clock: Callable[[], float] = time.time) -> tuple[dict[str, Any], list[jarvis_state.Proposal]]:
@@ -147,9 +157,12 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
             if not due or jarvis_checks.is_done(check, root=root):
                 continue
             due_checks.append(check)
-        # code review 2026-12-13 (Y2b): the due weekly checks first - the every-pass producers alone use about the
-        # whole 600 s budget and run again next pass, the weekly ones would wait another week
-        due_checks.sort(key=lambda check: (check.get("due") or {}).get("kind") != "weekly")
+        # code review 2026-12-13 (Y2b): the due weekly checks first, the cheapest first (agents, petros, giannis
+        # 300 s, then babis 1200 s), then exit_lab_horizon, then the rest in registry order - the every-pass producers
+        # alone use about the whole 600 s budget and run again next pass, the weekly ones would wait another week.
+        # Without a due weekly check the registry order stays.
+        if any(_is_weekly(check) for check in due_checks):
+            due_checks.sort(key=_weekly_first)
         for check in due_checks:
             result = jarvis_checks.run_check(check, root=root, python=python, deadline=deadline, runner=runner,
                                              clock=clock)

@@ -359,14 +359,19 @@
     },
     {
       "id": "periklis_after_p1",
-      "title": "Periklis από 21/12: διορθώσεις του ελέγχου της 12/12 (trade plan, confidence, catalyst lens, αυστηρότερο μέγεθος, filter_shadow): συγχώνευση του κλαδιού claude/periklis-review-after-p1 (a812433) στο main, μαζί με το Claude, τελείωσε η P1· η ενότητα 37 του κλαδιού θέλει νέο αριθμό (η 37 και η 38 είναι ήδη στο main)",
+      "title": "Periklis από 21/12: διορθώσεις του ελέγχου της 12/12 (trade plan, confidence, catalyst lens, αυστηρότερο μέγεθος, filter_shadow): συγχώνευση του κλαδιού claude/periklis-review-after-p1 στο main, μαζί με το Claude, τελείωσε η P1· η ενότητα του κλαδιού έγινε 39",
       "rules_review": "docs/agent_reviews/2026-12-12/periklis.md (owner 2026-12-12)",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"
       },
       "producer": null,
-      "output": null
+      "output": null,
+      "done_when": {
+        "file": "jarvis_checks.json",
+        "path": "merged_branches",
+        "contains": "claude/periklis-review-after-p1"
+      }
     },
     {
       "id": "yankos_unreviewed_strategies",

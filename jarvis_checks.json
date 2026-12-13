@@ -178,6 +178,27 @@
       "change": "Ετυμηγορία της πύλης του Petros από το v2 απέναντι στη σημερινή (κρίση μία φορά): αν διάλεξε καλύτερα, συζήτηση για να γίνει η πραγματική πύλη (με tests, μετά την περίοδο μέτρησης· ο φάκελος της θεμελιώδους έρευνας είναι στο release manifest)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "petros_gate_candidate_shadow",
+      "title": "Η πύλη του Petros μόνο με candidate, δίπλα στη σημερινή (shadow)",
+      "rules_review": "section 39",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "petros_gate_candidate",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/petros_gate_candidate_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "candidates only did better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία της πύλης του Petros μόνο με candidate (κρίση μία φορά): αν τα candidate πήγαν σαφώς καλύτερα από τα manual_review, συζήτηση για να μπει στην πραγματική πύλη (με tests, μετά την περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
+    },
+    {
       "id": "trader_v2_shadow",
       "title": "Τα υποψήφια των traders με το Giannis v2: short σε χαμηλό v2 (shadow)",
       "rules_review": "section 22",

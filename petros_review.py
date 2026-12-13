@@ -69,9 +69,11 @@ def _own(evaluation: dict[str, Any] | None, history: list[dict[str, Any]]) -> di
 
 
 def build(evaluation: dict[str, Any] | None, *, gate_v2: dict[str, Any] | None, lab: dict[str, Any] | None,
-          model: dict[str, Any] | None, history: list[dict[str, Any]], today: date) -> dict[str, Any]:
+          model: dict[str, Any] | None, history: list[dict[str, Any]], today: date,
+          gate_candidate: dict[str, Any] | None = None) -> dict[str, Any]:
     import jarvis_models
     import petros_gate_v2
+    import petros_gate_candidate
 
     own = _own(evaluation, history)
     petros_lab = ((lab or {}).get("giannis") or {}).get("petros") or {}
@@ -87,11 +89,18 @@ def build(evaluation: dict[str, Any] | None, *, gate_v2: dict[str, Any] | None, 
          "five_year_spread_pct": ((petros_lab.get("gate_pass_vs_blocked") or {}).get("60") or {}).get("spread_pct")},
         {"name": "dcf", "title": "η αποτίμησή μου (DCF) στα πέντε χρόνια",
          "five_year": (petros_lab.get("dcf_upside") or {}).get("verdict")},
+        {"name": "gate_candidate", "title": "πύλη μόνο με candidate", "verdict": (gate_candidate or {}).get("verdict"),
+         "sessions": (gate_candidate or {}).get("sessions")},
     ]
     would_adopt = []
     if (gate_v2 or {}).get("verdict") == petros_gate_v2.PASSED:
         would_adopt.append({"shadow": "petros_gate_v2", "evidence": (gate_v2 or {}).get("judged"),
                             "change": "let through the v2 gate's names instead of candidate/manual_review",
+                            "status": "rehearsal: written, nothing reads it; live only with Claude and the owner's "
+                                      "yes after P1"})
+    if (gate_candidate or {}).get("verdict") == petros_gate_candidate.PASSED:
+        would_adopt.append({"shadow": "petros_gate_candidate", "evidence": (gate_candidate or {}).get("judged"),
+                            "change": "let through only the candidate names, not manual_review",
                             "status": "rehearsal: written, nothing reads it; live only with Claude and the owner's "
                                       "yes after P1"})
     critique = []
@@ -137,6 +146,8 @@ def render(review: dict[str, Any]) -> str:
               f"- Πύλη από το Giannis v2 (το τεστ της, μία φορά): {v(s['gate_v2']['verdict'])} · συνεδρίες "
               f"{v(s['gate_v2']['sessions'])} · περνά το v2 {v(s['gate_v2']['v2_pass_mean'])} · περνά η σημερινή "
               f"{v(s['gate_v2']['live_pass_mean'])}.",
+              f"- Πύλη μόνο με candidate (ένα τεστ, μία φορά): {v(s['gate_candidate']['verdict'])} · συνεδρίες "
+              f"{v(s['gate_candidate']['sessions'])}.",
               f"- Μοντέλο θεμελιωδών: AUC {v(s['model']['roc_auc'])} (όριο {v(s['model'].get('floor'))}: {v(s['model']['meets_floor'])}).",
               f"- Πέντε χρόνια: η πύλη μου περνά έναντι μπλοκάρει {v(s['gate']['five_year_spread_pct'])}% · η DCF μου "
               f"{v(s['dcf']['five_year'])}.", "", "## Τι θα έπαιρνα (πρόβα: γράφεται, δεν το διαβάζει τίποτα)", ""]
@@ -156,6 +167,7 @@ def run(root: Path, *, today: date | None = None, write: bool = True) -> dict[st
     history.sort(key=lambda h: h.get("date") or "", reverse=True)
     review = build(read(root / "output" / "outcome_evaluation_latest.json"),
                    gate_v2=read(root / "output" / "strategy_lab" / "petros_gate_v2_latest.json"),
+                   gate_candidate=read(root / "output" / "strategy_lab" / "petros_gate_candidate_latest.json"),
                    lab=read(root / "output" / "strategy_lab" / "fundamental_rules_latest.json"),
                    model=read(root / "models" / "petros_model_fundamental_only.json"), history=history, today=today)
     if write:

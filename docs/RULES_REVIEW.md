@@ -1650,3 +1650,49 @@ anything followable; they only make the measurement say what following would do.
   `trader_advice.py` would let a trader follow such a lesson does not apply to these.
 
 Tests: `tests/test_trader_advice.py`, `tests/test_sokratis_suggestions.py`.
+
+## 39. Owner's request, 2026-12-14: Petros's gate variants and the second DCF, in shadow
+
+(«καντα», on proposals 4 and 5 of `docs/agent_reviews/2026-12-12/petros.md`.) Research only: no verdict, readiness,
+threshold or order changes, and no release-manifest file is touched.
+
+**The gate: one variant of the three is measured** (`petros_gate_candidate.py`, Jarvis check
+`petros_gate_candidate_shadow`). Counting the names before any test showed that two of the proposals are almost empty:
+- *A positive free cash flow*: 0-7 names a night out of about 370 pass today's gate without one.
+- *No `manual_review` with Medium risk*: 3 names in about 17,800 passes. Giannis's score already keeps Medium risk
+  below 6.25.
+- The evidence quoted for them (+2.05 for a positive free cash flow, -0.61 for Medium risk) compares all of Petros's
+  names, mostly ones the gate already blocks. It says nothing about the names that pass. The report is corrected.
+
+So only *candidates only, no `manual_review`* is tested. Pre-registered before any counted session, with the sizes
+chosen on the number of names, not on returns:
+- Entry sessions from 2026-12-15. Mean 10-session excess over SPY of the candidates the gate passes minus the
+  manual_reviews it passes. A session needs 5 and 30 names.
+- Judged once, at 60 sessions with whole windows: the difference at least 0.5 points with its 95% block interval above
+  0. Deadline 2027-04-30.
+- The autumn that chose it: +0.96 [-0.13, +2.07] over 44 sessions. Shown, never counted.
+- If it were ever adopted, the traders would see about 10-25 names a night instead of about 370.
+
+**The second DCF** (`dcf_v2.py`). Today's DCF discounts every company at 11%. Its WACC is never computed: no live row
+carries a beta or a risk-free rate (0 of 915 valuations on 2026-12-13). The second one changes four things: a discount
+from the company's WACC (Dimson beta, held within 7-15%), the mean of two to three years of free cash flow, diluted
+shares, and mid-year flows. The risk-free rate is a policy constant (4.25%), not an observation. Pre-registered before
+the first run, on the five-year month starts and on the companies both valuations cover: at 60 sessions its rank IC
+must exceed today's with the 95% interval of the difference above 0, and it must pass the lab's own gate. Only then is
+a nightly shadow built.
+
+**Result (2026-12-14): no clear gain, so no nightly shadow and the DCF stays as it is.** 46,484 observations covered by
+both, 2021-11 to 2026-12; rank IC of the new one against today's:
+
+| sessions | new | today's | difference [95%] | only the WACC changed |
+|---|---:|---:|---|---|
+| 20 | +0.003 | +0.013 | -0.011 [-0.030, +0.005] | -0.011 [-0.024, -0.001] |
+| 60 (the test) | +0.006 | +0.020 | -0.015 [-0.042, +0.008] | -0.018 [-0.033, -0.004] |
+| 120 | +0.004 | +0.031 | -0.027 [-0.053, -0.007] | -0.024 [-0.038, -0.012] |
+
+A discount by beta makes the order worse: it gives low-beta companies the higher values. On these companies today's
+DCF has no proven edge either (IC +0.020, t 1.1 at 60). Finding 2 of the review (one discount for all) is therefore a
+weakness of the valuation as a price, not a cause of its weak ordering. The proposal is closed; trying other bounds or
+another risk-free rate on the same five years would be fitting them.
+
+Tests: `tests/test_petros_gate_candidate.py`, `tests/test_dcf_v2.py`.

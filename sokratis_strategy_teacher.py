@@ -942,7 +942,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
                                  f"in shadow since {item.get('shadow_since')}")
                     continue
                 lines.append(f"- {trader} | shadow lesson | {item.get('proposed_change')} | {item.get('verdict')} "
-                             f"after {item.get('sessions_after')} sessions since {item.get('shadow_since')}"
+                             f"after {item['sessions_after'] if item.get('sessions_after') is not None else 'unknown'} sessions "
+                             f"since {item.get('shadow_since')}"
                              + (f" | {TAUGHT_ONLY_GR}" if item.get("taught_only") else ""))
             for item in view.get("waiting_lessons", []):
                 lines.append(f"- {trader} | waiting lesson (not measured yet, changes nothing) | "

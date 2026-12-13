@@ -69,6 +69,15 @@ class KeyLessonsTest(unittest.TestCase):
         self.assertIn("Confirmed in shadow after 10 trades since 2026-12-01: Avoid rsi2 longs.", text)
         self.assertNotIn("N/A sessions", text)
 
+    def test_a_shadow_lesson_with_unknown_sessions_says_unknown_not_none(self):
+        # code review 2026-12-13 (A12 remainder): the per-trader line printed "after None sessions"
+        paper = {"status": "ok", "traders": {"yankos": {"shadow_lessons": [
+            {"lesson_id": "s7", "proposed_change": "Hold the week.", "verdict": "pending",
+             "shadow_since": "2026-12-07", "sessions_after": None}]}}}
+        text = render_markdown({"paper_trade_lesson": paper, "skill_proposals": [], "change_proposals": []})
+        self.assertIn("yankos | shadow lesson | Hold the week. | pending after unknown sessions since 2026-12-07", text)
+        self.assertNotIn("None sessions", text)
+
     def test_advisory_only(self):
         self.assertTrue(build_key_lessons({}, {}, {})["authority"].startswith("advisory_only"))
 

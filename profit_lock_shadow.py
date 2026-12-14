@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+import flip_shadow as fs
 import holding_shadow as hs
 import reentry_shadow as rs
 import shadow_verdict_lock as vl
@@ -108,7 +109,10 @@ def _compare(event: dict[str, Any], spy: pd.DataFrame | None, exit_field: str) -
     """Fill ``exit_minus_held_pct`` (excess over SPY), or leave it unknown."""
     held, exit_pct = event.get("held_pct"), event.get("exit_pct")
     base = _spy(spy, event.get("opened_session"), "Open")
-    at_exit = _spy(spy, event.get("exit_session"), exit_field)
+    # a close that filled a later session filled at its open: SPY from there, the session the position really left in
+    # (``exit_session``, the registered day the arms count by, stays the decision's)
+    late = event.get("fill_session")
+    at_exit = _spy(spy, late, "Open") if late else _spy(spy, event.get("exit_session"), exit_field)
     at_end = _spy(spy, event.get("held_exit_date"), "Close")
     sign = 1.0 if event.get("direction") == "long" else -1.0
     if None in (held, exit_pct, base, at_exit, at_end) or not base:
@@ -149,6 +153,7 @@ def live_events(cases: list[dict[str, Any]], frames: Frames, fills: dict[str, fl
         profit_atr = round(decided / atr, 3) if decided is not None and atr and atr > 0 else None
         event = {**_base(p, entry, atr), "exit_reason": reason, "exit_session": rs._session(p.get("closed_at")),
                  "exit_pct": exit_pct, "exit_basis": basis, "profit_atr": profit_atr, "status": "known",
+                 "fill_session": p.get("filled_session"),
                  "arm": LIVE_EXITS[reason] if profit_atr is not None and profit_atr >= PROFIT_ATR else None}
         held, mature = _held_on(p, frames(str(p.get("symbol") or "")), entry, atr)
         event.update(held_pct=held["result_pct"] if held else None, held_exit=held["exit"] if held else None,
@@ -415,8 +420,9 @@ def render(result: dict[str, Any]) -> str:
 
 
 def run(root: Path, frames: Frames, margin_pct: float, *, fills: dict[str, float | None] | None = None,
-        board_for: BoardFor | None = None, write: bool = True) -> dict[str, Any]:
+        board_for: BoardFor | None = None, write: bool = True, late: dict[str, str] | None = None) -> dict[str, Any]:
     cases = ss.positions(root / "data" / "paper_positions.json", root / "data" / "paper_positions_closed.jsonl")
+    cases = fs.mark_late(cases, late)
     spy = frames("SPY")
     board_for = board_for or rs.board_reader(root / "output" / "runs", root / "cache" / "reentry_boards")
     quarter, counts = quarter_events(cases, frames, spy, board_for)
@@ -436,15 +442,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args(argv)
-    import flip_shadow as fs
     import paper_learning as pl
 
     db = args.root / "data" / "paper_learning.db"
     fills: dict[str, float | None] = {}
+    late: dict[str, str] = {}
     if db.is_file():
         with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:  # read-only
-            fills = fs.exit_fills(conn)
-    result = run(args.root, hs.store_frames(args.root / "data" / "price_history"), pl.MARGIN_PCT, fills=fills)
+            fills, late = fs.exit_fills(conn), fs.late_sessions(conn)
+    result = run(args.root, hs.store_frames(args.root / "data" / "price_history"), pl.MARGIN_PCT, fills=fills,
+                 late=late)
     print(json.dumps({arm: {"events": a["events"], "mature": a["all_mature"]["n"], "verdict": a["verdict"]}
                       for arm, a in result["arms"].items()}, ensure_ascii=False))
     return 0

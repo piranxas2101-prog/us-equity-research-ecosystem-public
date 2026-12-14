@@ -122,7 +122,7 @@ def events(cases: list[dict[str, Any]], frames: Frames, fills: dict[str, float |
             fill = _float(fills.get(str(p.get("exit_order_id") or "")))
             plpc = _float(p.get("exit_plpc"))
             level = fill if fill else (entry * (1 + plpc) if long else entry * (1 - plpc)) if plpc is not None else None
-            day = _session(p.get("closed_at"))
+            day = p.get("filled_session") or _session(p.get("closed_at"))  # a close that filled a later session
             if level and day:
                 out.append({**base, "family": "real", "stop_date": day, "level": round(level, 4),
                             "stop_result_pct": round((1 if long else -1) * (level / entry - 1) * 100, 3)})
@@ -413,8 +413,9 @@ def board_reader(runs_dir: Path, cache_dir: Path) -> BoardFor:
 
 def run(root: Path, frames: Frames, metrics: Callable[[list[dict[str, Any]]], dict[str, Any]], margin_pct: float, *,
         fills: dict[str, float | None] | None = None, board_for: BoardFor | None = None,
-        write: bool = True) -> dict[str, Any]:
+        write: bool = True, late: dict[str, str] | None = None) -> dict[str, Any]:
     cases = ss.positions(root / "data" / "paper_positions.json", root / "data" / "paper_positions_closed.jsonl")
+    cases = fs.mark_late(cases, late)
     spy = frames("SPY")
     shocks = te.market_shocks(spy) if spy is not None else {}
     board_for = board_for or board_reader(root / "output" / "runs", root / "cache" / "reentry_boards")
@@ -439,11 +440,12 @@ def main(argv: list[str] | None = None) -> int:
 
     db = args.root / "data" / "paper_learning.db"
     fills: dict[str, float | None] = {}
+    late: dict[str, str] = {}
     if db.is_file():
         with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:  # read-only
-            fills = fs.exit_fills(conn)
+            fills, late = fs.exit_fills(conn), fs.late_sessions(conn)
     result = run(args.root, hs.store_frames(args.root / "data" / "price_history"), pl.metrics, pl.MARGIN_PCT,
-                 fills=fills)
+                 fills=fills, late=late)
     print(json.dumps({"stops": {f: result["counts"][f]["stops"] for f in FAMILIES},
                       "registered": result["summary"][" · ".join(REGISTERED)]["known"], "verdict": result["verdict"]},
                      ensure_ascii=False))

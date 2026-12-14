@@ -35,7 +35,7 @@ def frames(seed: int = 1, sessions: int = 130, first: str = "2026-06-01"):
     rng = np.random.default_rng(seed)
     spy = 100 * np.cumprod(1 + rng.normal(0, 0.01, sessions))
     stock = 50 * np.cumprod(1 + 1.5 * (spy / np.r_[spy[0], spy[:-1]] - 1) + rng.normal(0.002, 0.003, sessions))
-    make = lambda c: pd.DataFrame({"Open": c, "High": c * 1.001, "Low": c * 0.999, "Close": c}, index=index)
+    make = lambda c: pd.DataFrame({"Open": c, "High": c * 1.001, "Low": c * 0.999, "Close": c}, index=index)  # noqa: E731
     return index, {"SPY": make(spy), "ABC": make(stock)}
 
 

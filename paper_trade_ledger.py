@@ -642,7 +642,7 @@ def attach_closing_orders(conn: sqlite3.Connection, out: Path, today: date) -> l
         if ids and ids != record.get("exit_order_ids"):
             record.update({"exit_order_ids": ids, "exit_order_id": ids[-1]})
             _rewrite(conn, record)
-        pending += [{"exit_order_id": i, "symbol": ticker, "session": record["session_date"]} for i in ids]
+        pending += [{"exit_order_id": i, "symbol": ticker, "session": ended.isoformat()} for i in ids]
     conn.commit()
     return pending
 
@@ -765,11 +765,29 @@ def apply_exit_fills(conn: sqlite3.Connection, closed_log: Path) -> int:
     return corrected
 
 
+def late_closes(conn: sqlite3.Connection) -> dict[str, tuple[float, str | None]]:
+    """Closing order that ended unfilled -> the real exit price and session of the position it was sent for, once
+    another order closed it. The registry's closed log keeps only the first order, so its readers look here."""
+    found: dict[str, tuple[float, str | None]] = {}
+    try:
+        rows = conn.execute("SELECT record_json FROM paper_trade_ledger WHERE kind='trade'").fetchall()
+    except sqlite3.OperationalError:  # no ledger yet: nothing closed late
+        return found
+    for (payload,) in rows:
+        record = json.loads(payload)
+        if record.get("result_basis") == "fill" and record.get("exit_price"):
+            for order_id in record.get("exit_order_ids") or []:
+                if order_id != record.get("exit_order_id"):
+                    found[str(order_id)] = (record["exit_price"], record.get("exit_session"))
+    return found
+
+
 def exit_fill_summary(conn: sqlite3.Connection, closed_log: Path) -> dict[str, Any]:
     """The result at the decision against the result at the real fill, overall and by exit rule. Negative difference:
     the fill was worse than the decision showed. An exit without a fill, entry price or % is counted, never averaged."""
     _ensure_fill_table(conn)
     fills = {r[0]: r for r in conn.execute("SELECT exit_order_id, status, filled_avg_price FROM paper_exit_fills")}
+    fills.update({i: (i, "filled", price) for i, (price, _) in late_closes(conn).items()})
     groups: dict[str, list[tuple[float, float]]] = {}
     pending = not_filled = no_comparison = 0
     for row in _closed_rows(closed_log):

@@ -59,9 +59,10 @@ def exit_fills(root: Path) -> dict[str, float | None]:
         return {}
 
 
-def ledger_exits(root: Path, session: date) -> dict[tuple[str, str], dict[str, Any]]:
-    """(agent, ticker) -> the session's trade as the ledger has it at its fill: the
-    close may have filled at the next open, by an order this report's own row does not carry (2026-12-11)."""
+def ledger_exits(root: Path, session: date) -> dict[Any, dict[str, Any]]:
+    """Closing order, or (agent, ticker) for the session's own trades -> the trade as the ledger has it at its fill: the
+    close may have filled at the next open, by an order this report's row does not carry (2026-12-11), or may have
+    been rejected and sent again the next day (2026-12-03)."""
     path = root / "data" / "paper_learning.db"
     if not path.is_file():
         return {}
@@ -69,13 +70,15 @@ def ledger_exits(root: Path, session: date) -> dict[tuple[str, str], dict[str, A
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
         try:
             records = [json.loads(r[0]) for r in conn.execute(
-                "SELECT record_json FROM paper_trade_ledger WHERE kind='trade' AND session_date=?", (session.isoformat(),))]
+                "SELECT record_json FROM paper_trade_ledger WHERE kind='trade'")]
         finally:
             conn.close()
     except (sqlite3.Error, ValueError):
         return {}
-    return {(str(r.get("agent")), str(r.get("ticker"))): r for r in records
-            if r.get("result_basis") == "fill" and r.get("exit_order_id") and r.get("exit_price")}
+    records = [r for r in records if r.get("result_basis") == "fill" and r.get("exit_order_id") and r.get("exit_price")]
+    return {**{str(i): r for r in records for i in r.get("exit_order_ids") or []},
+            **{(str(r.get("agent")), str(r.get("ticker"))): r for r in records
+               if r.get("session_date") == session.isoformat()}}
 
 
 def _registry_entries(root: Path) -> dict[str, float]:
@@ -142,9 +145,9 @@ def refresh_closed(root: Path, today: date) -> dict[str, Any] | None:
         return None  # written before the rule: its rows do not carry what the correction needs
     fills = exit_fills(root)
     for c in closes:
-        known = exits.get((str(c.get("agent")), str(c.get("ticker"))))
         own = c.get("exit_order_id")
-        if known and not fills.get(str(own or "")) and (not own or own in (known.get("exit_order_ids") or [])):
+        known = exits.get(str(own)) if own else exits.get((str(c.get("agent")), str(c.get("ticker"))))
+        if known and not fills.get(str(own or "")):
             c["exit_order_id"] = known["exit_order_id"]
             fills[str(known["exit_order_id"])] = known["exit_price"]
     apply_fills(closes, fills, report.get("spy_open_to_close_pct"))

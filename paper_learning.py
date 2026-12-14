@@ -1213,7 +1213,7 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
         hs.attach(conn, records)
         # owner 2026-11-07: the opposite position after a direction flip, measured only (its own report)
         flip = fs.run(root, conn, everything, frames, metrics, MARGIN_PCT, write=write_lessons)
-        fills = fs.exit_fills(conn)
+        fills, late = fs.exit_fills(conn), fs.late_sessions(conn)
     # owner 2026-11-09: candidates with a material headline before the open, against the rest (measured only)
     news = nw.run_shadow(root, records, metrics, MARGIN_PCT, write=write_lessons)
     # owner 2026-11-09 (the NVDA short): a gap already in the trade's direction, and one trader on both sides of a stock;
@@ -1222,9 +1222,9 @@ def run_evaluation(root: Path, *, since: date | None = None, until: date | None 
     # owner 2026-11-15: the held positions' stop, the live widening one against the class-wide one (measured only)
     stops = ss.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons)
     # owner 2026-12-02 (F4 yes, his note): buying back after a held position's stop (measured only; Sokratis teaches it)
-    reentry = rs.run(root, frames, metrics, MARGIN_PCT, fills=fills, write=write_lessons)
+    reentry = rs.run(root, frames, metrics, MARGIN_PCT, fills=fills, write=write_lessons, late=late)
     # owner 2026-12-04: the direction change as a second guard of a held position's profit (measured only)
-    profit_lock = pls.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons)
+    profit_lock = pls.run(root, frames, MARGIN_PCT, fills=fills, write=write_lessons, late=late)
     lab_dir = root / "output" / "strategy_lab"
     lab = json.loads((lab_dir / "strategy_lab_latest.json").read_text(encoding="utf-8")) \
         if (lab_dir / "strategy_lab_latest.json").is_file() else {}

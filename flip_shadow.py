@@ -60,11 +60,30 @@ Frames = Callable[[str], "pd.DataFrame | None"]
 
 
 def exit_fills(conn: Any) -> dict[str, float | None]:
-    """The real fill of each closing order, as the ledger read it (no table yet: nothing known)."""
+    """The real fill of each closing order, as the ledger read it (no table yet: nothing known). An order that ended
+    unfilled stands for the one that closed its position later: the closed log knows only the first."""
     try:
-        return {str(r[0]): r[1] for r in conn.execute("SELECT exit_order_id, filled_avg_price FROM paper_exit_fills")}
+        fills = {str(r[0]): r[1] for r in conn.execute("SELECT exit_order_id, filled_avg_price FROM paper_exit_fills")}
     except Exception:  # noqa: BLE001 - sqlite3.Error or a connection without the table: the decision price stays, said
         return {}
+    return {**fills, **{i: price for i, (price, _) in _late(conn).items()}}
+
+
+def _late(conn: Any) -> dict[str, tuple[float, str | None]]:
+    import paper_trade_ledger as ledger
+
+    return ledger.late_closes(conn)
+
+
+def late_sessions(conn: Any) -> dict[str, str]:
+    """Closing order that ended unfilled -> the session its position really left in."""
+    return {i: session for i, (_, session) in _late(conn).items() if session}
+
+
+def mark_late(cases: list[dict[str, Any]], sessions: dict[str, str] | None) -> list[dict[str, Any]]:
+    """The closed positions with the session they really left in (``filled_session``) where it was a later one."""
+    return [{**c, "filled_session": sessions[str(c["exit_order_id"])]}
+            if sessions and str(c.get("exit_order_id") or "") in sessions else c for c in cases]
 
 
 def flips(closed_log: Path, fills: dict[str, float | None] | None = None) -> list[dict[str, Any]]:

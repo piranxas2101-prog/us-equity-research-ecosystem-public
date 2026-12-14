@@ -238,6 +238,80 @@ class PeriodExperimentsTests(unittest.TestCase):
 
     # ----- next periods (owner 2026-12-10, RULES_REVIEW section 25) -----
 
+    ENTRY = {"id": "C", "title": "c", "lesson_ids": [], "kind": "entry_vs_open", "lean": "worse"}
+
+    def entry_db(self, folder: str, records: list[dict], shadows: dict[str, tuple]) -> Path:
+        db = Path(folder) / "paper_learning.db"
+        conn = sqlite3.connect(db)
+        conn.execute("CREATE TABLE paper_trade_ledger (record_id TEXT, session_date TEXT, kind TEXT, record_json TEXT)")
+        conn.execute("CREATE TABLE paper_holding_shadows (record_id TEXT, holding_class TEXT, rule TEXT, result_pct REAL,"
+                     " spy_pct REAL, excess_pct REAL)")
+        for r in records:
+            conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?)", (r["id"], "2026-12-21", r["kind"], json.dumps(
+                {"ticker": r["id"], **CELL, "direction": r.get("direction", "long"), "entry_price": r.get("fill"),
+                 "miltos_confirmation": {"entry_mode": r.get("mode")}})))
+        for record_id, values in shadows.items():
+            conn.execute("INSERT INTO paper_holding_shadows VALUES (?,'week','fixed',?,?,?)", (record_id, *values))
+        conn.commit()
+        conn.close()
+        return db
+
+    def entry_rows(self, records: list[dict], shadows: dict[str, tuple], open_price: float | None = 100.0) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = pe.load_entry_rows(self.entry_db(tmp, records, shadows), WEEK, lambda ticker, day: open_price and (open_price, open_price - 3, open_price + 3))
+        return {r["record_id"]: r for r in rows}
+
+    def test_entry_vs_open_takes_no_cell(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps(config(self.ENTRY)), encoding="utf-8")
+            self.assertEqual(len(pe.load_config(path)["experiments"]), 1)
+            path.write_text(json.dumps(config({**self.ENTRY, **CELL})), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pe.load_config(path)
+
+    def test_miltos_is_judged_from_his_fill_to_the_same_exit(self) -> None:
+        rows = self.entry_rows([{"id": "L", "kind": "trade", "fill": 102.0}, {"id": "N", "kind": "approved_not_entered"},
+                                {"id": "S", "kind": "trade", "direction": "short", "fill": 98.0},
+                                {"id": "C", "kind": "shadow_candidate"},
+                                {"id": "O", "kind": "trade", "fill": 102.0, "mode": "open"}],
+                               {"L": (4.0, 1.0, 3.0), "N": (-1.0, 1.0, -2.0), "S": (4.0, -1.0, 3.0), "C": (1.0, 1.0, 0.0),
+                                "O": (4.0, 1.0, 3.0)})
+        self.assertEqual(set(rows), {"L", "N", "S"})  # an entry at the open was not Miltos's decision
+        self.assertEqual(rows["L"]["open_excess"], 3.0)
+        self.assertAlmostEqual(rows["L"]["miltos_excess"], (104 / 102 - 1) * 100 - 1, places=6)
+        self.assertAlmostEqual(rows["L"]["delay_pct"], 2.0, places=6)
+        self.assertAlmostEqual(rows["S"]["miltos_excess"], (1 - 96 / 98) * 100 - 1, places=6)
+        self.assertAlmostEqual(rows["S"]["delay_pct"], 2.0, places=6)  # a short filled lower is worse
+        self.assertEqual((rows["N"]["open_excess"], rows["N"]["miltos_excess"], rows["N"]["delay_pct"]), (-2.0, 0.0, None))
+
+    def test_an_unknown_fill_or_open_is_left_out(self) -> None:
+        known = {"L": (4.0, 1.0, 3.0)}
+        self.assertEqual(self.entry_rows([{"id": "L", "kind": "trade"}], known), {})
+        self.assertEqual(self.entry_rows([{"id": "L", "kind": "trade", "fill": 102.0}], known, open_price=None), {})
+        self.assertEqual(self.entry_rows([{"id": "L", "kind": "trade", "fill": 102.0}], {}), {})
+        self.assertEqual(pe.load_entry_rows(Path("none.db"), WEEK, lambda t, d: (1.0, 1.0, 1.0)), [])
+
+    def test_a_fill_on_another_price_basis_is_left_out(self) -> None:
+        # SNDK 2026-10-19: filled at 1406.41, the store (adjusted for a later split) opens at 169.88
+        known = {"L": (4.0, 1.0, 3.0)}
+        self.assertEqual(self.entry_rows([{"id": "L", "kind": "trade", "fill": 800.0}], known), {})
+        self.assertEqual(set(self.entry_rows([{"id": "L", "kind": "trade", "fill": 104.0}], known)), {"L"})  # 1% past the high
+
+    def test_entry_vs_open_is_judged_per_session(self) -> None:
+        entry = [{"session_date": f"2026-12-{d:02d}", **CELL, "open_excess": 1.0 + d % 2 / 10, "miltos_excess": 0.0,
+                  "delay_pct": 2.0 if d % 2 else None} for d in days(16)]
+        result = pe.judge(config(self.ENTRY), [], today=date(2026, 12, 30), start=date(2026, 12, 1),
+                          end=date(2026, 12, 18), entry_rows=entry)["experiments"][0]
+        self.assertEqual((result["verdict"], result["sessions"], result["side"]["delay_trades"]), ("passed", 16, 8))
+        self.assertAlmostEqual(result["mean_daily_difference_pct"], -1.05)
+        self.assertEqual(result["side"]["by_cell"][0]["candidates"], 16)
+
+    def test_p2_compares_miltos_with_the_open(self) -> None:
+        p2 = pe.period_configs(pe.load_config(ROOT / "period_experiments.json"))[1]
+        exp = {e["id"]: e for e in p2["experiments"]}["P2-C"]  # owner 2026-12-10 and 2026-12-14
+        self.assertEqual((exp["kind"], exp["lean"], exp["lesson_ids"]), ("entry_vs_open", "worse", []))
+
     P1_FROZEN = {"id": "P1", "start": "2026-11-23", "end": "2026-12-18", "judge_date": "2026-12-29"}
 
     def test_p1_block_unchanged_and_p2_registered(self) -> None:

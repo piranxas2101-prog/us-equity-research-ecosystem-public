@@ -100,6 +100,26 @@ def _annual_revenue(doc: dict[str, Any], end: str, today: date) -> dict[str, Any
     return None
 
 
+def _cash_and_flow(doc: dict[str, Any], today: date) -> tuple[dict[str, Any] | None, float | None, dict[str, Any] | None]:
+    """The twelve-month operating cash flow, the cash at the end of that same period and the filed flow that ends it;
+    (None, None, None) when the two periods cannot be matched (unknown, never mixed)."""
+    import sec_fundamental_ratios as sfr
+
+    concept = "NetCashProvidedByUsedInOperatingActivities"
+    built = sfr.flow(sfr._facts(doc, (concept,), today))
+    if not built or built["ttm"] is None or (today - built["end"]).days > MAX_INSTANT_AGE_DAYS:
+        return None, None, None
+    end = built["end"].isoformat()
+    cash = [row for row in _facts(doc, "CashAndCashEquivalentsAtCarryingValue") if not row.get("start")
+            and sfr._near(date.fromisoformat(row["end"]), built["end"]) and str(row.get("filed") or "") <= today.isoformat()]
+    flows = [row for row in _facts(doc, concept) if row.get("start") and row["end"] == end
+             and str(row.get("filed") or "") <= today.isoformat()]
+    if not cash or not flows:
+        return None, None, None
+    return (max(cash, key=lambda row: (row["end"], row.get("filed") or "")), built["ttm"],
+            max(flows, key=lambda row: (row.get("filed") or "", _days(row["start"], row["end"]))))
+
+
 def _kpi(value: Any, basis: str, facts: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
     return {"value": value, "unit": extra.pop("unit", "USD"), "basis": basis,
             "period_end": facts[0]["end"], "concepts": [fact["concept"] for fact in facts],
@@ -140,17 +160,18 @@ def sector_kpis(doc: dict[str, Any], sector: str, subcategory: str, today: date)
                 formula="ShareBasedCompensation / revenue, same fiscal year")
             used += [sbc[0], revenue]
     if (sector, subcategory) == ("healthcare", "therapeutics"):
-        cash = latest_instant(doc, "CashAndCashEquivalentsAtCarryingValue", today)
-        flow = annual_values(doc, "NetCashProvidedByUsedInOperatingActivities", today)
+        # owner 2026-12-14: cash and burn of one period, the burn of the last twelve months, as in fundamental_lab
+        cash, ttm, flow = _cash_and_flow(doc, today)
         if cash and flow:
-            burn = -flow[0]["val"]
-            context = ({"cash_usd": cash["val"], "annual_operating_cash_burn_usd": burn,
+            burn = -ttm
+            context = ({"cash_usd": cash["val"], "ttm_operating_cash_burn_usd": burn,
                         "runway_years": round(cash["val"] / burn, 2)} if burn > 0 else
-                       {"cash_usd": cash["val"], "operating_cash_flow_usd": flow[0]["val"], "runway_years": None,
+                       {"cash_usd": cash["val"], "operating_cash_flow_usd": ttm, "runway_years": None,
                         "note": "operating cash flow is positive: no burn"})
-            kpis["cash_runway_context"] = _kpi(context, "derived_calculation", [cash, flow[0]], unit="mixed",
-                                               formula="cash and equivalents / last fiscal year operating cash burn")
-            used += [cash, flow[0]]
+            kpis["cash_runway_context"] = _kpi(context, "derived_calculation", [cash, flow], unit="mixed",
+                                               formula="cash and equivalents / operating cash burn of the twelve months"
+                                                       " to the same date")
+            used += [cash, flow]
     return kpis, used
 
 

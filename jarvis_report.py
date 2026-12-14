@@ -16,6 +16,11 @@ DIAGNOSIS_GR = {"rate_limit": "όριο αιτήσεων παρόχου", "trace
                 "interrupted": "το run διακόπηκε"}
 
 
+def _base(item: dict[str, Any]) -> str:
+    rate = item.get("base_loss_rate_pct")
+    return "άγνωστο" if rate is None else f"{rate}%"
+
+
 def _steps_lines(section: dict[str, Any] | None, missing: str) -> list[str]:
     if not section:
         return [f"- άγνωστο: {missing}"]
@@ -81,7 +86,9 @@ def _learning_lines(section: dict[str, Any] | None) -> list[str]:
                      f"{rule['train']['n']} χαμένες, έλεγχος {rule['test']['losses']}/{rule['test']['n']}")
     for item in section.get("follow") or []:
         lines.append(f"- Παρακολούθηση {item['criterion_id']}: {item['verdict']} "
-                     f"({item.get('losses')}/{item.get('n')} χαμένες μετά το {item.get('shadow_since')})")
+                     f"({item.get('losses')}/{item.get('n')} χαμένες μετά το {item.get('shadow_since')}"
+                     f" · οι άλλες των ίδιων συνεδριών {_base(item)} · {item.get('sessions')}/"
+                     f"{item.get('minimum_sessions')} συνεδρίες)")
     if not lines:
         lines.append(f"- Τίποτα νέο ({section.get('sessions', 'άγνωστο')} συνεδρίες εξετάστηκαν).")
     return lines

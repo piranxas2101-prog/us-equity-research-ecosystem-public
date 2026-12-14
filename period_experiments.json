@@ -75,7 +75,7 @@
   ],
   "next_periods": [
     {
-      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30; P2-CB1 and P2-CB2 for controlled_breakout_swing long, also judged beta-adjusted, RULES_REVIEW section 28; owner 2026-12-11: P2-GF1 for gap_fade short, today's exit against holding the week, RULES_REVIEW section 32; owner 2026-12-12: P2-PR1 and P2-PR2 for pre_run_breakout_confirmation long, RULES_REVIEW section 36).",
+      "note": "Owner 2026-12-10 (RULES_REVIEW section 25, docs/MOMENTUM_12_1_REVIEW_2026-12.md): period P2, pre-registered while P1 runs; P1 above is unchanged. From 2026-12-21 momentum_12_1 long sends no order (paper_session.shadow_only_strategies); its candidates stay measured in shadow. Holm over every P2 test (owner 2026-12-10: P2-R1/R2 for rsi2_mean_reversion added before the start, RULES_REVIEW section 30; P2-CB1 and P2-CB2 for controlled_breakout_swing long, also judged beta-adjusted, RULES_REVIEW section 28; owner 2026-12-11: P2-GF1 for gap_fade short, today's exit against holding the week, RULES_REVIEW section 32; owner 2026-12-12: P2-PR1 and P2-PR2 for pre_run_breakout_confirmation long, RULES_REVIEW section 36; owner 2026-12-10 and 2026-12-14: P2-C, Miltos against the open, RULES_REVIEW section 41).",
       "period": {
         "id": "P2",
         "start": "2026-12-21",
@@ -202,6 +202,14 @@
           "tag": "own_squeeze", "value": "bottom_30pct",
           "lean": "better",
           "beta_adjusted": true
+        },
+        {
+          "id": "P2-C",
+          "title": "Είσοδος με επιβεβαίωση Miltos αντί για είσοδο στο άνοιγμα (όλες οι στρατηγικές που του μένουν)",
+          "note": "owner 2026-12-10 (docs/GAP_CONTINUATION_REVIEW_2026-12.md, docs/superpowers/plans/2026-12-10-p2-entry-timing.md) and 2026-12-14 (RULES_REVIEW section 41): every approval that reached Miltos; open = the week/fixed shadow, Miltos = the same window from his fill, 0 if he never entered. Openings sent at the open (section 33) are left out. In sample (agent review 2026-12-12): waiting cost 1.26 points a week (Holm p 0.0008), fills 1.74% above the open; against the 09:35 price the cost of the fill was 1.55%. Side measures (delay, per strategy) do not judge.",
+          "lesson_ids": [],
+          "kind": "entry_vs_open",
+          "lean": "worse"
         }
       ]
     }

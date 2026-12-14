@@ -189,10 +189,11 @@ def session_runs(runs_dir: Path, sessions: list[date], artifact: str) -> dict[da
 
 def archived_entries(runs_dir: Path, frames: Frames, artifact: str, carries: Callable[[dict[str, Any]], bool],
                      item: Callable[[dict[str, Any]], dict[str, Any]],
-                     last: int | None = None) -> list[tuple[str, list[dict[str, Any]]]]:
+                     last: int | None = None, since: date | None = None) -> list[tuple[str, list[dict[str, Any]]]]:
     """Per entry session (``session_runs``), every row of ``artifact`` in runs where some row ``carries`` the shadow:
     ``item(row)`` plus its ``HORIZON``-session excess over SPY (open to close). A row without bars for the whole window
-    has no excess (unknown, left out). ``last``: only the latest sessions whose window is stored. Shared by the shadows
+    has no excess (unknown, left out). ``last``: only the latest sessions whose window is stored; ``since``: only the
+    sessions from that day on (the earlier runs are not read). Shared by the shadows
     that rank the archived runs (giannis_v2, petros_gate_v2) and the weekend reviews."""
     import pandas as pd
 
@@ -202,6 +203,8 @@ def archived_entries(runs_dir: Path, frames: Frames, artifact: str, carries: Cal
     sessions = list(spy.index.date)
     latest = session_runs(runs_dir, sessions, artifact)
     stored = [s for s in sorted(latest) if sessions.index(s) + HORIZON - 1 < len(sessions)]
+    if since is not None:
+        latest = {s: path for s, path in latest.items() if s >= since}
     if last is not None:
         latest = {s: latest[s] for s in stored[-last:]}
     out = []

@@ -15,6 +15,11 @@ claims, on which candidates, with which measure and when it is judged. This modu
   ``hold_in_cell`` (owner 2026-11-18, E1a): the same candidates of the cell held two ways, the experiment's ``short``
   hold against its ``long`` one; a candidate counts only once both have matured. It may carry its own
   ``judge_date`` (a month hold matures 20 sessions after the period's last entry);
+* ``entry_vs_open`` (owner 2026-12-10 and 2026-12-14, P2-C): every approval that reached Miltos, over the same window two
+  ways - entered at the session's open, or as Miltos did: from his fill to the same exit, and 0 when he never entered
+  (no position). An opening sent at the open (``entry_mode`` open) was not his decision and is left out. A trade whose
+  fill or open price is unknown is left out, never 0, and so is a fill outside the stored day's range (a later split
+  adjusted the stored prices, not the fill). The open is a few minutes before the first possible order;
 * one-sided t-test on the daily differences in the lesson's direction, Holm correction over all experiments; m is
   always the number of experiments: an experiment not yet judged, or whose test is undefined, counts as p = 1;
 * before the judge date the verdict is ``collecting`` (numbers shown, nothing decided). After it: ``passed``,
@@ -46,7 +51,7 @@ import math
 from pathlib import Path
 import sqlite3
 import statistics
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
@@ -55,7 +60,9 @@ DB = ROOT / "data" / "paper_learning.db"
 OUT_JSON = ROOT / "output" / "paper_learning" / "period_experiments_latest.json"
 OUT_MD = ROOT / "output" / "paper_learning" / "period_experiments_latest.md"
 NEW_YORK = ZoneInfo("America/New_York")
-KINDS = {"cell_vs_book", "tag_in_cell", "hold_in_cell"}
+KINDS = {"cell_vs_book", "tag_in_cell", "hold_in_cell", "entry_vs_open"}
+Bars = Callable[[str, date], "tuple[float, float, float] | None"]  # a session's open, low and high
+FILL_TOLERANCE = 0.02
 UNKNOWN = {None, "", "unknown"}
 
 
@@ -121,6 +128,8 @@ def _check_period(config: dict[str, Any]) -> None:
             raise ValueError(f"experiment {exp['id']}: beta_adjusted must be true or false")
         if exp["kind"] == "tag_in_cell" and (not exp.get("tag") or exp.get("value") in UNKNOWN):
             raise ValueError(f"experiment {exp['id']}: tag_in_cell needs a tag and a known value")
+        if exp["kind"] == "entry_vs_open" and any(exp.get(k) for k in ("agent", "playbook", "direction", "beta_adjusted")):
+            raise ValueError(f"experiment {exp['id']}: entry_vs_open covers every strategy and is not beta-adjusted")
         if exp["kind"] == "hold_in_cell":
             short, long = exp.get("short") or {}, exp.get("long") or {}
             if not all(m.get("holding_class") and m.get("rule") for m in (short, long)) or short == long:
@@ -176,6 +185,57 @@ def load_rows(db: Path, wanted: set[tuple[str, str]]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
+def load_entry_rows(db: Path, yardstick: tuple[str, str], bars: Bars) -> list[dict[str, Any]]:
+    """Every approval that reached Miltos with a matured yardstick hold (read-only): its excess over SPY entered at the
+    open and entered as Miltos did, and how much worse his fill was than the open."""
+    if not db.exists():
+        return []
+    with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as conn:
+        try:
+            rows = conn.execute("SELECT l.record_id, l.session_date, l.kind, l.record_json, h.result_pct, h.spy_pct,"
+                                " h.excess_pct FROM paper_trade_ledger l JOIN paper_holding_shadows h USING(record_id)"
+                                " WHERE h.holding_class = ? AND h.rule = ? AND l.kind IN ('trade', 'approved_not_entered')",
+                                yardstick).fetchall()
+        except sqlite3.OperationalError:  # tables not created yet
+            return []
+    out = []
+    for record_id, session, kind, record_json, result, spy, excess in rows:
+        record = json.loads(record_json)
+        if (record.get("miltos_confirmation") or {}).get("entry_mode") == "open" or None in (result, spy, excess):
+            continue
+        row = {"record_id": record_id, "session_date": str(session), "agent": record.get("agent"),
+               "playbook": record.get("playbook"), "direction": record.get("direction"), "open_excess": float(excess),
+               "miltos_excess": 0.0, "delay_pct": None}
+        if kind == "trade":
+            fill = record.get("entry_price")
+            bar = bars(str(record.get("ticker") or ""), date.fromisoformat(str(session)))
+            if not fill or not bar or not bar[0] or row["direction"] not in {"long", "short"}:
+                continue
+            start, low, high = bar
+            if not low * (1 - FILL_TOLERANCE) <= fill <= high * (1 + FILL_TOLERANCE):
+                continue
+            sign = 1.0 if row["direction"] == "long" else -1.0
+            leave = start * (1 + sign * result / 100)
+            row["miltos_excess"] = sign * (leave / fill - 1) * 100 - sign * spy
+            row["delay_pct"] = sign * (fill / start - 1) * 100
+        out.append(row)
+    return out
+
+
+def entry_side(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Side measures of ``entry_vs_open``: shown, never judged."""
+    delays = [r["delay_pct"] for r in rows if r.get("delay_pct") is not None]
+    cells: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        cells.setdefault((str(r["agent"]), str(r["playbook"]), str(r["direction"])), []).append(r)
+    return {"delay_trades": len(delays), "delay_mean_pct": round(statistics.fmean(delays), 3) if delays else None,
+            "delay_median_pct": round(statistics.median(delays), 3) if delays else None,
+            "by_cell": [{"agent": a, "playbook": p, "direction": d, "candidates": len(items),
+                         "open_mean_pct": round(statistics.fmean(r["open_excess"] for r in items), 3),
+                         "miltos_mean_pct": round(statistics.fmean(r["miltos_excess"] for r in items), 3)}
+                        for (a, p, d), items in sorted(cells.items(), key=lambda c: (-len(c[1]), c[0]))]}
+
+
 def in_cell(row: dict[str, Any], exp: dict[str, Any]) -> bool:
     return all(row.get(k) == exp[k] for k in ("agent", "playbook", "direction"))
 
@@ -189,6 +249,9 @@ def groups(rows: list[dict[str, Any]], exp: dict[str, Any], yardstick: tuple[str
            beta: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(the lesson's group, the comparison group), each row with ``excess_pct`` on the measure that applies
     (beta-adjusted with ``beta``)."""
+    if exp["kind"] == "entry_vs_open":  # the same approvals, as Miltos entered them against the open
+        return ([{**r, "excess_pct": r["miltos_excess"]} for r in rows],
+                [{**r, "excess_pct": r["open_excess"]} for r in rows])
     if exp["kind"] == "hold_in_cell":
         short, long = measure(exp["short"]), measure(exp["long"])
         field = "beta_holds" if beta else "holds"
@@ -250,14 +313,15 @@ def not_started(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, start: date, end: date,
-          baseline: bool = False) -> dict[str, Any]:
+          baseline: bool = False, entry_rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     window = [r for r in rows if start.isoformat() <= r["session_date"] <= end.isoformat()]
+    entries = [r for r in entry_rows or [] if start.isoformat() <= r["session_date"] <= end.isoformat()]
     judge_date = date.fromisoformat(config["period"]["judge_date"])
     final = not baseline and today >= judge_date
     yardstick = measure(config["yardstick"])
     results, raw, beta_raw = [], {}, {}
     for exp in config["experiments"]:
-        inside, rest = groups(window, exp, yardstick)
+        inside, rest = groups(entries if exp["kind"] == "entry_vs_open" else window, exp, yardstick)
         diffs = daily_differences(inside, rest)
         values = [d for _, d in diffs]
         own_judge = date.fromisoformat(exp.get("judge_date") or config["period"]["judge_date"])
@@ -270,6 +334,8 @@ def judge(config: dict[str, Any], rows: list[dict[str, Any]], *, today: date, st
                         "mean_daily_difference_pct": round(statistics.fmean(values), 3) if values else None,
                         "days_in_lesson_direction": sum(1 for d in values if (d < 0) == (exp["lean"] == "worse")),
                         "p_one_sided": None if p_value is None else round(p_value, 6)})
+        if exp["kind"] == "entry_vs_open":
+            results[-1]["side"] = entry_side(entries)
         if exp.get("beta_adjusted"):
             b_inside, b_rest = groups(window, exp, yardstick, beta=True)
             b_values = [d for _, d in daily_differences(b_inside, b_rest)]
@@ -337,8 +403,31 @@ def markdown(result: dict[str, Any]) -> str:
                   "| Πείραμα | Συνεδρίες | Μέση διαφορά/μέρα | p | p Holm |", "|---|---:|---:|---:|---:|"]
         lines += [f"| {e['id']} | {e['beta']['sessions']} | {e['beta']['mean_daily_difference_pct']} | "
                   f"{e['beta']['p_one_sided']} | {e['beta']['p_holm']} |" for e in flagged]
+    for e in (e for e in result["experiments"] if e.get("side")):
+        side = e["side"]
+        lines += ["", f"{e['id']}, για ενημέρωση: ο Miltos γέμισε {side['delay_mean_pct']}% χειρότερα από το άνοιγμα "
+                      f"(διάμεσος {side['delay_median_pct']}%, {side['delay_trades']} είσοδοι).", "",
+                  "| Στρατηγική | Εγκρίσεις | Στο άνοιγμα % | Με Miltos % |", "|---|---:|---:|---:|"]
+        lines += [f"| {c['agent']} {c['playbook']} {c['direction']} | {c['candidates']} | {c['open_mean_pct']} | "
+                  f"{c['miltos_mean_pct']} |" for c in side["by_cell"]]
     lines += ["", "Τίποτα από αυτά δεν αλλάζει σκορ, όρια ή εντολές· ό,τι περάσει γίνεται πρόταση προς τον ιδιοκτήτη."]
     return "\n".join(lines) + "\n"
+
+
+def stored_bars(directory: Path) -> Bars:
+    import holding_shadow
+
+    frames = holding_shadow.store_frames(directory)
+
+    def bars(ticker: str, day: date) -> tuple[float, float, float] | None:
+        frame = frames(ticker)
+        found = None if frame is None else frame[frame.index.date == day]
+        if found is None or not len(found):
+            return None
+        bar = found.iloc[0]
+        return float(bar["Open"]), float(bar["Low"]), float(bar["High"])
+
+    return bars
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,8 +451,12 @@ def main(argv: list[str] | None = None) -> int:
         start, end = date.fromisoformat(block["period"]["start"]), date.fromisoformat(block["period"]["end"])
         if args.baseline:
             start, end = date.min, date.fromordinal(start.toordinal() - 1)
-        result = (not_started(block) if index and today < start
-                  else judge(block, rows, today=today, start=start, end=end, baseline=args.baseline))
+        waiting = bool(index) and today < start
+        entry = (load_entry_rows(args.db or root / "data" / DB.name, measure(block["yardstick"]),
+                                 stored_bars(root / "data" / "price_history"))
+                 if not waiting and any(e["kind"] == "entry_vs_open" for e in block["experiments"]) else None)
+        result = (not_started(block) if waiting
+                  else judge(block, rows, today=today, start=start, end=end, baseline=args.baseline, entry_rows=entry))
         name = "period_experiments_baseline" if args.baseline else (
             "period_experiments_latest" if not index else f"period_experiments_{block['period']['id']}_latest")
         out_json.with_name(f"{name}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -134,7 +134,11 @@ def _experiment_proposals(root: Path, path: Path, result: dict[str, Any]) -> lis
             evidence["remeasured_in"] = remeasured
             again = (f"Ξαναμετριέται στην προεγγεγραμμένη περίοδο {', '.join(remeasured)}: καμία αλλαγή κατάστασης "
                      "ως την κρίση της")
-        if not free:
+        if not lesson_ids:  # P2-C measures a rule of the flow, not a stored lesson: no status to change
+            change = {"passed": "Συζήτηση για αλλαγή του κανόνα (με tests, μαζί με το Claude)",
+                      "failed": "Ο κανόνας μένει όπως είναι"}.get(
+                          verdict, "Μία παράταση για μία ακόμα περίοδο (η προεγγραφή με το Claude)")
+        elif not free:
             change = again
         elif verdict == "failed":
             evidence["action"] = lesson_action(free, "rejected")

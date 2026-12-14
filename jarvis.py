@@ -195,7 +195,7 @@ def _learning(root: Path, day: date) -> tuple[dict[str, Any], list[jarvis_state.
         found = jarvis_learning.find_rules(trades)
         intel = root / "data" / "market_intel.db"
         recorded = jarvis_learning.record_rules(intel, found["rules"])
-        follow = jarvis_learning.follow(intel, trades)
+        follow = jarvis_learning.follow(intel, trades, root=root)
         proposals.extend(p for p in map(jarvis_learning.follow_proposal, follow) if p is not None)
         return {**found, "recorded": recorded, "follow": follow}
 

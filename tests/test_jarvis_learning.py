@@ -121,19 +121,55 @@ class LearningTests(unittest.TestCase):
                 "SELECT status FROM agent_lesson_candidates WHERE task_id='jarvis_learning'")}
         self.assertEqual(statuses, {"shadow"})  # owner 2026-12-07: straight to shadow
 
-    def test_follow_uses_only_sessions_after_shadow(self):
+    def _followed(self, later: list[dict], root: Path | None = None) -> dict:
         rules = jl.find_rules(make_trades(20))["rules"]
         intel = self.root / "market_intel.db"
         jl.record_rules(intel, rules)
-        old = make_trades(20)  # before the lesson entered shadow: never counted
-        later = [t for t in make_trades(5, start=date(2099, 1, 1)) if t["agent"] == "periklis" and t["playbook"] == "gap_fade"]
-        item = next(i for i in jl.follow(intel, old + later[:9]) if i["criterion_id"] == pocket_rule(rules)["criterion_id"])
-        self.assertEqual((item["verdict"], item["n"]), ("collecting", 9))
-        item = next(i for i in jl.follow(intel, old + later) if i["criterion_id"] == pocket_rule(rules)["criterion_id"])
+        wanted = pocket_rule(rules)["criterion_id"]
+        return next(i for i in jl.follow(intel, make_trades(20) + later, root=root) if i["criterion_id"] == wanted)
+
+    @staticmethod
+    def _later(sessions: int, *, pocket_losses, other_losses) -> list[dict]:
+        """2 pocket trades and 6 others a session; ``*_losses(session)`` = how many of them lose."""
+        out = []
+        for s, day in enumerate(make_trades(sessions, start=date(2099, 1, 1))[::8]):
+            rows = [t for t in make_trades(sessions, start=date(2099, 1, 1)) if t["session_date"] == day["session_date"]]
+            for group, losses in ((rows[:2], pocket_losses(s)), (rows[2:], other_losses(s))):
+                out += [{**t, "result_pct": -1.0 if k < losses else 1.0} for k, t in enumerate(group)]
+        return out
+
+    def test_follow_compares_with_the_other_trades_of_the_same_sessions(self):
+        # code review 2026-12-13 (Jarvis Y4): 60% losing proves nothing when everything else loses as often
+        same = self._later(jl.JUDGE_AT, pocket_losses=lambda s: 1 + s % 2, other_losses=lambda s: 4 + s % 2)
+        item = self._followed(same)
+        self.assertGreaterEqual(item["loss_rate_pct"], 60)
+        self.assertEqual((item["verdict"], item["sessions"]), ("not_confirmed", jl.JUDGE_AT))
+        self.assertAlmostEqual(item["base_loss_rate_pct"], 75.0)
+        worse = self._later(jl.JUDGE_AT, pocket_losses=lambda s: 2, other_losses=lambda s: 2 + s % 2)
+        item = self._followed(worse)
         self.assertEqual(item["verdict"], "confirmed")
         proposal = jl.follow_proposal(item)
         self.assertEqual((proposal.source, proposal.source_key, proposal.evidence["verdict"]),
                          ("jarvis_learning", item["lesson_id"], "confirmed"))
+        self.assertEqual(proposal.evidence["base_loss_rate_pct"], item["base_loss_rate_pct"])
+
+    def test_follow_collects_until_enough_sessions_and_ignores_the_ones_before_shadow(self):
+        item = self._followed(self._later(jl.JUDGE_AT - 1, pocket_losses=lambda s: 2, other_losses=lambda s: 2 + s % 2))
+        self.assertEqual((item["verdict"], item["sessions"], item["n"]),
+                         ("collecting", jl.JUDGE_AT - 1, 2 * (jl.JUDGE_AT - 1)))
+
+    def test_a_session_without_other_trades_is_not_counted(self):
+        later = [t for t in self._later(jl.JUDGE_AT, pocket_losses=lambda s: 2, other_losses=lambda s: 2)
+                 if t["playbook"] == "gap_fade"]
+        item = self._followed(later)
+        self.assertEqual((item["verdict"], item["sessions"], item["base_loss_rate_pct"]), ("collecting", 0, None))
+
+    def test_the_first_verdict_is_locked(self):
+        first = self._later(jl.JUDGE_AT, pocket_losses=lambda s: 2, other_losses=lambda s: 2 + s % 2)
+        self.assertEqual(self._followed(first, root=self.root)["verdict"], "confirmed")
+        # held trades mature later and may change the first sessions: the verdict stays
+        changed = self._later(jl.JUDGE_AT, pocket_losses=lambda s: s % 2, other_losses=lambda s: 4)
+        self.assertEqual(self._followed(changed, root=self.root)["verdict"], "confirmed")
 
     def test_collecting_is_not_a_proposal(self):
         self.assertIsNone(jl.follow_proposal({"verdict": "collecting", "lesson_id": "x"}))

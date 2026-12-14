@@ -7,6 +7,10 @@ lesson straight in shadow (owner 2026-12-07), where it is followed on
 the sessions after that, changes no score, policy, limit or order, and reaches the owner as a proposal once its
 follow has a verdict.
 
+A followed rule is judged once against its base (owner 2026-12-14, code review 2026-12-13 Y4, RULES_REVIEW section 41):
+one observation a session, the share of losing trades inside the rule minus the share among all other trades of the same
+session. "60% lose" alone proved nothing while 55% of every trade lost.
+
 Starting values below are Claude's call (2026-11-15), to be revisited with the first real numbers.
 """
 from __future__ import annotations
@@ -16,6 +20,7 @@ from datetime import date, datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+import statistics
 from typing import Any
 
 from jarvis_state import Proposal
@@ -27,7 +32,10 @@ MIN_LEAF = 10
 TRAIN_LOSS_RATE = 0.65
 TEST_MIN = 5
 TEST_LOSS_RATE = 0.60
-FOLLOW_MIN = 10
+JUDGE_AT = 20      # sessions after it entered shadow, each with trades both inside and outside the rule
+MARGIN_PCT = 10.0  # the rule's trades must lose this many points more often than the others of the same sessions
+ALPHA = 0.01       # 0.05 over five rules at a time, fixed: a new rule never changes an old verdict
+LOCK = "jarvis_loss_rule:"
 TASK_ID = "jarvis_learning"
 RUBRIC = "jarvis-learning.v1"
 PREFIX = "jarvis_loss_rule:"
@@ -201,8 +209,34 @@ def _shadow_since(evidence: dict[str, Any]) -> str | None:
     return None
 
 
-def follow(intel_db: Path, trades: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every Jarvis lesson in shadow, judged only on the sessions after it entered shadow (out of sample)."""
+def against_base(inside: list[dict[str, Any]], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """The rule against the other trades of the same sessions, on the first ``JUDGE_AT`` sessions that have both."""
+    import period_experiments
+
+    def by_day(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            out.setdefault(row["session_date"], []).append(row)
+        return out
+
+    a, b = by_day(inside), by_day(others)
+    days = sorted(a.keys() & b.keys())[:JUDGE_AT]
+    diffs = [100 * (_stats(a[d])["losses"] / len(a[d]) - _stats(b[d])["losses"] / len(b[d])) for d in days]
+    mean = statistics.fmean(diffs) if diffs else None
+    p_value = period_experiments.one_sided_p(diffs, "better")  # "better" = above zero: the rule loses more often
+    if len(days) < JUDGE_AT:
+        verdict = "collecting"
+    else:
+        verdict = "confirmed" if mean >= MARGIN_PCT and p_value is not None and p_value < ALPHA else "not_confirmed"
+    return {"verdict": verdict, "sessions": len(days),
+            "base_loss_rate_pct": _stats([t for d in days for t in b[d]])["loss_rate_pct"],
+            "difference_pct": None if mean is None else round(mean, 1),
+            "p_one_sided": None if p_value is None else round(p_value, 6)}
+
+
+def follow(intel_db: Path, trades: list[dict[str, Any]], *, root: Path | None = None) -> list[dict[str, Any]]:
+    """Every Jarvis lesson in shadow, judged only on the sessions after it entered shadow (out of sample). With
+    ``root`` the first verdict is locked: held trades mature later and would change sessions already judged."""
     if not intel_db.exists():
         return []
     try:
@@ -217,14 +251,18 @@ def follow(intel_db: Path, trades: list[dict[str, Any]]) -> list[dict[str, Any]]
         since = _shadow_since(json.loads(evidence_json or "{}"))
         conditions = parse_criterion(criterion)
         after = [t for t in trades if since is not None and t["session_date"] > since and _matches(t, conditions)]
-        stats = _stats(after)
-        if since is None or stats["n"] < FOLLOW_MIN:
-            verdict = "collecting"
-        else:
-            verdict = "confirmed" if stats["loss_rate_pct"] >= 100 * TEST_LOSS_RATE else "not_confirmed"
+        others = [t for t in trades if since is not None and t["session_date"] > since and not _matches(t, conditions)]
+        judged = {**_stats(after), **against_base(after, others)}
+        if root is not None:
+            import shadow_verdict_lock
+
+            held = shadow_verdict_lock.apply(root, f"{LOCK}{lesson_id}", judged["verdict"], judged,
+                                             final={"confirmed", "not_confirmed"}, deadline="")
+            judged = {**(held["judged"] or judged), "verdict": held["verdict"]}
         out.append({"lesson_id": lesson_id, "criterion_id": criterion, "conditions": conditions,
                     "proposed_change": json.loads(proposal_json or "{}").get("proposed_change"),
-                    "shadow_since": since, "minimum_trades": FOLLOW_MIN, "verdict": verdict, **stats})
+                    "shadow_since": since, "minimum_sessions": JUDGE_AT, **judged,
+                    "sessions_after": judged["sessions"]})
     return out
 
 
@@ -233,7 +271,9 @@ def follow_proposal(item: dict[str, Any]) -> Proposal | None:
         return None
     confirmed = item["verdict"] == "confirmed"
     evidence = {"verdict": item["verdict"], "n": item.get("n"), "losses": item.get("losses"),
-                "loss_rate_pct": item.get("loss_rate_pct"), "shadow_since": item.get("shadow_since"),
+                "loss_rate_pct": item.get("loss_rate_pct"), "base_loss_rate_pct": item.get("base_loss_rate_pct"),
+                "difference_pct": item.get("difference_pct"), "p_one_sided": item.get("p_one_sided"),
+                "sessions": item.get("sessions"), "shadow_since": item.get("shadow_since"),
                 "criterion_id": item.get("criterion_id")}
     if not confirmed:  # owner 2026-11-18: the yes is carried out by Jarvis on its next pass
         evidence["action"] = {"kind": "lesson_status", "lesson_ids": [str(item["lesson_id"])], "to": "archived"}

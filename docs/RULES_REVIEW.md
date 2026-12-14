@@ -1713,3 +1713,47 @@ still fill a little above it.
 For the measurements: from this change on, shorts in shares above the approved amount (about $250) are no longer opened.
 
 Tests: `tests/test_order_size_limit.py`.
+
+## 41. Owner's decisions, 2026-12-14: the list of the 2026-12-12 agent reviews («Ναι σε όλες»)
+
+The owner accepted the orchestrator's proposals 4-11. Built the same day is only what reaches no order.
+
+**After P1 (Jarvis reminders, due 2026-12-19).** The four ready branches, in this order with the full suite after each:
+`yankos-after-p1`, `periklis-review-after-p1`, `miltos-calendar-after-p1` (before the early close of 12-24),
+`momentum-long-pause-p2`. Then the fixes in Thymios and Koulis (`thymios_koulis_after_p1`): the trade plan is checked in
+every flow, for one session as a log only, and a NaN or infinite score or limit is refused.
+
+**Jarvis's loss rules are judged against their base (`jarvis_learning.against_base`).** "Confirmed" used to mean that
+60% of at least 10 trades lost, while about 55% of every trade loses. Now one observation a session is taken: the share
+of losing trades inside the rule minus the share among the other trades of the same session. A rule is judged once, on
+its first 20 such sessions, and is confirmed at +10 points with one-sided p < 0.01 (0.05 over five rules, fixed so that
+a new rule never moves an old verdict). The first verdict is locked. The open `rsi2_mean_reversion` proposal (6 of 10)
+returns to collecting: 4 sessions, -28.5 points against the other trades of the same sessions.
+
+**Sector packets: one period for the cash runway (`sector_evidence_sec`).** The latest cash was divided by the burn of
+the last fiscal year, 273 days apart in 55 of 59 packets. Both are now of the same date, with the burn of the last
+twelve months, as in `fundamental_lab`. Without a match the KPI stays unknown (56 of 69 therapeutics companies have one
+on 2026-12-14).
+
+**Four measurements, pre-registered before any counted session.** None is read by a score, gate, limit or order.
+
+| What | Where | Test |
+|---|---|---|
+| Giannis's score without the 1.5 net-cash points, against the live score | `ordering_shadows.py`, weekly | top minus bottom 20%, 10 sessions: +0.5 points, 95% above 0, own spread above 0; once at 60 sessions from 12-15 |
+| Giannis v2 with stock pay / revenue and cash runway (within the subcategory, not financials), against v2 | same | same |
+| Koulis: exposure <= 80%, net side <= 85%, one sector <= 30% of the day | `koulis_limits_shadow.py`, every pass | kept minus cut, 5 sessions: +0.5 points, 98.3% above 0; once at 40 sessions a limit from 12-15 |
+| P2-C: Miltos's confirmation against entering at the open | `period_experiments.py`, period P2 | P2's t-test and Holm (now 11 tests), judged 2027-02-02 |
+
+All have the deadline 2027-04-30 except P2-C. Notes:
+- A new definition of Core waits for the first test.
+- The Koulis levels are starting values, not evidence. On 2026-12-11 held exposure was 26.5% and the book 98.3% net long:
+  the direction limit alone would have cut 129 of 178 approvals. The test measures returns, not the risk a limit saves.
+- P2-C leaves out a fill outside the stored day's range: SNDK's fills of October are before its later split, the stored
+  prices after it. With them the average delay read 3.2% instead of 1.6%. In sample (36 sessions) Miltos against the open
+  is -0.66 points a session. The open is a few minutes before the first possible order, which favours the open a little.
+
+**The stop of held positions (F4) stays as it is.** The class stop did better on the 93 finished windows (+0.72 a
+position), but worse so far on the 440 running ones (-5.5% against -4.6%).
+
+Tests: `tests/test_jarvis_learning.py`, `tests/test_sector_evidence_sec.py`, `tests/test_ordering_shadows.py`,
+`tests/test_koulis_limits_shadow.py`, `tests/test_period_experiments.py`, `tests/test_jarvis_decisions.py`.

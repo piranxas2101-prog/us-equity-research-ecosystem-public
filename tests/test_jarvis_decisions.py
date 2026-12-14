@@ -276,6 +276,16 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual(got.evidence["action"], jd.lesson_action(["M"], "rejected"))
         self.assertEqual(got.evidence["remeasured_in"], ["P2"])
 
+    def test_an_experiment_without_a_lesson_proposes_and_changes_no_status(self) -> None:
+        # P2-C measures Miltos's confirmation, not a stored lesson (owner 2026-12-14)
+        result = {"period": {"id": "P2"}, "experiments": [
+            {"id": "P2-C", "title": "t", "final": True, "verdict": verdict, "lesson_ids": []} for verdict in
+            ("passed", "failed", "insufficient_sample")]}
+        with tempfile.TemporaryDirectory() as tmp:
+            got = jd._experiment_proposals(Path(tmp), Path("x.json"), result)
+        self.assertEqual(len(got), 3)
+        self.assertTrue(all(p.change and "action" not in p.evidence for p in got))
+
     def test_the_next_periods_verdicts_reach_jarvis(self) -> None:
         # code review 2026-12-10: P2 writes period_experiments_P2_latest.json; Jarvis read only P1's file
         self.two_periods(p2_lessons=("N",))

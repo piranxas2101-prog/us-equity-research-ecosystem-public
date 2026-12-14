@@ -67,9 +67,11 @@ class CheckOrderTests(unittest.TestCase):
         for check_id in WEEKLY:
             self.age(check_id, 7)
         order = list(self.run_pass(SATURDAY))
-        self.assertEqual(order[:5], ["agents_weekly_review", "petros_weekly_review", "giannis_weekly_review",
-                                     "exit_lab_horizon", "babis_weekly_review"])
-        self.assertEqual(order[5:], [i for i in CHECKS if i in order[5:]])  # the rest in registry order
+        # owner 2026-12-14: the two ordering shadows are weekly too, between the short ones and babis
+        self.assertEqual(order[:7], ["agents_weekly_review", "petros_weekly_review", "giannis_weekly_review",
+                                     "exit_lab_horizon", "giannis_no_net_cash_shadow", "sector_kpis_v2_shadow",
+                                     "babis_weekly_review"])
+        self.assertEqual(order[7:], [i for i in CHECKS if i in order[7:]])  # the rest in registry order
 
     def test_an_overdue_weekly_runs_before_a_long_every_pass_producer(self):
         self.age("petros_weekly_review", 9)

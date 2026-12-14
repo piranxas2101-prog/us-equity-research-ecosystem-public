@@ -66,12 +66,27 @@ class SectorKpiTests(unittest.TestCase):
         self.assertNotIn("premium_growth", se.sector_kpis(document(PremiumsEarnedNet=quarter_only), "financials", "insurance", TODAY)[0])
 
     def test_cash_runway_says_when_there_is_no_burn(self):
-        burning = document(CashAndCashEquivalentsAtCarryingValue=[fact("2026-06-30", 200.0)],
+        burning = document(CashAndCashEquivalentsAtCarryingValue=[fact("2025-12-31", 200.0)],
                            NetCashProvidedByUsedInOperatingActivities=[fact("2025-12-31", -100.0, start="2025-01-01", form="10-K")])
         self.assertEqual(se.sector_kpis(burning, "healthcare", "therapeutics", TODAY)[0]["cash_runway_context"]["value"]["runway_years"], 2.0)
-        earning = document(CashAndCashEquivalentsAtCarryingValue=[fact("2026-06-30", 200.0)],
+        earning = document(CashAndCashEquivalentsAtCarryingValue=[fact("2025-12-31", 200.0)],
                            NetCashProvidedByUsedInOperatingActivities=[fact("2025-12-31", 50.0, start="2025-01-01", form="10-K")])
         self.assertIsNone(se.sector_kpis(earning, "healthcare", "therapeutics", TODAY)[0]["cash_runway_context"]["value"]["runway_years"])
+
+    def test_cash_runway_divides_cash_and_burn_of_one_period(self):
+        # owner 2026-12-14 (review 2026-12-12, sector finding 1): June's cash over last year's burn mixed two periods
+        flows = [fact("2025-12-31", -100.0, start="2025-01-01", form="10-K", accn="K25"),
+                 fact("2025-06-30", -40.0, start="2025-01-01"),
+                 fact("2026-06-30", -90.0, start="2026-01-01", accn="Q26")]
+        doc = document(CashAndCashEquivalentsAtCarryingValue=[fact("2025-12-31", 400.0), fact("2026-06-30", 300.0, accn="Q26")],
+                       NetCashProvidedByUsedInOperatingActivities=flows)
+        kpi = se.sector_kpis(doc, "healthcare", "therapeutics", TODAY)[0]["cash_runway_context"]
+        self.assertEqual((kpi["value"]["runway_years"], kpi["value"]["ttm_operating_cash_burn_usd"], kpi["period_end"]),
+                         (2.0, 150.0, "2026-06-30"))  # 300 / (100 + 90 - 40)
+        self.assertEqual(kpi["accessions"], ["Q26"])
+        only_new_cash = document(CashAndCashEquivalentsAtCarryingValue=[fact("2026-06-30", 300.0)],
+                                 NetCashProvidedByUsedInOperatingActivities=flows[:1])
+        self.assertNotIn("cash_runway_context", se.sector_kpis(only_new_cash, "healthcare", "therapeutics", TODAY)[0])
 
     def test_other_subcategories_get_nothing_invented(self):
         doc = document(InventoryNet=[fact("2026-06-30", 50.0)])

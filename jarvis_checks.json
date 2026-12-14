@@ -199,6 +199,69 @@
       "change": "Ετυμηγορία της πύλης του Petros μόνο με candidate (κρίση μία φορά): αν τα candidate πήγαν σαφώς καλύτερα από τα manual_review, συζήτηση για να μπει στην πραγματική πύλη (με tests, μετά την περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση ή παίρνει μία παράταση. Απόφαση του ιδιοκτήτη"
     },
     {
+      "id": "giannis_no_net_cash_shadow",
+      "title": "Giannis χωρίς τους πόντους για καθαρά μετρητά, δίπλα στο ζωντανό σκορ (shadow)",
+      "rules_review": "section 41",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "giannis_no_net_cash",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/giannis_no_net_cash_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "ordered better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία (κρίση μία φορά): αν ταξινόμησε καλύτερα, συζήτηση να φύγουν οι πόντοι από το σκορ και να οριστεί ξανά το Core (με tests)· αλλιώς το σκορ μένει. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "sector_kpis_v2_shadow",
+      "title": "Giannis v2 μαζί με δύο κλαδικούς δείκτες, δίπλα στο v2 (shadow)",
+      "rules_review": "section 41",
+      "due": {
+        "kind": "weekly"
+      },
+      "producer": "sector_kpis_v2",
+      "timeout_seconds": 900,
+      "output": "output/strategy_lab/sector_kpis_v2_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "ordered better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία (κρίση μία φορά): αν ταξινόμησε καλύτερα, συζήτηση να μπουν οι δύο δείκτες στο v2 (με tests)· αλλιώς μένουν περιγραφή. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "koulis_limits_shadow",
+      "title": "Όρια έκθεσης, κατεύθυνσης και κλάδου στις εγκρίσεις του Koulis (shadow)",
+      "rules_review": "section 41",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "koulis_limits_shadow",
+      "timeout_seconds": 120,
+      "output": "output/strategy_lab/koulis_limits_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "a limit did better",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία (κρίση μία φορά): αν όσα θα έκοβε ένα όριο πήγαν σαφώς χειρότερα, συζήτηση να μπει το όριο στον Koulis (αυστηρότερο, με tests)· αλλιώς η επιλογή «χωρίς όρια» της 24/10 μένει. Απόφαση του ιδιοκτήτη"
+    },
+    {
       "id": "trader_v2_shadow",
       "title": "Τα υποψήφια των traders με το Giannis v2: short σε χαμηλό v2 (shadow)",
       "rules_review": "section 22",
@@ -409,6 +472,22 @@
       },
       "producer": null,
       "output": null
+    },
+    {
+      "id": "thymios_koulis_after_p1",
+      "title": "Thymios και Koulis μετά την P1: έλεγχος του trade plan σε κάθε ροή (πρώτα μία συνεδρία μόνο με καταγραφή) και απόρριψη άκυρων αριθμών (NaN, inf) σε σκορ και όρια, με tests, μαζί με το Claude, στο κλαδί claude/thymios-koulis-after-p1",
+      "rules_review": "section 41 (owner 2026-12-14); docs/agent_reviews/2026-12-12/thymios.md F1, F4, koulis.md K2",
+      "due": {
+        "kind": "after_date",
+        "date": "2026-12-19"
+      },
+      "producer": null,
+      "output": null,
+      "done_when": {
+        "file": "jarvis_checks.json",
+        "path": "merged_branches",
+        "contains": "claude/thymios-koulis-after-p1"
+      }
     },
     {
       "id": "yankos_unreviewed_strategies",

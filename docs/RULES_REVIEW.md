@@ -1696,3 +1696,20 @@ weakness of the valuation as a price, not a cause of its weak ordering. The prop
 another risk-free rate on the same five years would be fitting them.
 
 Tests: `tests/test_petros_gate_candidate.py`, `tests/test_dcf_v2.py`.
+
+## 40. Owner's decision, 2026-12-14: an order never exceeds the approved amount (Thymios F5)
+
+(«Ναι, τώρα».) Bug fix inside P1, in `alpaca_paper_trader.submit_paper_order`, which the trader and Miltos both use.
+Orders in whole shares (every short, and a long Alpaca cannot split) were sized `max(1, approved // price)`, and 1
+share when the price was unknown. So one share above the approved amount was sent anyway: 10 of 433 closed positions,
+all shorts, at $285-$479 against $250 approved.
+
+Now no order is sent when one share costs more than the approved amount (`order_exceeds_approved_notional`) or when the
+latest price is unknown (`unknown_price`). There is no tolerance: $250.01 against $250 is not sent. The idea is recorded
+as `submit_failed` with the reason and, like every failed submission, is not tried again that day. Every other order is
+sized as before; fractional longs are still sent by amount. The limit holds at the latest price: a market order can
+still fill a little above it.
+
+For the measurements: from this change on, shorts in shares above the approved amount (about $250) are no longer opened.
+
+Tests: `tests/test_order_size_limit.py`.

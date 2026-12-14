@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import time
@@ -608,10 +609,15 @@ def submit_paper_order(
         order_payload["notional"] = f"{notional_usd:.2f}"
     else:
         estimated_price = fetch_latest_trade_price(ticker)
-        if estimated_price is not None and estimated_price > 0:
-            qty = max(1, int(notional_usd // estimated_price))
-        else:
-            qty = 1
+        # Thymios F5 (owner 2026-12-14): the order never exceeds the approved amount; an unknown price sends nothing
+        if estimated_price is None or not math.isfinite(estimated_price) or estimated_price <= 0:
+            raise RuntimeError(f"unknown_price: {ticker} has no known latest price, so the size is unknown; not sent.")
+        qty = int(notional_usd // estimated_price)
+        if qty < 1:
+            raise RuntimeError(
+                f"order_exceeds_approved_notional: one share of {ticker} at {estimated_price:.2f} is above the "
+                f"approved {notional_usd:.2f} USD; not sent."
+            )
         order_payload["qty"] = str(qty)
         sizing_mode = "qty"
     response = alpaca_request("POST", "/v2/orders", order_payload)

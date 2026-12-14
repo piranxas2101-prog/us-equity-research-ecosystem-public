@@ -149,7 +149,10 @@ def _check_order(check: dict[str, Any], *, weekend: bool) -> tuple[int, float]:
     rest in registry order: the every-pass producers alone use about the whole budget and run again next pass, the
     weekly ones would wait another week (code review 2026-12-13). On a weekday make-up pass a weekly check that may
     need more than the whole budget (babis) runs last: unfinished, it stays overdue and would take the time of every
-    other check night after night (code review 2026-12-14)."""
+    other check night after night (code review 2026-12-14). The ``long_pass`` shadows run after the every-pass checks,
+    so they only use what time is left."""
+    if (check.get("due") or {}).get("kind") == "long_pass":
+        return 2, 0.0
     if not _is_weekly(check):
         return 1, 0.0
     seconds = float(check.get("timeout_seconds") or 300)
@@ -169,7 +172,8 @@ def _checks(root: Path, *, kind: str, day: date, python: str, deadline: float,
             overdue = kind == "after-nightly" and jarvis_checks.weekly_overdue(check, root=root)
             due = jarvis_checks.is_due(check, today=day, is_saturday_nightly=is_saturday_nightly(kind, day),
                                        sessions_since=since, weekly_done=jarvis_checks.weekly_done(check, root=root),
-                                       weekly_overdue=overdue)
+                                       weekly_overdue=overdue,
+                                       long_pass=pass_budget_seconds(kind, day) > JARVIS_BUDGET_SECONDS)
             if not due or jarvis_checks.is_done(check, root=root):
                 continue
             due_checks.append(check)

@@ -182,7 +182,7 @@
       "title": "Η πύλη του Petros μόνο με candidate, δίπλα στη σημερινή (shadow)",
       "rules_review": "section 39",
       "due": {
-        "kind": "every_pass"
+        "kind": "long_pass"
       },
       "producer": "petros_gate_candidate",
       "timeout_seconds": 900,
@@ -505,7 +505,7 @@
       "title": "Έξοδος setup_gone χωρίς «τέντωμα» στα swing long της εβδομάδας (shadow, είσοδοι από 14/12)",
       "rules_review": "section 33 (owner 2026-12-11)",
       "due": {
-        "kind": "every_pass"
+        "kind": "long_pass"
       },
       "producer": "setup_gone_shadow",
       "timeout_seconds": 900,

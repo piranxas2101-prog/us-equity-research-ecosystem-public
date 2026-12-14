@@ -53,7 +53,7 @@ PRODUCERS: dict[str, list[str]] = {
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30
-DUE_KINDS = {"every_pass", "weekly", "after_date", "sessions_since"}
+DUE_KINDS = {"every_pass", "weekly", "long_pass", "after_date", "sessions_since"}
 
 
 def load_registry(path: Path) -> list[dict[str, Any]]:
@@ -127,16 +127,22 @@ def weekly_overdue(check: dict[str, Any], *, root: Path, now: float | None = Non
 
 
 def is_due(check: dict[str, Any], *, today: date, is_saturday_nightly: bool,
-           sessions_since: Callable[[str], int], weekly_done: bool = False, weekly_overdue: bool = False) -> bool:
+           sessions_since: Callable[[str], int], weekly_done: bool = False, weekly_overdue: bool = False,
+           long_pass: bool = False) -> bool:
     """``is_saturday_nightly``: the after-nightly pass of a weekend night (Saturday or Sunday, so a late Saturday run
     still counts); ``weekly_done``: the weekly check already ran this weekend (``weekly_done()``);
-    ``weekly_overdue``: a nightly pass on any day finds the weekly check's week missed (``weekly_overdue()``)."""
+    ``weekly_overdue``: a nightly pass on any day finds the weekly check's week missed (``weekly_overdue()``).
+    Due kind ``long_pass``: a long shadow judged once, after weeks, that does not fit a ten-minute pass (code review
+    2026-12-14, finding P1). It runs once a weekend, only in a pass with the long budget (``long_pass``): Friday's
+    nightly pass, or Saturday's when Friday's was missed or did not finish it. No weekday make-up: it would be cut."""
     due = check.get("due") or {}
     kind = due.get("kind")
     if kind == "every_pass":
         return True
     if kind == "weekly":
         return (is_saturday_nightly and not weekly_done) or weekly_overdue
+    if kind == "long_pass":
+        return long_pass and not weekly_done
     if kind == "after_date":
         return today.isoformat() >= str(due["date"])
     if kind == "sessions_since":

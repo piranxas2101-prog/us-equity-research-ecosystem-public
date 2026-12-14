@@ -5,6 +5,9 @@ mornings since 2026-12-14), so a weekly check after them was
 cut and waited another week: the due weekly ones run first. A weekly check that may need more than the whole budget
 (babis, 1200 s) and never finishes stays overdue on every nightly pass: on a weekday it runs last, or it would take the
 time of every other check night after night. When a weekly check is due: jarvis_checks.weekly_done / weekly_overdue.
+
+Two long shadows judged once, after weeks (petros_gate_candidate_shadow, setup_gone_no_extension), do not fit a
+ten-minute pass: they run once a week, in a twenty-minute one, after every other check (due kind ``long_pass``).
 """
 from __future__ import annotations
 
@@ -22,11 +25,16 @@ from unittest import mock
 import jarvis
 import jarvis_checks
 
-SATURDAY, MONDAY = date(2026, 12, 12), date(2026, 12, 14)
+FRIDAY, SATURDAY, MONDAY = date(2026, 12, 11), date(2026, 12, 12), date(2026, 12, 14)
 REGISTRY = Path(jarvis.__file__).with_name("jarvis_checks.json")
 CHECKS = {c["id"]: c for c in jarvis_checks.load_registry(REGISTRY)}
 WEEKLY = [i for i, c in CHECKS.items() if c["due"]["kind"] == "weekly"]
 EVERY_PRODUCERS = [i for i, c in CHECKS.items() if c["due"]["kind"] == "every_pass" and c.get("producer")]
+HEAVY = ["petros_gate_candidate_shadow", "setup_gone_no_extension"]
+# Seconds measured on 2026-12-13/14, the two long shadows while the morning debate used the CPU (upper bounds).
+BEFORE_CHECKS, OTHER_EVERY_PASS = 75.0, 190.0
+MEASURED = {"exit_lab_horizon": 330.0, "babis_weekly_review": 245.0, "petros_gate_candidate_shadow": 124.0,
+            "setup_gone_no_extension": 356.0}
 BY_SCRIPT = {tuple(jarvis_checks.PRODUCERS[c["producer"]]): i for i, c in CHECKS.items() if c.get("producer")}
 
 
@@ -90,13 +98,47 @@ class CheckOrderTests(unittest.TestCase):
         self.assertEqual(list(states)[-1], "babis_weekly_review")
         self.assertEqual(states["babis_weekly_review"], "timeout")
 
-    def test_the_weekend_budget_fits_the_weekly_and_the_every_pass_checks(self):
-        """Measured on 2026-12-13/14: exit_lab_horizon about 330 s, babis about 245 s, the every-pass ones over 280 s."""
+    def measured_pass(self, day: date, kind: str = "after-nightly") -> dict[str, str]:
+        """A pass with the measured times; the clock starts after the parts that run before the checks."""
+        others = [i for i in EVERY_PRODUCERS if i not in HEAVY]
+        self.seconds = {**dict.fromkeys(others, OTHER_EVERY_PASS / len(others)), **MEASURED}
+        self.now = BEFORE_CHECKS
+        return self.run_pass(day, kind)
+
+    def assert_nothing_cut(self, states: dict[str, str]) -> None:
+        self.assertEqual([i for i, state in states.items() if state in ("skipped_budget", "timeout")], [])
+
+    def test_a_ten_minute_pass_fits_its_checks_however_old_the_long_shadows_are(self):
+        for check_id in HEAVY:
+            self.age(check_id, 30)
+        for day, kind in ((MONDAY, "after-nightly"), (MONDAY, "after-session"), (FRIDAY, "after-session"),
+                          (SATURDAY + timedelta(days=1), "after-nightly")):
+            states = self.measured_pass(day, kind)
+            self.assert_nothing_cut(states)
+            self.assertFalse(set(states) & set(HEAVY))
+
+    def test_the_friday_pass_runs_the_long_shadows_last_and_fits_them(self):
+        for check_id in HEAVY:
+            self.age(check_id, 7)
+        states = self.measured_pass(FRIDAY)
+        self.assert_nothing_cut(states)
+        self.assertEqual(list(states)[-2:], HEAVY)
+
+    def test_the_saturday_pass_fits_the_weekly_checks_once_friday_ran_the_long_shadows(self):
         for check_id in WEEKLY:
             self.age(check_id, 7)
-        self.seconds.update(exit_lab_horizon=330.0, babis_weekly_review=245.0, setup_gone_no_extension=200.0)
-        states = self.run_pass(SATURDAY)
-        self.assertEqual([i for i, state in states.items() if state in ("skipped_budget", "timeout")], [])
+        states = self.measured_pass(SATURDAY)
+        self.assert_nothing_cut(states)
+        self.assertTrue(set(WEEKLY) <= set(states))
+        self.assertFalse(set(states) & set(HEAVY))
+
+    def test_a_missed_friday_is_made_up_on_saturday_at_no_other_checks_expense(self):
+        for check_id in WEEKLY + HEAVY:
+            self.age(check_id, 8)
+        states = self.measured_pass(SATURDAY)
+        self.assertEqual(list(states)[-2:], HEAVY)
+        self.assertEqual(states[HEAVY[0]], "waiting")
+        self.assert_nothing_cut({i: state for i, state in states.items() if i not in HEAVY})
 
     def test_twenty_minutes_only_on_saturday_and_sunday_mornings(self):
         """Owner 2026-12-14. The pass day is the evening the nightly started: Friday's pass runs on Saturday morning,

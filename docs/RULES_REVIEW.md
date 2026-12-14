@@ -1401,6 +1401,9 @@ The controlled_breakout review (`docs/CONTROLLED_BREAKOUT_SWING_REVIEW_2026-12.m
 - Yardsticks: excess over SPY, and beta-adjusted (beta of 252 sessions; an unknown beta stays out of that yardstick).
 - Pre-registered on 2026-12-11. Judged entries start 2026-12-14; deadline 2027-03-31.
 - Test of section 8 on both yardsticks: ≥ 30 cases on ≥ 10 sessions, mean difference ≥ 0.5, Wilson lower bound of "better" > 50%. The first final verdict is locked.
+- Runs once a week since 2026-12-14 (code review Π1), in Jarvis's twenty-minute pass on Saturday morning, or Sunday's
+  if that one was missed: about six minutes do not fit a weekday pass. Sample and test are unchanged; a verdict may
+  come up to a week later.
 - Read-only: `thesis_exit.py` and `holding_shadow.py` do not change. Moving the rule into the exit is the owner's call, with Claude.
 
 **In-sample reading (archive to 2026-12-10, not judged).** 724 cases on 48 sessions.
@@ -1671,6 +1674,8 @@ chosen on the number of names, not on returns:
 - Judged once, at 60 sessions with whole windows: the difference at least 0.5 points with its 95% block interval above
   0. Deadline 2027-04-30.
 - The autumn that chose it: +0.96 [-0.13, +2.07] over 44 sessions. Shown, never counted.
+- Runs once a week (code review Π1), in Jarvis's twenty-minute pass on Saturday morning, or Sunday's if that one was
+  missed. Sample and test are unchanged.
 - If it were ever adopted, the traders would see about 10-25 names a night instead of about 370.
 
 **The second DCF** (`dcf_v2.py`). Today's DCF discounts every company at 11%. Its WACC is never computed: no live row

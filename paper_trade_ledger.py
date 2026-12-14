@@ -21,11 +21,14 @@ One exception, owner's decision 2026-11-13: a closed position is measured at the
 A trade held over several sessions is completed at the close decision (the fill is not known yet) and corrected once
 the broker's fill is read (``apply_exit_fills``): ``result_pct`` becomes the result at the fill, the result at the
 decision is kept beside it (``result_at_decision_pct``), and the record says which it holds (``result_basis``).
+The same holds for a close that fills the next session (2026-12-11: the day orders expired at the close, new ones filled
+at the next open): the record keeps every order sent to close it (``exit_order_ids``) and is settled when one of them is
+read as filled (``attach_closing_orders``). An order not final or not readable leaves it at the decision, waiting.
 """
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -108,6 +111,57 @@ def exit_reason(text: Any) -> str:
 def _fill(response: Any) -> tuple[float | None, str | None]:
     response = response if isinstance(response, dict) else {}
     return _float(response.get("filled_avg_price")), (str(response.get("filled_at")) if response.get("filled_at") else None)
+
+
+def _payload_fill(payload: Any) -> tuple[float | None, str | None]:
+    """The price of an order's answer once it is filled; an order still working, even partly filled, has none yet."""
+    if isinstance(payload, dict) and payload.get("status") not in (None, "filled"):
+        return None, None
+    return _fill(payload)
+
+
+def _before(stamp: Any, entry_at: Any) -> bool:
+    """Known to be earlier than the entry: a closing order of another position in the same symbol."""
+    moment, entry = _moment(stamp), _moment(entry_at)
+    if moment is None or entry is None or moment.tzinfo is None or entry.tzinfo is None:
+        return False
+    return moment < entry
+
+
+def _close_order_id(action: dict[str, Any]) -> str | None:
+    """The order a close action sent, or the one it found already working (``close_pending``)."""
+    for payload in (action.get("refreshed_response_payload"), action.get("response_payload")):
+        if isinstance(payload, dict) and payload.get("id"):
+            return str(payload["id"])
+    return str(action["working_order_id"]) if action.get("working_order_id") else None
+
+
+def close_actions(out: Path, session: date) -> list[dict[str, Any]]:
+    """The session's close actions in order, from the monitors' day journal and then their last cycle. The journal is
+    named by the Athens date, so a cycle after midnight there is in the next day's file: the New York date decides."""
+    found: list[dict[str, Any]] = []
+    for day in (session, session + timedelta(days=1)):
+        journal = out / "paper_session" / f"actions_{day:%Y%m%d}.jsonl"
+        for line in journal.read_text(encoding="utf-8").splitlines() if journal.is_file() else []:
+            try:
+                action = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(action, dict) and (_ny_date(action.get("cycle_at")) or day) == session:
+                found.append(action)
+    for agent in AGENTS:  # the last cycle, in case the journal missed it
+        monitor = _load(out / f"{agent}_position_monitor_latest.json")
+        if _ny_date(monitor.get("run_timestamp")) == session:
+            found += [{"agent": agent, "last_cycle": True, **a} for a in monitor.get("actions") or [] if isinstance(a, dict)]
+    return [a for a in found if a.get("action_type") == "close_position"]
+
+
+def closing_order_ids(actions: list[dict[str, Any]], agent: str, ticker: str, entry_at: Any) -> list[str]:
+    """Every order sent to close this trade, once each, in the order they were sent. A later attempt that failed
+    has no order and hides none of them."""
+    ids = [_close_order_id(a) for a in actions if str(a.get("agent") or "") == agent
+           and str(a.get("ticker") or "").upper() == ticker and not _before(a.get("cycle_at"), entry_at)]
+    return list(dict.fromkeys(i for i in ids if i))
 
 
 def record_id(session: date, kind: str, agent: str, ticker: str, playbook: str, direction: str) -> str:
@@ -340,22 +394,12 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
         for o in _load(out / f"{agent}_paper_trades_latest.json").get("openings") or []:
             openings[(agent, str(o.get("ticker") or "").upper(), str(o.get("playbook_name") or ""),
                       str(o.get("trade_direction") or "").lower())] = o
+    closing = close_actions(out, session)
     closes: dict[tuple[str, str], dict[str, Any]] = {}
-    journal = out / "paper_session" / f"actions_{session:%Y%m%d}.jsonl"
-    if journal.is_file():
-        for line in journal.read_text(encoding="utf-8").splitlines():
-            try:
-                action = json.loads(line)
-            except ValueError:
-                continue
-            if action.get("action_type") == "close_position":
-                closes[(str(action.get("agent") or ""), str(action.get("ticker") or "").upper())] = action
-    for agent in AGENTS:  # the last cycle, in case the journal missed it
-        monitor = _load(out / f"{agent}_position_monitor_latest.json")
-        if _ny_date(monitor.get("run_timestamp")) == session:
-            for action in monitor.get("actions") or []:
-                if action.get("action_type") == "close_position":
-                    closes.setdefault((agent, str(action.get("ticker") or "").upper()), action)
+    for action in closing:
+        key = (str(action.get("agent") or ""), str(action.get("ticker") or "").upper())
+        if not action.get("last_cycle") or key not in closes:
+            closes[key] = action
 
     broker: list[dict[str, Any]] | None = None
     records: list[dict[str, Any]] = []
@@ -377,7 +421,9 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
         if entry_price is None:
             entry_price, entry_at = _fill(opening.get("order_response"))
         close = closes.get((agent, key[1])) or {}
-        exit_price, exit_at = _fill(close.get("refreshed_response_payload"))
+        order_ids = closing_order_ids(closing, agent, key[1], entry_at)
+        exit_price, exit_at = _payload_fill(close.get("refreshed_response_payload"))
+        exit_id = (_close_order_id(close) if exit_price else None) or (order_ids[-1] if order_ids else None)
         if (entry_price is None or exit_price is None) and orders is not None:
             if broker is None:
                 try:
@@ -390,8 +436,9 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
                     continue
                 if entry_price is None and order.get("side") == side_in:
                     entry_price, entry_at = _fill(order)
-                elif exit_price is None and order.get("side") == side_out:
+                elif exit_price is None and order.get("side") == side_out and not _before(order.get("filled_at"), entry_at):
                     exit_price, exit_at = _fill(order)
+                    exit_id = str(order["id"]) if order.get("id") else exit_id
         sign = 1.0 if key[3] == "long" else -1.0
         plpc = close.get("position_plpc")
         result = (round(sign * (exit_price / entry_price - 1) * 100, 3) if entry_price and exit_price
@@ -408,8 +455,7 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
                        # owner 2026-11-13: every result says what it was measured at; one still at the decision
                        # carries its closing order so it is settled when the fill is read (apply_exit_fills)
                        "result_basis": "fill" if entry_price and exit_price else None if result is None else "decision",
-                       "exit_order_id": ((close.get("refreshed_response_payload") or {}).get("id")
-                                         or (close.get("response_payload") or {}).get("id"))})
+                       "exit_order_id": exit_id, "exit_order_ids": order_ids})
         plan = opening.get("paper_trade_plan") if isinstance(opening.get("paper_trade_plan"), dict) else {}
         horizon = plan.get("holding_horizon") if plan.get("holding_period_rule") == holding_horizon.RULE else None
         if horizon and holding_horizon.valid(horizon):
@@ -419,7 +465,7 @@ def build_records(out: Path, session: date, *, orders: Orders | None = None) -> 
             if not close:
                 record.update({"exit_price": None, "exit_at": None, "exit_reason": "held_on_horizon",
                                "exit_reason_inferred": False, "result_pct": None, "complete": False,
-                               "result_basis": None, "exit_order_id": None})
+                               "result_basis": None, "exit_order_id": None, "exit_order_ids": []})
         records.append(record)
 
     # Shadow candidates: every candidate the traders kept after the pre-open check, traded or not. What it would
@@ -529,27 +575,97 @@ def _ensure_fill_table(conn: sqlite3.Connection) -> None:
 def session_exit_orders(out: Path, session: date) -> list[dict[str, Any]]:
     """The closing orders of the session's own monitors (positions opened and closed the same day are not in the
     registry's closed log): order id and symbol, from the day journal and the monitors' last cycle."""
-    actions: list[dict[str, Any]] = []
-    journal = out / "paper_session" / f"actions_{session:%Y%m%d}.jsonl"
-    if journal.is_file():
-        for line in journal.read_text(encoding="utf-8").splitlines():
-            try:
-                actions.append(json.loads(line))
-            except ValueError:
-                continue
-    for agent in AGENTS:
-        monitor = _load(out / f"{agent}_position_monitor_latest.json")
-        if _ny_date(monitor.get("run_timestamp")) == session:
-            actions += [a for a in monitor.get("actions") or [] if isinstance(a, dict)]
-    found: dict[str, dict[str, Any]] = {}
-    for action in actions:
-        if not isinstance(action, dict) or action.get("action_type") != "close_position":
-            continue
-        order_id = ((action.get("refreshed_response_payload") or {}).get("id")
-                    or (action.get("response_payload") or {}).get("id"))
-        if order_id:
-            found[str(order_id)] = {"exit_order_id": str(order_id), "symbol": action.get("ticker")}
+    found = {i: {"exit_order_id": i, "symbol": a.get("ticker")} for a in close_actions(out, session)
+             if (i := _close_order_id(a))}
     return list(found.values())
+
+
+LATE_CLOSE_DAYS = 7  # a close still open after this is not settled by itself: the result stays at the decision
+
+
+def _leftover_orders(out: Path) -> tuple[date | None, dict[str, dict[str, Any]]]:
+    """The morning preflight's closes of the positions left open by an earlier session: its New York date and, per
+    symbol, the order already queued or the one it sent."""
+    report = _load(out / "alpaca_preflight_leftovers_latest.json")
+    found: dict[str, dict[str, Any]] = {}
+    for action in report.get("actions") or []:
+        if not isinstance(action, dict):
+            continue
+        response = action.get("response") if isinstance(action.get("response"), dict) else {}
+        order_id, side = ((action.get("order_id"), action.get("side")) if action.get("type") == "close_already_queued"
+                          else (response.get("id"), response.get("side")) if action.get("type") == "close_position"
+                          else (None, None))
+        if order_id:
+            found[str(action.get("symbol") or "").upper()] = {"id": str(order_id), "side": side}
+    return _ny_date(report.get("run_timestamp")), found
+
+
+def _awaits_fill(record: dict[str, Any]) -> bool:
+    """Closed but measured at the decision, or a same-day trade whose session ended without a close. A trade still
+    held on its horizon is completed by its own monitor's closed log."""
+    if record.get("complete"):
+        return record.get("result_basis") == "decision"
+    return not record.get("holding_horizon_sessions") and record.get("result_pct") is None
+
+
+def _rewrite(conn: sqlite3.Connection, record: dict[str, Any]) -> None:
+    conn.execute("UPDATE paper_trade_ledger SET complete=?, record_json=?, recorded_at=? WHERE record_id=?",
+                 (1 if record.get("complete") else 0, json.dumps(record, ensure_ascii=False, sort_keys=True),
+                  datetime.now().astimezone().isoformat(), record["record_id"]))
+
+
+def attach_closing_orders(conn: sqlite3.Connection, out: Path, today: date) -> list[dict[str, Any]]:
+    """The orders to read for the trades of the last days not yet measured at a fill, kept on their records: the ones
+    their session's monitors sent, and the morning preflight's close of a position left open. A leftover is the last
+    trade of its symbol before that morning. Only ids are written here, never a price."""
+    trades = [json.loads(r[0]) for r in conn.execute("SELECT record_json FROM paper_trade_ledger WHERE kind='trade'")]
+    morning, leftovers = _leftover_orders(out)
+    last: dict[str, str] = {}
+    for record in trades:
+        if morning and record["session_date"] < morning.isoformat():
+            ticker = str(record.get("ticker") or "").upper()
+            last[ticker] = max(last.get(ticker, ""), record["session_date"])
+    pending: list[dict[str, Any]] = []
+    for record in trades:
+        ended = date.fromisoformat(str(record.get("exit_session") or record["session_date"]))
+        if not _awaits_fill(record) or not 0 <= (today - ended).days <= LATE_CLOSE_DAYS:
+            continue
+        ticker = str(record.get("ticker") or "").upper()
+        ids = list(record.get("exit_order_ids") or ([record["exit_order_id"]] if record.get("exit_order_id") else []))
+        if not record.get("holding_horizon_sessions"):
+            ids += closing_order_ids(close_actions(out, ended), str(record.get("agent") or ""), ticker, record.get("entry_at"))
+        order = leftovers.get(ticker)
+        if (order and morning and ended < morning <= today and last.get(ticker) == record["session_date"]
+                and order["side"] in (None, "sell" if record.get("direction") == "long" else "buy")):
+            ids.append(order["id"])
+        ids = list(dict.fromkeys(ids))
+        if ids and ids != record.get("exit_order_ids"):
+            record.update({"exit_order_ids": ids, "exit_order_id": ids[-1]})
+            _rewrite(conn, record)
+        pending += [{"exit_order_id": i, "symbol": ticker, "session": record["session_date"]} for i in ids]
+    conn.commit()
+    return pending
+
+
+def _settled_fill(record: dict[str, Any], fills: dict[str, tuple]) -> dict[str, Any] | None:
+    """What the record's closing orders really got, or None while that is not known: every order must have been read,
+    one must have filled, and parts filled by an order that then ended count by their quantity."""
+    ids = record.get("exit_order_ids") or ([record["exit_order_id"]] if record.get("exit_order_id") else [])
+    rows = [(i, *fills[i]) for i in ids if i in fills]
+    if not ids or len(rows) != len(ids):
+        return None
+    rows = [r for r in rows if r[2] and not _before(r[4], record.get("entry_at"))]
+    filled = [r for r in rows if r[1] == "filled"]
+    if not filled:
+        return None
+    if len(rows) == 1:
+        price = rows[0][2]
+    elif all(r[3] for r in rows):
+        price = round(sum(r[2] * r[3] for r in rows) / sum(r[3] for r in rows), 6)
+    else:
+        return None
+    order_id, _, _, _, filled_at = filled[-1]
+    return {"exit_order_id": order_id, "exit_price": price, "exit_at": filled_at}
 
 
 def record_exit_fills(conn: sqlite3.Connection, closed_log: Path, order: Callable[[str], dict[str, Any]],
@@ -594,7 +710,8 @@ def apply_exit_fills(conn: sqlite3.Connection, closed_log: Path) -> int:
     at the fill and the result at the decision is kept beside it; an order that ended without a fill, or a record
     without an entry price, keeps the result at the decision and says so. An order not read yet waits."""
     _ensure_fill_table(conn)
-    fills = {r[0]: r[1] for r in conn.execute("SELECT exit_order_id, filled_avg_price FROM paper_exit_fills")}
+    fills = {r[0]: tuple(r[1:]) for r in conn.execute(
+        "SELECT exit_order_id, status, filled_avg_price, filled_qty, filled_at FROM paper_exit_fills")}
     corrected = 0
     for closed in _closed_rows(closed_log):
         order_id = str(closed["exit_order_id"])
@@ -613,9 +730,10 @@ def apply_exit_fills(conn: sqlite3.Connection, closed_log: Path) -> int:
         record = json.loads(row[0])
         if record.get("result_basis") is not None or record.get("result_pct") is None:
             continue
-        fill = fills[order_id]
+        status, fill = fills[order_id][:2]
+        record.update({"exit_order_id": order_id, "exit_order_ids": [order_id]})
         entry = _float(record.get("entry_price")) or _float(closed.get("entry_price"))
-        if fill and entry and direction in ("long", "short"):
+        if status == "filled" and fill and entry and direction in ("long", "short"):
             sign = 1.0 if direction == "long" else -1.0
             record.update({"result_at_decision_pct": record["result_pct"], "exit_price": fill, "result_basis": "fill",
                            "result_pct": round(sign * (fill / entry - 1) * 100, 3)})
@@ -624,19 +742,24 @@ def apply_exit_fills(conn: sqlite3.Connection, closed_log: Path) -> int:
         conn.execute("UPDATE paper_trade_ledger SET record_json=?, recorded_at=? WHERE record_id=?",
                      (json.dumps(record, ensure_ascii=False, sort_keys=True), datetime.now().astimezone().isoformat(), rid))
         corrected += 1
-    # a trade opened and closed the same day whose exit price was not readable when it was recorded
-    for rid, payload in conn.execute("SELECT record_id, record_json FROM paper_trade_ledger"
-                                     " WHERE kind='trade' AND complete=1").fetchall():
+    # a trade whose closing order had not filled when it was recorded (or ended unfilled and another one closed it)
+    for (payload,) in conn.execute("SELECT record_json FROM paper_trade_ledger WHERE kind='trade'").fetchall():
         record = json.loads(payload)
-        fill = fills.get(str(record.get("exit_order_id") or ""))
         entry, direction = _float(record.get("entry_price")), str(record.get("direction") or "")
-        if record.get("result_basis") != "decision" or not fill or not entry or direction not in ("long", "short"):
+        if not _awaits_fill(record) or not entry or direction not in ("long", "short"):
+            continue
+        settled = _settled_fill(record, fills)
+        if settled is None:
             continue
         sign = 1.0 if direction == "long" else -1.0
-        record.update({"result_at_decision_pct": record["result_pct"], "exit_price": fill, "result_basis": "fill",
-                       "result_pct": round(sign * (fill / entry - 1) * 100, 3)})
-        conn.execute("UPDATE paper_trade_ledger SET record_json=?, recorded_at=? WHERE record_id=?",
-                     (json.dumps(record, ensure_ascii=False, sort_keys=True), datetime.now().astimezone().isoformat(), rid))
+        at_decision = record.get("result_at_decision_pct", record.get("result_pct"))
+        record.update({**settled, "exit_at": settled["exit_at"] or record.get("exit_at"),
+                       "result_at_decision_pct": at_decision, "result_basis": "fill", "complete": True,
+                       "result_pct": round(sign * (settled["exit_price"] / entry - 1) * 100, 3)})
+        session = _ny_date(settled["exit_at"])
+        if session:  # the session it really closed in: SPY is compared over the same window (attach_held_spy)
+            record["exit_session"] = session.isoformat()
+        _rewrite(conn, record)
         corrected += 1
     conn.commit()
     return corrected
@@ -789,9 +912,10 @@ def main(argv: list[str] | None = None) -> int:
         counts = store(conn, records)
         closed_log = args.root / "data" / "paper_positions_closed.jsonl"
         counts["held_completed"] = complete_held(conn, closed_log)
+        waiting = attach_closing_orders(conn, args.root / "output", session)
         if key_id and secret:
             counts["exit_fills"] = record_exit_fills(conn, closed_log, alpaca_order(key_id, secret),
-                                                     session_exit_orders(args.root / "output", session))
+                                                     waiting + session_exit_orders(args.root / "output", session))
         counts["results_at_fill"] = apply_exit_fills(conn, closed_log)
         fills = exit_fill_summary(conn, closed_log)
     folder = args.root / "output" / "paper_learning"
@@ -803,6 +927,8 @@ def main(argv: list[str] | None = None) -> int:
 
             # the New York session, not the Athens date: after 00:00 Athens it is still that session's evening
             # (code review 2026-11-20)
+            for day in sorted({w["session"] for w in waiting} - {session.isoformat()}):  # closed at a later open
+                paper_session_report.refresh_closed(args.root, date.fromisoformat(day))
             counts["session_report"] = paper_session_report.refresh_closed(args.root, session)
         except Exception as exc:  # noqa: BLE001 - the report is a reading aid; the ledger's work stands
             counts["session_report"] = f"not refreshed: {type(exc).__name__}"

@@ -131,6 +131,30 @@ class SessionReportTests(unittest.TestCase):
             self.assertIn("πραγματική τιμή εκτέλεσης του κλεισίματος για 2 θέσεις", text)
             self.assertIn("για 1 είναι ακόμη στην τιμή της απόφασης", text)
 
+    def test_a_past_days_report_takes_the_fill_of_the_next_open_and_the_latest_report_stays(self):
+        import paper_trade_ledger as ledger
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            reports = root / "output" / "paper_session"
+            row = {"agent": "periklis", "ticker": "BB", "direction": "long", "playbook": "momentum_12_1", "tier": "t",
+                   "result_pct": -0.28, "result_at_decision_pct": -0.28, "exit_order_id": None, "entry_price": 10.63,
+                   "status": "close_failed", "reason": "flat", "exit_rule": None, "entry_time_ny": None}
+            report = psr.build(root / "output", TODAY, spy_move=0.5)
+            write(reports, f"session_report_{TODAY:%Y%m%d}.json", {**report, "closed_positions": [row]})
+            write(reports, "session_report_latest.json", {"session_date": "2026-10-14"})
+            (reports / "session_report_latest.md").write_text("the next session", encoding="utf-8")
+            conn = ledger.connect(root / "data" / "paper_learning.db")
+            ledger.store(conn, [{"record_id": "r", "session_date": TODAY.isoformat(), "kind": "trade", "complete": True,
+                                 "agent": "periklis", "ticker": "BB", "playbook": "momentum_12_1", "direction": "long",
+                                 "entry_price": 10.63, "exit_price": 10.58, "exit_order_id": "q", "result_basis": "fill"}])
+            conn.close()
+            day = psr.refresh_closed(root, TODAY)
+            self.assertEqual((day["at_fill"], day["average_result_pct"]), (1, -0.47))
+            self.assertEqual((reports / "session_report_latest.md").read_text(encoding="utf-8"), "the next session")
+            saved = json.loads((reports / f"session_report_{TODAY:%Y%m%d}.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["closed_positions"][0]["exit_order_id"], "q")
+
     def test_a_report_written_before_the_rule_is_left_alone(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

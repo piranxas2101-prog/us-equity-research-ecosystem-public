@@ -8,6 +8,7 @@ scripts that run unattended must therefore go through Invoke-Logged, which runs 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -55,6 +56,24 @@ class StaticTests(unittest.TestCase):
             text = (ROOT / name).read_text(encoding="utf-8-sig")
             body = text[text.index("function Invoke-Logged"):]
             self.assertIn('$ErrorActionPreference = "Continue"', body.split("}", 1)[0], name)
+
+    def test_scripts_with_greek_start_with_a_bom(self):
+        # 2026-12-14: Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page; the Greek text of seven
+        # scripts then broke the parser and they never ran (started detached, so nothing showed the error)
+        for path in sorted(ROOT.glob("*.ps1")):
+            data = path.read_bytes()
+            if not data.isascii():
+                with self.subTest(script=path.name):
+                    self.assertTrue(data.startswith(b"\xef\xbb\xbf"), f"{path.name}: save it as UTF-8 with BOM")
+
+    @unittest.skipUnless(sys.platform == "win32" and POWERSHELL, "Windows PowerShell only")
+    def test_every_script_parses_in_windows_powershell(self):
+        command = ("Get-ChildItem -LiteralPath $env:PS1_ROOT -Filter *.ps1 | ForEach-Object { $errors = $null; "
+                   "[void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors);"
+                   " if ($errors.Count) { $_.Name } }; 'parsed'")
+        done = subprocess.run([POWERSHELL, "-NoProfile", "-Command", command], capture_output=True, text=True,
+                              timeout=120, env={**os.environ, "PS1_ROOT": str(ROOT)})
+        self.assertEqual(done.stdout.split(), ["parsed"], done.stderr)
 
     def test_unattended_scripts_are_ascii(self):
         for name in UNATTENDED:

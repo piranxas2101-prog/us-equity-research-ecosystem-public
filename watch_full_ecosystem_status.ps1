@@ -1,4 +1,4 @@
-param([int]$RefreshSeconds = 5)
+﻿param([int]$RefreshSeconds = 5)
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pointerPath = Join-Path $projectRoot "output\full_ecosystem_test_latest.json"

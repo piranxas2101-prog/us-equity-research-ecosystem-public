@@ -1,4 +1,4 @@
-param([Parameter(Mandatory = $true)][string]$StatePath)
+﻿param([Parameter(Mandatory = $true)][string]$StatePath)
 
 $terminalStates = @('finished', 'finished_with_review_required', 'failed', 'stopped_with_pending')
 do {

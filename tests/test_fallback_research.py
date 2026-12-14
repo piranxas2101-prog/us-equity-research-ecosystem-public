@@ -6,8 +6,10 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import fallback_research as fr
 
@@ -94,6 +96,36 @@ class WatchlistTests(unittest.TestCase):
         self.assertTrue(fr.process_alive(os.getpid()))
         self.assertFalse(fr.process_alive(None))
         self.assertFalse(fr.process_alive(0))
+
+    def test_a_reused_pid_is_not_the_recorded_run(self):
+        """Code review 2026-12-14 (H1): the PID of a run of 12 November belonged to another program in December."""
+        import os
+        from datetime import timedelta
+
+        now = datetime.now(ATHENS)
+        self.assertTrue(fr.recorded_process_alive({"pid": os.getpid(), "started_at": now.isoformat()}))
+        gone = {"pid": os.getpid(), "started_at": (now - timedelta(days=32)).isoformat()}
+        with unittest.mock.patch.object(fr, "process_created", return_value=now):
+            self.assertFalse(fr.recorded_process_alive(gone))
+            running = {**FAILED, **gone, "status": "running_pipeline"}
+            self.assertEqual(fr.nightly_state(running, now.date().isoformat(), fr.recorded_process_alive),
+                             "not_completed")
+            self.assertTrue(fr.recorded_process_alive({"pid": os.getpid()}))             # no start recorded: as before
+        with unittest.mock.patch.object(fr, "process_created", return_value=None):       # creation time unreadable
+            self.assertTrue(fr.recorded_process_alive(gone))
+        self.assertFalse(fr.recorded_process_alive({"pid": 0, "started_at": now.isoformat()}))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows process times")
+    def test_the_creation_time_of_a_process_is_read(self):
+        import subprocess
+
+        before = datetime.now(ATHENS)
+        child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        try:
+            created = fr.process_created(child.pid)
+        finally:
+            child.communicate(b"\n")
+        self.assertLess(abs((created - before).total_seconds()), 30)
 
 
 if __name__ == "__main__":

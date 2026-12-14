@@ -15,7 +15,7 @@ The run never submits orders. Switch: scanner_config.json -> paper_session.fallb
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -76,7 +76,41 @@ def process_alive(pid: Any) -> bool:
         kernel.CloseHandle(handle)
 
 
-def nightly_state(pointer: dict[str, Any] | None, today: str, alive: Callable[[Any], bool]) -> str:
+def process_created(pid: int) -> datetime | None:
+    """When the process was created; None when it cannot be read (or not on Windows)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        created, *others = (ctypes.c_ulonglong() for _ in range(4))  # FILETIME: 100 ns since 1601
+        if not kernel.GetProcessTimes(handle, ctypes.byref(created), *map(ctypes.byref, others)) or not created.value:
+            return None
+        return datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=created.value // 10)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def recorded_process_alive(record: dict[str, Any]) -> bool:
+    """Whether the process of a run's record (``pid``, ``started_at``) still runs. A PID that another program took over
+    (created more than five minutes after the record's start) is not the run: it would hold back the fallback (code
+    review 2026-12-14, H1; ``Test-RunProcessAlive`` in run_pointer.ps1 asks the same). Unknown times count as
+    running."""
+    if not process_alive(record.get("pid")):
+        return False
+    created = process_created(int(record["pid"]))
+    try:
+        started = datetime.fromisoformat(str(record.get("started_at"))).astimezone(timezone.utc)
+    except ValueError:
+        return True
+    return created is None or created <= started + timedelta(minutes=5)
+
+
+def nightly_state(pointer: dict[str, Any] | None, today: str, alive: Callable[[dict[str, Any]], bool]) -> str:
     """"completed" (finished today), "active" (its process still runs) or "not_completed"."""
     if not pointer:
         return "not_completed"
@@ -87,7 +121,7 @@ def nightly_state(pointer: dict[str, Any] | None, today: str, alive: Callable[[A
         except ValueError:
             finished = ""
         return "completed" if finished == today else "not_completed"
-    if status not in TERMINAL and alive(pointer.get("pid")):
+    if status not in TERMINAL and alive(pointer):
         return "active"
     return "not_completed"
 
@@ -119,7 +153,7 @@ def switch_on(config: dict[str, Any] | None) -> bool:
 
 
 def decide(now: datetime, *, trigger: str, config: dict[str, Any] | None, pointer: dict[str, Any] | None,
-           record: dict[str, Any] | None, held: list[str], alive: Callable[[Any], bool]) -> tuple[bool, str]:
+           record: dict[str, Any] | None, held: list[str], alive: Callable[[dict[str, Any]], bool]) -> tuple[bool, str]:
     """(start?, why). ``now`` is aware; the session served is today's Athens date."""
     athens = now.astimezone(ATHENS)
     today = athens.date().isoformat()
@@ -203,7 +237,7 @@ def ensure(trigger: str, wait: bool) -> dict[str, Any]:
     now = datetime.now(ATHENS)
     pointer, held = load(POINTER), held_tickers()
     start, reason = decide(now, trigger=trigger, config=load(CONFIG), pointer=pointer, record=load(RECORD),
-                           held=held, alive=process_alive)
+                           held=held, alive=recorded_process_alive)
     if not start:
         return {"started": False, "reason": reason}
     record = prepare(now, trigger=trigger, reason=reason, pointer=pointer, held=held)

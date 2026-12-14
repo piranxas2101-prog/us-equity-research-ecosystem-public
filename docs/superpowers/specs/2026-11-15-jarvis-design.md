@@ -40,7 +40,7 @@ Anti-goals: it fails even if it works, if
 - it starts a long run, a trading session, or anything that talks to Alpaca;
 - the chat model invents a number, a ticker or a result, or decides anything;
 - it hides an unknown: a missing input is reported as unknown, never as zero or "fine";
-- it wakes the computer more often than today, or keeps it awake more than 10 minutes longer per pass.
+- it wakes the computer more often than today, or keeps it awake more than 10 minutes longer per pass (20 on Saturday and Sunday mornings since 2026-12-14, owner).
 
 ## 3. Constraints (from CLAUDE.md and the owner's decisions)
 

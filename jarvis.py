@@ -41,6 +41,7 @@ import jarvis_tiers
 ROOT = Path(__file__).resolve().parent
 NEW_YORK = ZoneInfo("America/New_York")
 JARVIS_BUDGET_SECONDS = 600
+WEEKEND_BUDGET_SECONDS = 1200  # Saturday and Sunday mornings (owner 2026-12-14), see pass_budget_seconds
 KINDS = ("after-nightly", "after-session")
 
 
@@ -106,6 +107,14 @@ def is_saturday_nightly(kind: str, day: date) -> bool:
     """The weekend's nightly pass: Saturday's, or Sunday's when Saturday's run ended late and the pass took Sunday's
     date (review 2026-12-12). A weekly check runs once: ``jarvis_checks.weekly_done`` skips it when it already ran."""
     return kind == "after-nightly" and day.weekday() in (5, 6)
+
+
+def pass_budget_seconds(kind: str, day: date) -> int:
+    """The time of one pass. Twenty minutes on Saturday and Sunday mornings, when no session follows and the weekly
+    checks are due (owner 2026-12-14: exit_lab_horizon and babis alone take about 9 minutes and the every-pass checks
+    were cut); ten otherwise. ``day`` is the evening the nightly started, so these are Friday's and Saturday's passes;
+    Sunday's runs on Monday morning, before a session, and keeps ten (unlike ``is_saturday_nightly``)."""
+    return WEEKEND_BUDGET_SECONDS if kind == "after-nightly" and day.weekday() in (4, 5) else JARVIS_BUDGET_SECONDS
 
 
 def sessions_since(root: Path) -> Callable[[str], int]:
@@ -485,7 +494,7 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
     start = clock()
-    deadline = start + JARVIS_BUDGET_SECONDS
+    deadline = start + pass_budget_seconds(kind, today)
     day = today
     since = sessions_since(root)
     report_path = root / "output" / "jarvis" / f"report_{day.isoformat()}.md"

@@ -1,13 +1,14 @@
 """The order of the due checks in a Jarvis pass, on the real jarvis_checks.json (code reviews 2026-12-13, 2026-12-14).
 
-The every-pass producers alone use about the whole 600 s budget (the owner's bound), so a weekly check after them was
+The every-pass producers alone use about the whole 600 s budget (the owner's bound; 1200 s on Saturday and Sunday
+mornings since 2026-12-14), so a weekly check after them was
 cut and waited another week: the due weekly ones run first. A weekly check that may need more than the whole budget
 (babis, 1200 s) and never finishes stays overdue on every nightly pass: on a weekday it runs last, or it would take the
 time of every other check night after night. When a weekly check is due: jarvis_checks.weekly_done / weekly_overdue.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import os
 from pathlib import Path
 import shutil
@@ -16,6 +17,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 import jarvis
 import jarvis_checks
@@ -56,7 +58,7 @@ class CheckOrderTests(unittest.TestCase):
 
     def run_pass(self, day: date, kind: str = "after-nightly") -> dict[str, str]:
         section, _ = jarvis._checks(self.root, kind=kind, day=day, python="py",
-                                    deadline=float(jarvis.JARVIS_BUDGET_SECONDS), since=lambda _: 0,
+                                    deadline=float(jarvis.pass_budget_seconds(kind, day)), since=lambda _: 0,
                                     runner=self.runner, clock=lambda: self.now)
         self.assertNotIn("error", section)
         return {r["id"]: r["state"] for r in section["results"]}
@@ -85,6 +87,29 @@ class CheckOrderTests(unittest.TestCase):
         self.assertEqual([i for i in EVERY_PRODUCERS if states[i] in ("skipped_budget", "timeout")], [])
         self.assertEqual(list(states)[-1], "babis_weekly_review")
         self.assertEqual(states["babis_weekly_review"], "timeout")
+
+    def test_the_weekend_budget_fits_the_weekly_and_the_every_pass_checks(self):
+        """Measured on 2026-12-13/14: exit_lab_horizon about 330 s, babis about 245 s, the every-pass ones over 280 s."""
+        for check_id in WEEKLY:
+            self.age(check_id, 7)
+        self.seconds.update(exit_lab_horizon=330.0, babis_weekly_review=245.0, setup_gone_no_extension=200.0)
+        states = self.run_pass(SATURDAY)
+        self.assertEqual([i for i, state in states.items() if state in ("skipped_budget", "timeout")], [])
+
+    def test_twenty_minutes_only_on_saturday_and_sunday_mornings(self):
+        """Owner 2026-12-14. The pass day is the evening the nightly started: Friday's pass runs on Saturday morning,
+        Saturday's on Sunday morning, Sunday's on Monday morning, before a session."""
+        monday = date(2026, 12, 14)
+        budgets = [jarvis.pass_budget_seconds("after-nightly", monday + timedelta(days=i)) for i in range(7)]
+        self.assertEqual(budgets, [600, 600, 600, 600, 1200, 1200, 600])
+        for i in range(7):
+            self.assertEqual(jarvis.pass_budget_seconds("after-session", monday + timedelta(days=i)), 600)
+
+    def test_the_pass_gives_its_checks_the_budget_of_its_day(self):
+        for day, budget in ((SATURDAY, 1200.0), (MONDAY, 600.0)):
+            with mock.patch.object(jarvis, "_checks", return_value=({"results": []}, [])) as checks:
+                jarvis.run_pass("after-nightly", root=self.root, today=day, python="py", clock=lambda: 50.0)
+            self.assertEqual(checks.call_args.kwargs["deadline"], 50.0 + budget)
 
     def test_without_a_due_weekly_the_registry_order_stays(self):
         order = list(self.run_pass(MONDAY, kind="after-session"))

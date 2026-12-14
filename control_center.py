@@ -21,7 +21,6 @@ Security model (the machine must not become reachable through this page):
 from __future__ import annotations
 
 import argparse
-import ctypes
 from datetime import date, datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +35,8 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
+
+from fallback_research import recorded_process_alive
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "dashboard_assets" / "control_center"
@@ -111,32 +112,6 @@ def _json_file(path: Path) -> dict[str, Any] | None:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-
-
-def process_alive(pid: Any) -> bool:
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    kernel = getattr(ctypes, "windll", None)
-    if kernel is None:  # non-Windows (tests on CI runners)
-        try:
-            import os
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
-    handle = kernel.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    try:
-        code = ctypes.c_ulong()
-        kernel.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        return code.value == 259  # STILL_ACTIVE
-    finally:
-        kernel.kernel32.CloseHandle(handle)
 
 
 # ---------------------------------------------------------------- views
@@ -233,7 +208,7 @@ class Views:
     # -- pages
     def status(self) -> dict[str, Any]:
         state = _json_file(self.root / "output" / "full_research_control_plane_background_latest.json") or {}
-        alive = process_alive(state.get("pid")) if state.get("status") not in TERMINAL_RUN_STATES else False
+        alive = recorded_process_alive(state) if state.get("status") not in TERMINAL_RUN_STATES else False
         progress = self._progress(state) if state else None
         return {"generated_at": now(), "run": {**{k: state.get(k) for k in (
                     "run_id", "status", "started_at", "finished_at", "processed_symbols", "technical_errors",
@@ -698,7 +673,7 @@ class Views:
         what waits for the owner. Light and read-only: file stamps, the run state and one local Ollama probe."""
         today = today or date.today()
         state = _json_file(self.root / "output" / "full_research_control_plane_background_latest.json") or {}
-        alive = process_alive(state.get("pid")) if state.get("status") not in TERMINAL_RUN_STATES else False
+        alive = recorded_process_alive(state) if state.get("status") not in TERMINAL_RUN_STATES else False
         progress = self._progress(state) if state and alive else None
         stamps = []
         for key, _label, relative in LIVE_SOURCES:
@@ -904,7 +879,7 @@ class Actions:
     def start_research_run(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             state = _json_file(self.root / "output" / "full_research_control_plane_background_latest.json") or {}
-            if state.get("status") and state.get("status") not in TERMINAL_RUN_STATES and process_alive(state.get("pid")):
+            if state.get("status") and state.get("status") not in TERMINAL_RUN_STATES and recorded_process_alive(state):
                 raise ValueError(f"A research run is already active: {state.get('run_id')}")
             launcher = self.root / "start_full_research_with_notify.ps1"
             if not launcher.is_file():

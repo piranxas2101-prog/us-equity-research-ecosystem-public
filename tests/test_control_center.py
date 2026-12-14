@@ -1,7 +1,7 @@
 """Control center: security boundary and actions (no real registry or launcher)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 import http.client
 import json
 import os
@@ -10,6 +10,7 @@ import tempfile
 import threading
 from http.server import ThreadingHTTPServer
 import unittest
+from unittest import mock
 
 import control_center as cc
 
@@ -104,6 +105,21 @@ class ControlCenterHttpTests(unittest.TestCase):
         self.assertEqual(response.status, 400)
         self.assertIn("already active", json.loads(body)["error"])
         self.assertEqual(self.launched, [])
+
+    def test_a_reused_pid_is_not_an_active_run(self):
+        """Code review 2026-12-14 (H2): the dead run's PID now belongs to another program (here: this test)."""
+        pointer = {"run_id": "full_research_x", "status": "running_pipeline", "pid": os.getpid(),
+                   "started_at": "2026-11-12T00:36:55+02:00"}
+        (self.root / "output" / "full_research_control_plane_background_latest.json").write_text(
+            json.dumps(pointer), encoding="utf-8")
+        with mock.patch("fallback_research.process_created", return_value=datetime.now(timezone.utc)):
+            views = cc.Views(self.root)
+            status = views.status()["run"]
+            self.assertEqual((status["process_alive"], status["stalled"]), (False, True))
+            self.assertFalse(views.health()["run"]["process_alive"])
+            response, body = self.action("/api/actions/start-research-run", {})
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(len(self.launched), 1)
 
     def test_progress_counts_scanned_and_deferred_symbols_apart(self):
         routes = [{"ticker": "ABC"}, {"ticker": "XYZ"},

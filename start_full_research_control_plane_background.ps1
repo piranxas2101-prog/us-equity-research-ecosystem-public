@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $projectRoot
+. (Join-Path $projectRoot "run_pointer.ps1")
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot ".venv-next\Scripts\python.exe"))) {
     throw "The locked .venv-next Python runtime is required before background launch."
 }
@@ -20,8 +21,8 @@ if (Test-Path -LiteralPath $pointer) {
     try {
         $existing = Get-Content -LiteralPath $pointer -Raw | ConvertFrom-Json
         if ($existing.status -notin @("completed", "completed_review_required", "failed")) {
-            $existingProcess = Get-Process -Id ([int]$existing.pid) -ErrorAction SilentlyContinue
-            if ($null -ne $existingProcess) {
+            # not the bare PID: another program may have it now, and tonight's run would not start (2026-12-14)
+            if (Test-RunProcessAlive -Pointer $existing) {
                 Write-Host "Full research control-plane run already active (PID $($existing.pid))."
                 exit 0
             }

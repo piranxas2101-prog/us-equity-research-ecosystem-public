@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -94,13 +95,43 @@ class RunPointerTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt" and os.path.exists(POWERSHELL), "Windows PowerShell 5.1 is required")
 class LauncherScriptTests(unittest.TestCase):
     def test_scripts_parse_and_stay_ascii(self):
-        for name in ("nightly_research.ps1", "run_full_research_control_plane.ps1", "run_pointer.ps1"):
+        for name in ("nightly_research.ps1", "run_full_research_control_plane.ps1", "run_pointer.ps1",
+                     "start_full_research_control_plane_background.ps1"):
             raw = (ROOT / name).read_bytes()
             self.assertFalse([b for b in raw if b > 127], f"{name} must stay ASCII (PowerShell 5.1 reads it as ANSI)")
             check = ("$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile("
                      f"'{ROOT / name}',[ref]$t,[ref]$e); $e.Count")
             result = subprocess.run([POWERSHELL, "-NoProfile", "-Command", check], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(result.stdout.strip(), "0", f"{name}: {result.stdout} {result.stderr}")
+
+    def active_check(self, **pointer):
+        """Only the launcher's "already active" block, cut out of the script: the launcher itself never runs here."""
+        text = (ROOT / "start_full_research_control_plane_background.ps1").read_text(encoding="utf-8")
+        start = text.index("if (Test-Path -LiteralPath $pointer) {")
+        block = text[start:text.index("\n}\n", start) + 3]
+        self.assertNotIn("Start-Process", block)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pointer.json"
+            path.write_text(json.dumps({"run_id": "run_a", "status": "interrupted", **pointer}), encoding="utf-8")
+            script = f". '{ROOT / 'run_pointer.ps1'}'; $pointer = '{path}'\n{block}\n'goes on'"
+            result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return "active" if "already active" in result.stdout else result.stdout.strip()
+
+    def test_the_launcher_stops_only_for_the_process_of_the_run(self):
+        """Code review 2026-12-14 (H2): a dead run whose PID another program took over kept the nightly from starting."""
+        now = datetime.now().astimezone()
+        process = subprocess.Popen([POWERSHELL, "-NoProfile", "-Command", "Start-Sleep 120"])
+        try:
+            self.assertEqual(self.active_check(status="running_pipeline", pid=process.pid,
+                                               started_at=now.isoformat()), "active")
+            for pid, started in ((process.pid, now - timedelta(days=3)), (os.getpid(), now), (999999, now)):
+                with self.subTest(pid=pid):
+                    self.assertEqual(self.active_check(pid=pid, started_at=started.isoformat()), "goes on")
+        finally:
+            process.kill()
+            process.wait()
 
     def test_keep_awake_request_can_be_made_and_released(self):
         snippet = (

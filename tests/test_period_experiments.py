@@ -249,7 +249,8 @@ class PeriodExperimentsTests(unittest.TestCase):
         for r in records:
             conn.execute("INSERT INTO paper_trade_ledger VALUES (?,?,?,?)", (r["id"], "2026-12-21", r["kind"], json.dumps(
                 {"ticker": r["id"], **CELL, "direction": r.get("direction", "long"), "entry_price": r.get("fill"),
-                 "miltos_confirmation": {"entry_mode": r.get("mode")}})))
+                 "order_status": r.get("status", "waiting_confirmation" if r["kind"] != "trade" else None),
+                 "miltos_confirmation": r.get("miltos", {"entry_mode": r.get("mode")})})))
         for record_id, values in shadows.items():
             conn.execute("INSERT INTO paper_holding_shadows VALUES (?,'week','fixed',?,?,?)", (record_id, *values))
         conn.commit()
@@ -284,6 +285,20 @@ class PeriodExperimentsTests(unittest.TestCase):
         self.assertAlmostEqual(rows["S"]["miltos_excess"], (1 - 96 / 98) * 100 - 1, places=6)
         self.assertAlmostEqual(rows["S"]["delay_pct"], 2.0, places=6)  # a short filled lower is worse
         self.assertEqual((rows["N"]["open_excess"], rows["N"]["miltos_excess"], rows["N"]["delay_pct"]), (-2.0, 0.0, None))
+
+    def test_an_approval_that_never_reached_miltos_is_not_his_zero(self) -> None:
+        """Code review 2026-12-14 (D1): 2124 approvals had no opening at all, yet each counted as Miltos staying out."""
+        judged = {"entry_mode": None, "judged_by_miltos": True, "confirmed": False}
+        records = [
+            {"id": "WAITING", "miltos": judged}, {"id": "OLD_WAITING", "miltos": None},  # before 2026-12-11: no record
+            {"id": "UNFILLED", "status": "canceled", "miltos": {**judged, "confirmed": True}},
+            {"id": "NO_OPENING", "status": None, "miltos": None},
+            {"id": "REFUSED", "status": "submit_failed", "miltos": {**judged, "confirmed": True}},
+            {"id": "REFUSED_BEFORE_HIM", "status": "submit_failed", "miltos": None},
+            {"id": "NOT_HIS", "miltos": {**judged, "judged_by_miltos": False}}]
+        rows = self.entry_rows([{"kind": "approved_not_entered", **r} for r in records],
+                               {r["id"]: (4.0, 1.0, 3.0) for r in records})
+        self.assertEqual(set(rows), {"WAITING", "OLD_WAITING", "UNFILLED"})
 
     def test_an_unknown_fill_or_open_is_left_out(self) -> None:
         known = {"L": (4.0, 1.0, 3.0)}

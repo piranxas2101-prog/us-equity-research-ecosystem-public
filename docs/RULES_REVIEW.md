@@ -1755,7 +1755,13 @@ All have the deadline 2027-04-30 except P2-C. Notes:
   the direction limit alone would have cut 129 of 178 approvals. The test measures returns, not the risk a limit saves.
 - P2-C leaves out a fill outside the stored day's range: SNDK's fills of October are before its later split, the stored
   prices after it. With them the average delay read 3.2% instead of 1.6%. In sample (36 sessions) Miltos against the open
-  is -0.66 points a session. The open is a few minutes before the first possible order, which favours the open a little.
+  is -0.56 points a session. The open is a few minutes before the first possible order, which favours the open a little.
+- P2-C's sample filter was corrected on 2026-12-14, before the period starts (code review): an approval without an
+  opening, or refused by the broker or the amount limit, never reached Miltos and is no longer counted as his zero, as
+  the registered text says. In sample that was 1,771 of 4,880 records, and the reading was -0.66 with them. The
+  hypothesis and the test are unchanged.
+- The two Giannis orderings run together on one read of the archived runs, and each session's KPIs are stored once:
+  apart, they would outgrow the Saturday pass by the end of February. Their samples and tests are unchanged.
 
 **The stop of held positions (F4) stays as it is.** The class stop did better on the 93 finished windows (+0.72 a
 position), but worse so far on the 440 running ones (-5.5% against -4.6%).

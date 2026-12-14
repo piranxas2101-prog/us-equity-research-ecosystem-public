@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import pandas as pd
 
@@ -96,7 +97,14 @@ class RunTests(unittest.TestCase):
             rows = [giannis_row(ticker=f"T{k}", industry_id="technology.software.x", score_final=k / 10, score_base=k / 20,
                                 giannis_v2={"score": float(k)}) for k in range(60)]
             (folder / "giannis_rule_based_latest.json").write_text(json.dumps({"results": rows}), encoding="utf-8")
-            result = os_.run(root, lambda t: flat, kpis=kpis, today=date(2027, 1, 4))
+            with mock.patch.object(os_.giannis_v2, "archived_entries", wraps=os_.giannis_v2.archived_entries) as read:
+                result = os_.run(root, lambda t: flat, kpis=kpis, today=date(2027, 1, 4))
+            self.assertEqual(read.call_count, 1)  # both variants on one read of the runs (code review 2026-12-14)
+            for variant in os_.VARIANTS:  # and alone the same
+                first_asked = list(asked)
+                alone = os_.run(root, lambda t: flat, variants=[variant], kpis=kpis, write=False, today=date(2027, 1, 4))
+                self.assertEqual(alone[variant]["spreads"], result[variant]["spreads"])
+                asked[:] = first_asked
             report = (root / "output" / "strategy_lab" / "ordering_shadows_latest.md").read_text(encoding="utf-8")
             written = json.loads((root / "output" / "strategy_lab" / "giannis_no_net_cash_latest.json")
                                  .read_text(encoding="utf-8"))
@@ -107,6 +115,50 @@ class RunTests(unittest.TestCase):
         self.assertTrue(all(title in report for title in os_.VARIANTS.values()))
 
 
+class StoredKpiTests(unittest.TestCase):
+    """Code review 2026-12-14 (D2): the KPIs of a session are read once, or the check grows past its Saturday pass."""
+    DAYS = [date(2026, 12, 14), date(2026, 12, 15)]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "lab" / "kpis.json"
+        self.asked = []
+
+    def read(self, ticker, days):
+        self.asked.append((ticker, tuple(days)))
+        if ticker == "NOFACTS":
+            return {}
+        return {day: {"sbc_to_revenue": day.day / 100, "cash_runway_years": None} for day in days}
+
+    def test_only_the_new_sessions_are_read_and_the_values_stay(self):
+        first = os_.KpiStore(self.path, self.read)
+        before = first("AAA", self.DAYS[:1])
+        first.save()
+        again = os_.KpiStore(self.path, self.read)
+        both = again("AAA", self.DAYS)
+        self.assertEqual(self.asked, [("AAA", (self.DAYS[0],)), ("AAA", (self.DAYS[1],))])
+        self.assertEqual(both[self.DAYS[0]], before[self.DAYS[0]])
+        self.assertEqual(both[self.DAYS[1]], {"sbc_to_revenue": 0.15, "cash_runway_years": None})
+        again("AAA", self.DAYS)
+        self.assertEqual(len(self.asked), 2)
+
+    def test_facts_that_could_not_be_read_are_unknown_and_asked_again(self):
+        store = os_.KpiStore(self.path, self.read)
+        self.assertEqual(store("NOFACTS", self.DAYS[:1]),
+                         {self.DAYS[0]: {"sbc_to_revenue": None, "cash_runway_years": None}})
+        store.save()
+        os_.KpiStore(self.path, self.read)("NOFACTS", self.DAYS[:1])
+        self.assertEqual(len(self.asked), 2)
+
+    def test_a_store_that_cannot_be_read_or_of_another_definition_is_rebuilt(self):
+        self.path.parent.mkdir()
+        for text in ("{broken", json.dumps({"schema": "other", "kpis": {"AAA": {"2026-12-14": [9.0, 9.0]}}})):
+            self.path.write_text(text, encoding="utf-8")
+            values = os_.KpiStore(self.path, self.read)("AAA", self.DAYS[:1])
+            self.assertEqual(values[self.DAYS[0]]["sbc_to_revenue"], 0.14)
+
+
 class WiringTests(unittest.TestCase):
     def test_jarvis_raises_both_verdicts_and_runs_the_lab_once_a_week(self):
         checks = {c["id"]: c for c in jarvis_checks.load_registry(Path(__file__).resolve().parents[1] / "jarvis_checks.json")}
@@ -115,7 +167,11 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(check["ready_values"], [os_.PASSED, os_.NO_GAIN, os_.INSUFFICIENT])
             self.assertEqual((check["output"], check["due"]),
                              (f"output/strategy_lab/{variant}_latest.json", {"kind": "weekly"}))
-            self.assertEqual(jarvis_checks.PRODUCERS[check["producer"]], ["ordering_shadows.py", "--variant", variant])
+        # one run of the lab writes both outputs; the second check, right after it, only reads its own
+        first, second = (checks[f"{variant}_shadow"] for variant in os_.VARIANTS)
+        self.assertEqual(jarvis_checks.PRODUCERS[first["producer"]], ["ordering_shadows.py"])
+        self.assertIsNone(second["producer"])
+        self.assertEqual(first["timeout_seconds"], second["timeout_seconds"])
 
 
 if __name__ == "__main__":

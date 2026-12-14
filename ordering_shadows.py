@@ -90,40 +90,89 @@ def add_sector_kpis(rows: list[dict[str, Any]]) -> None:
         row["alt"] = None if rank is None else statistics.fmean([rank, *kpis])
 
 
+class KpiStore:
+    """The KPIs of each ticker and day, read once. They use only what was filed by that day, so they do not change;
+    read again every week they would outgrow the Saturday pass by January (code review 2026-12-14). A ticker whose
+    facts could not be read is unknown now and asked again next time."""
+    SCHEMA = "ecosystem.sector_kpis_v2_store.v1"  # change it with the KPI definition: the store is then rebuilt
+
+    def __init__(self, path: Path, read: Kpis) -> None:
+        self.path, self.read = path, read
+        self.known: dict[str, dict[str, list[float | None]]] = {}
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(stored, dict) and stored.get("schema") == self.SCHEMA and stored.get("names") == list(KPI_SIGNS):
+            self.known = stored["kpis"]
+
+    def __call__(self, ticker: str, days: list[date]) -> dict[date, dict[str, float | None]]:
+        known = self.known.get(ticker, {})
+        missing = [day for day in days if day.isoformat() not in known]
+        found = self.read(ticker, missing) if missing else {}
+        if found:
+            known = self.known[ticker] = {**known, **{day.isoformat(): [values[name] for name in KPI_SIGNS]
+                                                      for day, values in found.items()}}
+        return {day: dict(zip(KPI_SIGNS, known.get(day.isoformat()) or [None] * len(KPI_SIGNS))) for day in days}
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        part = self.path.with_suffix(".tmp")
+        part.write_text(json.dumps({"schema": self.SCHEMA, "names": list(KPI_SIGNS), "kpis": self.known}),
+                        encoding="utf-8")
+        part.replace(self.path)
+
+
 def stored_kpis(root: Path) -> Kpis:
-    """The lab's KPIs of one ticker on several days, from one read of its stored companyfacts (no network)."""
+    """The lab's KPIs of one ticker on several days, from one read of its stored companyfacts (no network); nothing
+    when the facts cannot be read."""
     import fundamental_lab
     import periodic_filing
     import sector_evidence_sec
 
     mapping = periodic_filing.ticker_to_cik(root / fundamental_lab.TICKERS.relative_to(fundamental_lab.ROOT))
-    unknown = dict.fromkeys(KPI_SIGNS)
 
     def read(ticker: str, days: list[date]) -> dict[date, dict[str, float | None]]:
         cik = mapping.get(ticker)
         stored = sector_evidence_sec.load_companyfacts(int(cik), root / "cache" / "sec_companyfacts") if cik else None
         if stored is None:
-            return {day: unknown for day in days}
+            return {}
         found = {day: fundamental_lab.sector_kpis(stored[0], day) for day in days}
         return {day: {name: values.get(name) for name in KPI_SIGNS} for day, values in found.items()}
 
     return read
 
 
-def entries(root: Path, frames: Any, variant: str, kpis: Kpis | None) -> list[tuple[str, list[dict[str, Any]]]]:
-    runs = root / "output" / "runs"
-    if variant == "giannis_no_net_cash":
-        return giannis_v2.archived_entries(runs, frames, "giannis_rule_based_latest.json",
-                                           lambda row: row.get("score_final") is not None,
-                                           lambda row: {"alt": without_net_cash(row), "ref": row.get("score_final")},
-                                           since=SINCE)
-    found = giannis_v2.archived_entries(runs, frames, "giannis_rule_based_latest.json",
-                                        lambda row: isinstance(row.get("giannis_v2"), dict),
+def entries(root: Path, frames: Any, variants: list[str], kpis: Kpis | None,
+            write: bool = True) -> dict[str, list[tuple[str, list[dict[str, Any]]]]]:
+    """Per variant, the rows of every counted session with its own ordering (``alt``) and the one it stands next to
+    (``ref``). The archived runs and the prices are read once for both: apart, the two would not fit the Saturday pass
+    at 60 sessions (code review 2026-12-14)."""
+    found = giannis_v2.archived_entries(root / "output" / "runs", frames, "giannis_rule_based_latest.json",
+                                        lambda row: row.get("score_final") is not None
+                                        or isinstance(row.get("giannis_v2"), dict),
                                         lambda row: {"ticker": str(row.get("ticker") or "").upper(),
                                                      "node": row.get("industry_id"),
+                                                     "live": row.get("score_final"), "no_net_cash": without_net_cash(row),
                                                      "v2": _number((row.get("giannis_v2") or {}).get("score"))},
                                         since=SINCE)
-    kpis = kpis or stored_kpis(root)
+    out = {}
+    if "giannis_no_net_cash" in variants:
+        out["giannis_no_net_cash"] = [(session, [{"alt": r["no_net_cash"], "ref": r["live"], "excess": r["excess"]}
+                                                 for r in rows]) for session, rows in found]
+    if "sector_kpis_v2" in variants:
+        with_v2 = [(session, rows) for session, rows in found if any(r["v2"] is not None for r in rows)]
+        store = None if kpis else KpiStore(root / "output" / "strategy_lab" / "sector_kpis_v2_store.json",
+                                           stored_kpis(root))
+        read_kpis(with_v2, kpis or store)
+        if store is not None and write:
+            store.save()
+        out["sector_kpis_v2"] = [(session, [{**r, "ref": r["v2"]} for r in rows]) for session, rows in with_v2]
+    return out
+
+
+def read_kpis(found: list[tuple[str, list[dict[str, Any]]]], kpis: Kpis) -> None:
+    """Every row gets its two KPIs as filed before the session, and ``alt``."""
     by_ticker: dict[str, list[tuple[date, dict[str, Any]]]] = defaultdict(list)
     for session, rows in found:
         day = date.fromisoformat(session) - timedelta(days=1)  # a filing of the session's own day may come after the open
@@ -135,9 +184,6 @@ def entries(root: Path, frames: Any, variant: str, kpis: Kpis | None) -> list[tu
             row.update(values[day])
     for _, rows in found:
         add_sector_kpis(rows)
-        for row in rows:
-            row["ref"] = row["v2"]
-    return found
 
 
 def session_spreads(found: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
@@ -191,8 +237,9 @@ def run(root: Path, frames: Any, *, variants: list[str] | None = None, kpis: Kpi
     import shadow_verdict_lock
 
     out, results = root / "output" / "strategy_lab", {}
+    found = entries(root, frames, variants or list(VARIANTS), kpis, write)
     for variant in variants or list(VARIANTS):
-        spreads = session_spreads(entries(root, frames, variant, kpis))
+        spreads = session_spreads(found[variant])
         judged = judge(spreads, today=today or datetime.now(giannis_v2.NEW_YORK).date())
         held = shadow_verdict_lock.apply(root, variant, judged["verdict"], judged["judged"],
                                          final={PASSED, NO_GAIN, INSUFFICIENT}, deadline=DEADLINE.isoformat(), write=write)

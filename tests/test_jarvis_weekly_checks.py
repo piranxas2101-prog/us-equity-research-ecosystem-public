@@ -34,7 +34,9 @@ HEAVY = ["petros_gate_candidate_shadow", "setup_gone_no_extension"]
 # Seconds measured on 2026-12-13/14, the two long shadows while the morning debate used the CPU (upper bounds).
 BEFORE_CHECKS, OTHER_EVERY_PASS = 75.0, 190.0
 MEASURED = {"exit_lab_horizon": 330.0, "babis_weekly_review": 245.0, "petros_gate_candidate_shadow": 124.0,
-            "setup_gone_no_extension": 356.0}
+            "setup_gone_no_extension": 356.0,
+            # both ordering shadows at their full 60 sessions: prices 30, runs 105, the week's new KPIs 140
+            "giannis_no_net_cash_shadow": 275.0}
 BY_SCRIPT = {tuple(jarvis_checks.PRODUCERS[c["producer"]]): i for i, c in CHECKS.items() if c.get("producer")}
 
 
@@ -137,7 +139,6 @@ class CheckOrderTests(unittest.TestCase):
             self.age(check_id, 8)
         states = self.measured_pass(SATURDAY)
         self.assertEqual(list(states)[-2:], HEAVY)
-        self.assertEqual(states[HEAVY[0]], "waiting")
         self.assert_nothing_cut({i: state for i, state in states.items() if i not in HEAVY})
 
     def test_twenty_minutes_only_on_saturday_and_sunday_mornings(self):

@@ -17,7 +17,8 @@ claims, on which candidates, with which measure and when it is judged. This modu
   ``judge_date`` (a month hold matures 20 sessions after the period's last entry);
 * ``entry_vs_open`` (owner 2026-12-10 and 2026-12-14, P2-C): every approval that reached Miltos, over the same window two
   ways - entered at the session's open, or as Miltos did: from his fill to the same exit, and 0 when he never entered
-  (no position). An opening sent at the open (``entry_mode`` open) was not his decision and is left out. A trade whose
+  (no position). An approval without an opening, or refused by the broker, never was his decision (``reached_miltos``)
+  and is left out. An opening sent at the open (``entry_mode`` open) was not his decision and is left out. A trade whose
   fill or open price is unknown is left out, never 0, and so is a fill outside the stored day's range (a later split
   adjusted the stored prices, not the fill). The open is a few minutes before the first possible order;
 * one-sided t-test on the daily differences in the lesson's direction, Holm correction over all experiments; m is
@@ -185,6 +186,18 @@ def load_rows(db: Path, wanted: set[tuple[str, str]]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
+def reached_miltos(record: dict[str, Any]) -> bool:
+    """Whether an approval that did not enter was Miltos's to decide. One without an opening never reached him, and one
+    the broker or the amount limit refused (``submit_failed``) was not held back by him: neither is his zero (code
+    review 2026-12-14). Records before 2026-12-11 do not say who judged them; their order still waiting for the
+    confirmation does."""
+    status = record.get("order_status")
+    if status == "submit_failed":
+        return False
+    judged = (record.get("miltos_confirmation") or {}).get("judged_by_miltos")
+    return judged is True if judged is not None else status == "waiting_confirmation"
+
+
 def load_entry_rows(db: Path, yardstick: tuple[str, str], bars: Bars) -> list[dict[str, Any]]:
     """Every approval that reached Miltos with a matured yardstick hold (read-only): its excess over SPY entered at the
     open and entered as Miltos did, and how much worse his fill was than the open."""
@@ -202,6 +215,8 @@ def load_entry_rows(db: Path, yardstick: tuple[str, str], bars: Bars) -> list[di
     for record_id, session, kind, record_json, result, spy, excess in rows:
         record = json.loads(record_json)
         if (record.get("miltos_confirmation") or {}).get("entry_mode") == "open" or None in (result, spy, excess):
+            continue
+        if kind != "trade" and not reached_miltos(record):
             continue
         row = {"record_id": record_id, "session_date": str(session), "agent": record.get("agent"),
                "playbook": record.get("playbook"), "direction": record.get("direction"), "open_excess": float(excess),

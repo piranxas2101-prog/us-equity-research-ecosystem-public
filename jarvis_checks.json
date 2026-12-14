@@ -205,7 +205,7 @@
       "due": {
         "kind": "weekly"
       },
-      "producer": "giannis_no_net_cash",
+      "producer": "ordering_shadows",
       "timeout_seconds": 900,
       "output": "output/strategy_lab/giannis_no_net_cash_latest.json",
       "verdict_path": "verdict",
@@ -226,7 +226,7 @@
       "due": {
         "kind": "weekly"
       },
-      "producer": "sector_kpis_v2",
+      "producer": null,
       "timeout_seconds": 900,
       "output": "output/strategy_lab/sector_kpis_v2_latest.json",
       "verdict_path": "verdict",

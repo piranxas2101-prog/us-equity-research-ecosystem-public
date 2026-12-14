@@ -36,8 +36,8 @@ PRODUCERS: dict[str, list[str]] = {
     # owner 2026-12-14: Petros's gate with candidates only, pre-registered test (read-only lab)
     "petros_gate_candidate": ["petros_gate_candidate.py"],
     # owner 2026-12-14: two other orderings of the shortlist next to today's, pre-registered tests (read-only lab)
-    "giannis_no_net_cash": ["ordering_shadows.py", "--variant", "giannis_no_net_cash"],
-    "sector_kpis_v2": ["ordering_shadows.py", "--variant", "sector_kpis_v2"],
+    # (one run writes both outputs; the check sector_kpis_v2_shadow reads its own right after)
+    "ordering_shadows": ["ordering_shadows.py"],
     # owner 2026-12-14: three portfolio limits Koulis does not have, on his own approvals (reads saved files only)
     "koulis_limits_shadow": ["koulis_limits_shadow.py"],
     # owner 2026-12-04: Petros's weekend self-review of his verdicts, his gate and his shadows (writes his report)

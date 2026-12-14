@@ -16,11 +16,12 @@ function Get-RunPointer {
 function Test-RunProcessAlive {
     # The pointer holds the PID of the run's PowerShell process. A PID can be reused by an unrelated program
     # after a restart, so the process must also be a PowerShell that started no later than the run began.
-    param($Pointer)
+    # The fallback run's record (fallback_research.py) holds a python process: -ProcessName "python*".
+    param($Pointer, [string]$ProcessName = "powershell*")
     if ($null -eq $Pointer -or $null -eq $Pointer.pid) { return $false }
     try {
         $process = Get-Process -Id ([int]$Pointer.pid) -ErrorAction Stop
-        if ($process.ProcessName -notlike "powershell*") { return $false }
+        if ($process.ProcessName -notlike $ProcessName) { return $false }
         $startedAt = [datetime]::Parse([string]$Pointer.started_at)
         return ($process.StartTime -le $startedAt.AddMinutes(1))
     } catch {

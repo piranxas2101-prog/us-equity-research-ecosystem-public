@@ -13,6 +13,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $projectRoot "run_pointer.ps1")
 
 function Write-Log([string]$Text) {
     "$((Get-Date).ToString('s')) [hibernate] $Text" | Add-Content -LiteralPath $LogPath -Encoding UTF8
@@ -41,10 +42,12 @@ $idleNeeded = 15
 if ($null -ne $power.hibernate_idle_minutes) { $idleNeeded = [double]$power.hibernate_idle_minutes }
 
 # Never while a research run is active (2026-10-14: the afternoon would otherwise have hibernated a re-run).
+# Test-RunProcessAlive, not the bare PID: after a restart the PID may belong to another program (2026-12-14: a fallback
+# run of 11-12 left in "running" kept the computer on).
 try {
     $run = Get-Content -LiteralPath (Join-Path $projectRoot "output\full_research_control_plane_background_latest.json") -Raw | ConvertFrom-Json
     $terminal = @("completed", "completed_review_required", "failed", "stopped_by_owner", "interrupted")
-    if ($run.status -notin $terminal -and $run.pid -and (Get-Process -Id ([int]$run.pid) -ErrorAction SilentlyContinue)) {
+    if ($run.status -notin $terminal -and (Test-RunProcessAlive -Pointer $run)) {
         Write-Log "Research run $($run.run_id) is still active (PID $($run.pid)); staying on ($Reason)."
         exit 0
     }
@@ -52,7 +55,7 @@ try {
 # Nor while the fallback research run is (fallback_research.py, owner 2026-10-30).
 try {
     $fallback = Get-Content -LiteralPath (Join-Path $projectRoot "output\fallback_research_latest.json") -Raw | ConvertFrom-Json
-    if ($fallback.status -in @("started", "running") -and $fallback.pid -and (Get-Process -Id ([int]$fallback.pid) -ErrorAction SilentlyContinue)) {
+    if ($fallback.status -in @("started", "running") -and (Test-RunProcessAlive -Pointer $fallback -ProcessName "python*")) {
         Write-Log "Fallback research $($fallback.run_id) is still active (PID $($fallback.pid)); staying on ($Reason)."
         exit 0
     }

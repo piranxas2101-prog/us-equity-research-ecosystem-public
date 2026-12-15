@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -123,6 +124,47 @@ class EcosystemSecurityTests(unittest.TestCase):
         self.assertEqual(summary["by_rule"], {"unpinned-uses": 1})
         self.assertEqual(summary["by_severity"], {"High": 1})
         self.assertNotIn("secret-looking-details", json.dumps(summary))
+
+    def _permissions(self, entries, user="S-1-5-21-1-2-3-1001"):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(security.os, "name", "nt"), \
+             patch.object(security, "PERMISSION_PATHS", ()), \
+             patch.object(security, "_access_entries", return_value=entries and {"user": user, "entries": entries}):
+            return security.check_permissions(Path(directory))
+
+    @unittest.skipUnless(os.name == "nt", "Windows permissions")
+    def test_permissions_flag_every_account_except_the_owner_and_the_system(self) -> None:
+        own = [{"path": "x", "sid": sid, "rights": "FullControl"}
+               for sid in ("S-1-5-18", "S-1-5-32-544", "S-1-5-21-1-2-3-1001")]
+        self.assertEqual(self._permissions(own)["status"], "pass")
+        other = {"path": "x", "sid": "S-1-5-21-1-2-3-1003", "rights": "Modify, Synchronize"}
+        report = self._permissions(own + [other])
+        self.assertEqual(report["status"], "findings")
+        self.assertEqual(report["unexpected_access"], [other])
+
+    @unittest.skipUnless(os.name == "nt", "Windows permissions")
+    def test_unreadable_permissions_are_an_error_not_a_pass(self) -> None:
+        self.assertEqual(self._permissions(None)["status"], "error")
+
+    @unittest.skipUnless(os.name == "nt", "Windows permissions")
+    def test_permissions_see_a_real_extra_account(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / ".env").write_text("dummy", encoding="utf-8")
+            subprocess.run(["icacls", str(root / ".env"), "/grant", "*S-1-5-32-545:(M)"], check=True, capture_output=True)
+            report = security.check_permissions(root)
+        self.assertEqual(report["status"], "findings")
+        self.assertIn(("S-1-5-32-545", str(root / ".env")),
+                      [(e["sid"], e["path"]) for e in report["unexpected_access"]])
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
+    def test_harden_host_parses_and_keeps_its_greek_readable(self) -> None:
+        script = security.ROOT / "harden_host.ps1"
+        self.assertTrue(script.read_bytes().startswith(b"\xef\xbb\xbf"))
+        command = ("$e = $null; [void][Management.Automation.Language.Parser]::ParseFile("
+                   f"'{str(script).replace(chr(39), chr(39) * 2)}', [ref]$null, [ref]$e); exit $e.Count")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

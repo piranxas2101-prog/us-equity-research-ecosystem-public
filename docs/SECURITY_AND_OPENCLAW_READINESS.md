@@ -40,6 +40,16 @@ still use the global Python installation when `.venv` is absent. Optional
 extension requirements are not in this core lock and require their own review
 before activation.
 
+`permissions` (2026-12-15) lists every account other than the owner, SYSTEM and Administrators that can reach the
+launchers, the runtime, the data or `.env`. It reads access rules only, never contents, and an unreadable rule is an
+error, not a pass. Run it with `--root` pointing at the main checkout: a worktree has no `.env` or runtime of its own.
+
+`harden_host.ps1` holds the Windows settings that need an administrator: inbound firewall rules of development
+tools, Defender network protection and attack surface rules, the unused Codex sandbox accounts, Remote Assistance and,
+only with `-IncludeGlideX`, the ASUS GlideX services. Without `-Apply` it changes nothing; `-Undo` restores the values
+saved in `output/security/harden_host_state_*.json`. Controlled Folder Access stays off on purpose: it would block
+Python from writing under Documents.
+
 OpenClaw must run outside this research/trading process. The preferred Windows
 deployment is Windows Hub with an app-owned WSL2 Gateway, with Windows drive
 automount and interop disabled and Windows-node command execution left off.

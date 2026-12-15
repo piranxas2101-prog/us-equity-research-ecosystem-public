@@ -199,6 +199,48 @@ def preflight(root: Path) -> dict[str, Any]:
     }
 
 
+# Who may touch the ecosystem's files: the account that runs it, SYSTEM and Administrators (owner 2026-12-15: the
+# unused Codex sandbox accounts could still change the launchers and read .env).
+PERMISSION_PATHS = (".", ".env", ".git", "data", "output", ".venv-next", ".venv-next/Scripts/python.exe",
+                    "nightly_research.ps1", "start_trader_afternoon_session.ps1")
+TRUSTED_SIDS = {"S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-3-4"}
+
+
+def _access_entries(paths: list[Path]) -> dict[str, Any] | None:
+    """Allow rules of each path as SIDs; the paths go in as JSON on stdin, never into the script text."""
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$sid = [Security.Principal.SecurityIdentifier]
+$paths = ConvertFrom-Json ([Console]::In.ReadToEnd())
+$entries = @(foreach ($p in $paths) { (Get-Item -LiteralPath $p -Force).GetAccessControl('Access').GetAccessRules($true, $true, $sid) |
+  Where-Object { $_.AccessControlType -eq 'Allow' } |
+  ForEach-Object { [pscustomobject]@{path=$p; sid=$_.IdentityReference.Value; rights=[string]$_.FileSystemRights} } })
+[pscustomobject]@{ user=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; entries=$entries } | ConvertTo-Json -Depth 4 -Compress
+"""
+    try:
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                input=json.dumps([str(path) for path in paths]), capture_output=True, text=True,
+                                encoding="ascii", errors="replace", timeout=60, check=False)
+        value = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def check_permissions(root: Path) -> dict[str, Any]:
+    """Accounts other than the owner that can reach the ecosystem's files. Read-only; opens no file's contents."""
+    if os.name != "nt":
+        return {"status": "unavailable", "tool": "acl", "reason": "windows_only"}
+    paths = [root / name for name in PERMISSION_PATHS if (root / name).exists()]
+    state = _access_entries(paths)
+    if not state or not state.get("user") or not state.get("entries"):
+        return {"status": "error", "tool": "acl", "reason": "permissions_unreadable"}
+    trusted = TRUSTED_SIDS | {state["user"]}
+    unexpected = [entry for entry in state["entries"] if entry.get("sid") not in trusted]
+    return {"status": "findings" if unexpected else "pass", "tool": "acl", "paths_checked": len(paths),
+            "unexpected_access": unexpected}
+
+
 def _parse_findings(output: str) -> list[dict[str, Any]]:
     value = json.loads(output.strip() or "[]")
     if not isinstance(value, list):
@@ -381,7 +423,7 @@ def create_sbom(root: Path, report_dir: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="One-shot local security checks")
-    parser.add_argument("command", choices=("preflight", "secrets", "dependencies",
+    parser.add_argument("command", choices=("preflight", "permissions", "secrets", "dependencies",
                                             "python-runtime", "workflows", "sbom", "all"))
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--report", type=Path)
@@ -393,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
                               "root": str(root), "checks": {}}
     if args.command in {"preflight", "all"}:
         result["checks"]["preflight"] = preflight(root)
+    if args.command in {"permissions", "all"}:
+        result["checks"]["permissions"] = check_permissions(root)
     if args.command in {"secrets", "all"}:
         result["checks"]["secrets"] = scan_secrets(root)
     if args.command in {"dependencies", "all"}:

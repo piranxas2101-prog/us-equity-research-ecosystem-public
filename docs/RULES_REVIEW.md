@@ -566,6 +566,18 @@ the one that starts on 2026-11-20 and after uses `daily_pipeline.py`. Going back
 day the retention rules were applied on the owner's yes (61 old baseline copies, 8 GB; 4 old audit reports; 35 old
 logs), logged in `data/retention_log.jsonl`.
 
+**Owner 2026-12-15: the copies are cleaned by themselves.** On 2026-12-15 the old database backup and the copies that
+had gathered again (51.8 GB) were removed on the owner's yes. From then on `retention.py auto` runs after a finished
+nightly (after Jarvis, before the hibernate step). It removes only dated copies in `output/` beyond the newest 7 and
+files of `baseline_compare` folders beyond the newest 3, each only when a file with the same size and sha256 is in
+`output/runs/<run_id>/artifacts/` at that moment; a file without such a copy stays and is counted. Every pass is
+logged in `data/retention_log.jsonl`. Audit reports, logs and the databases still need the owner's yes.
+
+**Owner 2026-12-15: the run archive is stored compressed.** `run_archive_compression.py` uses Windows file compression
+(`compact /exe:lzx`): every program reads the same bytes, so no reader, manifest or hash changes. An original is never
+worked on: a copy is compressed, its sha256 compared, and only then it takes the original's place. It runs after the
+cleanup of a finished nightly.
+
 **Owner 2026-11-18 (later): "delete the duplicate".** The full-text search of the information registry kept its own
 copy of every object's text (~14 GB of the 41 GB `data/market_intel.db`). It now keeps only the index (FTS5
 contentless with delete, each row under its object's rowid; results join the object table). A new database is

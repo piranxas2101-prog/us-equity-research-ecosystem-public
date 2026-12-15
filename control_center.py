@@ -72,6 +72,7 @@ TODAY_EXPIRY_DAYS = 2  # positions whose horizon ends today or in the next two d
 TODAY_HISTORY_SESSIONS = 12
 LIVE_FRESH_SECONDS = 600  # same as the live page: a session file rewritten within 10 minutes
 LEARNING_REFRESH_SECONDS = 600  # the agents page re-counts learning at most every 10 minutes while the file changes
+RUN_IDLE_SECONDS = 600  # a run's records (~400 MB) leave memory after 10 minutes without a read (owner 2026-12-15)
 OLLAMA_PROBE_URL = "http://127.0.0.1:11434/api/version"
 
 
@@ -126,6 +127,7 @@ class Views:
         self._clock = time.time
         self._lock = threading.Lock()
         self._run_cache: dict[str, Any] = {}
+        self._run_used = 0.0  # when the kept run was last read
         self._live_cache: tuple[Any, dict[str, Any]] | None = None
         self._learning_cache: tuple[Any, list[dict[str, Any]], float] | None = None  # (file key, answer, counted at)
         self._taxonomy: tuple[dict, dict] | None = None
@@ -171,6 +173,7 @@ class Views:
         key = f"{run_id}:{manifest.stat().st_mtime_ns}"
         with self._lock:
             if key in self._run_cache:
+                self._run_used = self._clock()
                 return self._run_cache[key]
             _, artifacts, verified = load_run(manifest)
             reader = LocalPacketReader(self.root / "data" / "market_intel.db", run_id)
@@ -183,7 +186,22 @@ class Views:
                     "coverage": {"universe_total": artifacts["babis"].get("universe_total"),
                                  "routing": artifacts["babis"].get("universe_routing")}}
             self._run_cache = {key: data}  # keep one run in memory
+            self._run_used = self._clock()
             return data
+
+    def release_idle_run(self) -> bool:
+        """Drop the kept run once nobody read it for RUN_IDLE_SECONDS; the next page reads it again from the archive.
+        Never waits: while a run is being loaded the lock is held for seconds, and the server calls this between
+        requests."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if not self._run_cache or self._clock() - self._run_used < RUN_IDLE_SECONDS:
+                return False
+            self._run_cache = {}
+            return True
+        finally:
+            self._lock.release()
 
     def registry_nodes(self) -> dict[str, dict[str, Any]]:
         path = self.root / "data" / "research_registry.db"
@@ -1032,9 +1050,22 @@ def make_handler(views: Views, actions: Actions, token: str, port: int, assets: 
     return Handler
 
 
+class ControlCenterServer(ThreadingHTTPServer):
+    """The local server; between requests it lets an unused run leave memory."""
+
+    def __init__(self, address: tuple[str, int], handler: Any, views: Views):
+        self.views = views
+        super().__init__(address, handler)
+
+    def service_actions(self) -> None:
+        super().service_actions()
+        self.views.release_idle_run()
+
+
 def serve(port: int = DEFAULT_PORT, *, open_browser: bool = True) -> None:
     token = secrets.token_urlsafe(32)
-    server = ThreadingHTTPServer((HOST, port), make_handler(Views(), Actions(), token, port))
+    views = Views()
+    server = ControlCenterServer((HOST, port), make_handler(views, Actions(), token, port), views)
     url = f"http://127.0.0.1:{port}/"
     print(f"Κέντρο Ελέγχου: {url} (μόνο τοπικά, Ctrl+C για τερματισμό)")
     if open_browser:

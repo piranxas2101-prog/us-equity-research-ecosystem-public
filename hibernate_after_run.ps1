@@ -81,5 +81,12 @@ if (-not $DryRun) {
     $python = Join-Path $projectRoot ".venv-next\Scripts\python.exe"
     try { $jarvisExit = Invoke-Logged { & $python -W ignore (Join-Path $projectRoot "jarvis.py") "after-nightly" }; Write-Log "Jarvis ended with exit code $jarvisExit." } catch { Write-Log "Jarvis step failed: $($_.Exception.Message)" }
 }
+# Copies of the night's files whose same bytes are archived in output/runs go by themselves (owner 2026-12-15).
+if (-not $DryRun -and $final.status -in @("completed", "completed_review_required")) {
+    $python = Join-Path $projectRoot ".venv-next\Scripts\python.exe"
+    try { $cleanExit = Invoke-Logged { & $python (Join-Path $projectRoot "retention.py") "auto" }; Write-Log "Cleanup of archived copies ended with exit code $cleanExit." } catch { Write-Log "Cleanup step failed: $($_.Exception.Message)" }
+    # the new run is stored compressed by Windows; readers see the same bytes (owner 2026-12-15)
+    try { $packExit = Invoke-Logged { & $python (Join-Path $projectRoot "run_archive_compression.py") }; Write-Log "Run archive compression ended with exit code $packExit." } catch { Write-Log "Compression step failed: $($_.Exception.Message)" }
+}
 & (Join-Path $projectRoot "hibernate_if_idle.ps1") -LogPath $LogPath -Switch "hibernate_after_nightly" `
     -Reason "Run $($final.run_id) finished ($($final.status))" -DryRun:$DryRun

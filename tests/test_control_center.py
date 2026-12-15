@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 from http.server import ThreadingHTTPServer
 import unittest
 from unittest import mock
@@ -263,6 +264,45 @@ class ControlCenterHttpTests(unittest.TestCase):
         views._clock = lambda: start + cc.LEARNING_REFRESH_SECONDS + 1
         recounted = {row["agent_id"]: row["outcomes"] for row in views.agents()["learning"]}
         self.assertEqual(recounted, {"yankos": 3, "babis": 1})
+
+    def test_an_unused_run_leaves_memory_and_a_used_one_stays(self):
+        views = cc.Views(self.root)
+        folder = self.root / "output" / "runs" / "full_research_20261215_004533"
+        folder.mkdir(parents=True)
+        manifest = folder / "manifest.json"
+        manifest.write_text("{}", encoding="utf-8")
+        kept = {"run_id": folder.name, "records": {}}
+        start = 1_000_000.0
+        views._clock = lambda: start
+        views._run_cache = {f"{folder.name}:{manifest.stat().st_mtime_ns}": kept}
+        self.assertIs(views.run_records(folder.name), kept)
+        views._clock = lambda: start + cc.RUN_IDLE_SECONDS - 1
+        self.assertFalse(views.release_idle_run())
+        self.assertIs(views.run_records(folder.name), kept)          # read again: the idle time starts over
+        views._clock = lambda: start + cc.RUN_IDLE_SECONDS + 1
+        self.assertFalse(views.release_idle_run())
+        views._clock = lambda: start + 2 * cc.RUN_IDLE_SECONDS
+        with views._lock:                                            # a run is being loaded: never wait for it
+            self.assertFalse(views.release_idle_run())
+        self.assertTrue(views.release_idle_run())
+        self.assertEqual(views._run_cache, {})
+        self.assertFalse(views.release_idle_run())
+
+    def test_the_running_server_releases_the_idle_run_by_itself(self):
+        views = cc.Views(self.root)
+        views._run_cache = {"old": {"records": {}}}
+        server = cc.ControlCenterServer(("127.0.0.1", 0), cc.make_handler(views, cc.Actions(self.root), self.token, 0), views)
+        thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while views._run_cache and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(views._run_cache, {})
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
 
     def test_only_reads_exist_for_trading(self):
         for path in ("/api/trading", "/api/trading/live", "/logo"):

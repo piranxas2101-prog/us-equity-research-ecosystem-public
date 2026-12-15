@@ -120,22 +120,104 @@ class RepairTests(RepairCase):
         self.orders = dict.fromkeys(self.rids.values(), "crs-real")
         self.assertEqual({r["status"] for r in self.run_repair()["rows"]}, {"left"})
 
-    def test_a_trade_without_a_result_is_not_touched(self):
-        rid = ledger.record_id(date(2026, 10, 22), "trade", "yankos", "INCY", "p", "long")
-        with closing(ledger.connect(self.db)) as conn:
-            ledger.store(conn, [{"record_id": rid, "session_date": "2026-10-22", "kind": "trade", "ticker": "INCY",
-                                 "direction": "long", "entry_price": 1.0, "result_pct": None, "complete": False}])
-        self.orders[rid] = "crs-real-2"
-        self.answers["crs-real-2"] = self.answer("INCY", "sell", "2")
-        self.assertEqual({r["record_id"]: r["status"] for r in self.run_repair(apply=True)["rows"]}[rid], "left")
-        self.assertIsNone(self.record(rid)["result_pct"])
-
     def test_spy_is_compared_over_the_window_the_position_was_really_held(self):
         self.run_repair(apply=True)
         record = self.record(self.rids["CRS"])
         spy = {"2026-11-25": (100.0, 101.0), "2026-12-03": (102.0, 103.0), "2026-12-04": (104.0, 105.0)}
         pl.attach_held_spy([record], lambda _t, day: spy[day.isoformat()])
         self.assertEqual(record["spy_window_pct"], 5.0)
+
+
+class NeverClosedTests(RepairCase):
+    """2026-10-22: no monitor ran, so four same-day trades were closed the next morning and kept no result."""
+
+    def setUp(self):
+        super().setUp()
+        day = date(2026, 10, 22)
+        self.rid = ledger.record_id(day, "trade", "yankos", "MIAX", "rsi2_mean_reversion", "short")
+        self.trade = {"record_id": self.rid, "session_date": day.isoformat(), "kind": "trade", "agent": "yankos",
+                      "ticker": "MIAX", "playbook": "rsi2_mean_reversion", "direction": "short", "entry_price": 34.91,
+                      "entry_at": "2026-10-22T16:31:40.685467719Z", "exit_price": None, "exit_at": None,
+                      "exit_reason": "unknown", "exit_reason_inferred": False, "holding_class": "day",
+                      "result_pct": None, "complete": False}
+        with closing(ledger.connect(self.db)) as conn:
+            ledger.store(conn, [self.trade])
+        self.orders = {self.rid: "miax-real"}
+        self.answers["miax-real"] = self.answer("MIAX", "buy", "35.39", filled_qty="7", filled_at="2026-10-23T13:30:00Z")
+        self.entry = {"id": "in", "symbol": "MIAX", "side": "sell", "status": "filled", "filled_avg_price": "34.91",
+                      "filled_qty": "7", "filled_at": "2026-10-22T16:31:40.685467719Z"}
+        self.entries = [self.entry, {**self.entry, "symbol": "AMD"}]
+
+    def run_repair(self, apply=False):
+        return repair.run(self.root, self.orders, self.answers.__getitem__, apply=apply, session_orders=lambda _d: self.entries)
+
+    def test_it_gets_the_real_fill_and_says_it_closed_late(self):
+        before = self.db.read_bytes()
+        dry = self.run_repair()
+        self.assertEqual((dry["rows"][0]["status"], dry["rows"][0]["after_pct"], dry["backup"]), ("repaired", -1.375, None))
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertIn("| MIAX |", repair.render(dry))
+        out = self.run_repair(apply=True)
+        got = self.record(self.rid)
+        self.assertEqual({k: got[k] for k in ("complete", "result_pct", "result_basis", "exit_price", "exit_session",
+                                              "exit_at", "exit_reason", "exit_order_id", "result_at_decision_pct")},
+                         {"complete": True, "result_pct": -1.375, "result_basis": "fill", "exit_price": 35.39,
+                          "exit_session": "2026-10-23", "exit_at": "2026-10-23T13:30:00Z", "exit_reason": "late_close",
+                          "exit_order_id": "miax-real", "result_at_decision_pct": None})
+        self.assertEqual(got["holding_class"], "day")                  # the plan it was opened with stays
+        self.assertEqual(out["reports_refreshed"], [])                 # the day's report is right: nothing closed that day
+        with closing(sqlite3.connect(out["backup"])) as conn:
+            self.assertFalse(self.record(self.rid, conn)["complete"])
+        before = self.db.read_bytes()
+        again = self.run_repair(apply=True)
+        self.assertEqual((again["rows"][0]["status"], again["backup"], self.db.read_bytes()), ("already_at_fill", None, before))
+        self.assertIn("| MIAX |", repair.render(again))
+
+    def test_the_ledgers_next_rounds_keep_it(self):
+        self.run_repair(apply=True)
+        kept = self.record(self.rid)
+        with closing(ledger.connect(self.db)) as conn:
+            ledger.store(conn, [self.trade])                           # the same session recorded again, still unknown
+            ledger.complete_held(conn, self.log)
+            for day in (date(2026, 10, 23), date(2026, 12, 15)):
+                self.assertEqual([w for w in ledger.attach_closing_orders(conn, self.root / "output", day)
+                                  if w["symbol"] == "MIAX"], [])
+                ledger.record_exit_fills(conn, self.log, lambda _i: {"status": "canceled"})
+                ledger.apply_exit_fills(conn, self.log)
+            self.assertEqual(ledger.late_closes(conn), {})
+        self.assertEqual(self.record(self.rid), kept)
+
+    def test_the_closing_order_is_checked_against_the_entry_order(self):
+        good, entry = self.answers["miax-real"], self.entry
+        for change, reason in (({"symbol": "XXX"}, "symbol"), ({"side": "sell"}, "side"), ({"filled_qty": "6"}, "quantity"),
+                               ({"status": "canceled"}, "status"), ({"filled_at": "2026-10-22T16:00:00Z"}, "time"),
+                               ({"filled_at": "2026-10-30T14:30:00Z"}, "time"),
+                               ({"filled_at": "2026-10-22T19:00:00Z"}, "its own session")):
+            with self.subTest(change=change):
+                self.answers["miax-real"] = {**good, **change}
+                row = self.run_repair()["rows"][0]
+                self.assertEqual(row["status"], "left")
+                self.assertIn(reason, row["reason"])
+        self.answers["miax-real"] = good
+        for entries in ([], [entry, {**entry, "id": "in2"}], [{**entry, "filled_avg_price": "35.00"}],
+                        [{**entry, "filled_at": "2026-10-22T17:00:00Z"}], [{**entry, "side": "buy"}]):
+            with self.subTest(entries=entries):
+                self.entries = entries
+                row = self.run_repair(apply=True)["rows"][0]
+                self.assertEqual(row["status"], "left")
+                self.assertIn("entry order", row["reason"])
+        self.assertIsNone(self.record(self.rid)["result_pct"])
+
+    def test_one_still_held_or_not_asked_for_is_not_touched(self):
+        for more in ({"holding_horizon_sessions": 5, "exit_reason": "held_on_horizon"}, {"exit_order_id": "own"}):
+            with self.subTest(more=more), closing(sqlite3.connect(self.db)) as conn:
+                conn.execute("UPDATE paper_trade_ledger SET record_json=? WHERE record_id=?",
+                             (json.dumps({**self.trade, **more}), self.rid))
+                conn.commit()
+                self.assertEqual(self.run_repair(apply=True)["rows"][0]["status"], "left")
+        self.orders = {}
+        self.assertEqual(self.run_repair(apply=True)["rows"], [])
+        self.assertIsNone(self.record(self.rid)["result_pct"])
 
 
 class ReadersTests(RepairCase):

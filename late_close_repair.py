@@ -12,7 +12,14 @@ result is computed by the ledger's own ``record_exit_fills`` / ``apply_exit_fill
 the window the position was really held.
 
 A dry run (the default) works on a copy in memory. ``--apply`` keeps a copy of the database first. A second run finds
-the records at their fill and changes nothing. Only complete held trades measured at the decision are eligible.
+the records at their fill and changes nothing. Eligible are complete held trades measured at the decision, and:
+
+Same-day trades no one closed (owner 2026-12-15: "write them"). On 2026-10-22 the monitors did not start ("No submitted
+orders", Miltos entered later), so INCY, ROKU, MIAX and AMD were closed the next morning and their records had no
+result. There was no close decision and the registry has no line for them, so the closing order is checked against the
+order that opened the position, read from the session's closed orders (read-only): same entry price and time, then
+symbol, closing side, whole quantity and a fill in a later session. ``exit_reason`` becomes ``late_close`` - they were
+held one night by mistake, it is not an end-of-day close - and ``holding_class`` stays the one they were opened with.
 """
 from __future__ import annotations
 
@@ -28,6 +35,7 @@ from typing import Any, Callable
 
 import paper_trade_ledger as ledger
 
+LATE_CLOSE = "late_close"  # exit reason of a same-day trade that was left open and closed in a later session
 NO_LOG = Path(os.devnull)  # not a file: the ledger's steps then look only at the orders given here
 
 
@@ -43,6 +51,33 @@ def _closed_row(closed_log: Path, record_id: str) -> dict[str, Any] | None:
                             str(row.get("playbook") or ""), str(row.get("direction") or "")) == record_id:
             found.append(row)
     return found[0] if len(found) == 1 else None
+
+
+def _never_closed(record: dict[str, Any]) -> bool:
+    """A same-day trade whose session ended without any closing order the ledger knows of."""
+    return (record.get("kind") == "trade" and not record.get("complete") and record.get("result_pct") is None
+            and not record.get("holding_horizon_sessions") and not record.get("exit_order_id")
+            and record.get("exit_reason") == "unknown")
+
+
+def _opened_position(record: dict[str, Any], orders: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The position as its entry order opened it, in the fields ``mismatch`` reads; None unless exactly one order of
+    the session is the record's entry (symbol, side, price and time of the fill)."""
+    side = {"long": "buy", "short": "sell"}.get(str(record.get("direction")))
+    price, at = ledger._float(record.get("entry_price")), ledger._moment(record.get("entry_at"))
+    if side is None or price is None or at is None:
+        return None
+    found = []
+    for order in orders:
+        paid, filled = ledger._float(order.get("filled_avg_price")), ledger._moment(order.get("filled_at"))
+        if (str(order.get("symbol") or "").upper() == str(record.get("ticker") or "").upper() and order.get("side") == side
+                and order.get("status") == "filled" and paid is not None and filled == at
+                and math.isclose(paid, price, rel_tol=1e-6)):
+            found.append(order)
+    if len(found) != 1:
+        return None
+    return {"symbol": record["ticker"], "direction": record["direction"], "qty": found[0].get("filled_qty"),
+            "closed_at": record["entry_at"]}
 
 
 def mismatch(row: dict[str, Any], answer: dict[str, Any]) -> str | None:
@@ -70,7 +105,8 @@ def _record(conn: sqlite3.Connection, record_id: str) -> dict[str, Any] | None:
 
 
 def check(conn: sqlite3.Connection, closed_log: Path, orders: dict[str, str],
-          order: Callable[[str], dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+          order: Callable[[str], dict[str, Any]],
+          session_orders: ledger.Orders | None = None) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """One row per record asked for, ``ready`` / ``already_at_fill`` / ``left`` with its reason, and the orders read."""
     ledger._ensure_fill_table(conn)
     ended = {r[0] for r in conn.execute(
@@ -83,6 +119,13 @@ def check(conn: sqlite3.Connection, closed_log: Path, orders: dict[str, str],
     for record_id, order_id in orders.items():
         used.setdefault(str(order_id), set()).add(record_id)
     rows, answers = [], {}
+    sessions: dict[str, list[dict[str, Any]]] = {}
+
+    def entry_orders(day: str) -> list[dict[str, Any]]:
+        if day not in sessions:
+            sessions[day] = session_orders(date.fromisoformat(day)) if session_orders else []
+        return sessions[day]
+
     for record_id, order_id in orders.items():
         record, closed = _record(conn, record_id) or {}, _closed_row(closed_log, record_id)
         row = {"record_id": record_id, "order_id": order_id, "ticker": record.get("ticker"),
@@ -95,12 +138,23 @@ def check(conn: sqlite3.Connection, closed_log: Path, orders: dict[str, str],
                        after_pct=record["result_pct"], after_session=record.get("exit_session"),
                        price=record.get("exit_price"))
             continue
-        if not record.get("complete") or record.get("result_basis") != "decision" \
+        never = _never_closed(record)
+        if never:
+            try:
+                closed = _opened_position(record, entry_orders(record["session_date"]))
+            except Exception as exc:  # noqa: BLE001 - not readable: the record stays as it is, tried again on a later run
+                row["reason"] = f"entry order not readable: {type(exc).__name__}"
+                continue
+            if closed is None:
+                row["reason"] = "its entry order is not found once among the session's orders"
+                continue
+        elif not record.get("complete") or record.get("result_basis") != "decision" \
                 or not record.get("holding_horizon_sessions"):
-            row["reason"] = "not a closed held trade measured at the decision"
-        elif closed is None:
+            row["reason"] = "not a closed held trade measured at the decision, nor a same-day trade left open"
+            continue
+        if closed is None:
             row["reason"] = "not once in the closed positions"
-        elif str(closed["exit_order_id"]) not in ended:
+        elif not never and str(closed["exit_order_id"]) not in ended:
             row["reason"] = "its own closing order is not known to have ended unfilled"
         elif used[str(order_id)] != {record_id}:
             row["reason"] = "the order belongs to another record too"
@@ -110,8 +164,11 @@ def check(conn: sqlite3.Connection, closed_log: Path, orders: dict[str, str],
                 row["reason"] = mismatch(closed, answers[order_id])
             except Exception as exc:  # noqa: BLE001 - not readable: the record stays as it is, tried again on a later run
                 row["reason"] = f"order not readable: {type(exc).__name__}"
+            if row["reason"] is None and never \
+                    and str(ledger._ny_date(answers[order_id].get("filled_at"))) <= record["session_date"]:
+                row["reason"] = "closed in its own session, not late"
             if row["reason"] is None:
-                row.update(status="ready", closing_order=str(closed["exit_order_id"]),
+                row.update(status="ready", closing_order=None if never else str(closed["exit_order_id"]),
                            decided_session=record.get("exit_session"))
     return rows, answers
 
@@ -121,7 +178,10 @@ def settle(conn: sqlite3.Connection, rows: list[dict[str, Any]], answers: dict[s
     ready = [r for r in rows if r["status"] == "ready"]
     for row in ready:
         record = _record(conn, row["record_id"])
-        record.update({"exit_order_ids": [row["closing_order"], row["order_id"]], "exit_order_id": row["order_id"]})
+        record.update({"exit_order_ids": [i for i in (row["closing_order"], row["order_id"]) if i],
+                       "exit_order_id": row["order_id"]})
+        if row["closing_order"] is None:  # nothing decided this close: it is neither an end of day nor a stop
+            record.update({"exit_reason": LATE_CLOSE, "exit_reason_inferred": False})
         ledger._rewrite(conn, record)
     ledger.record_exit_fills(conn, NO_LOG, answers.__getitem__,
                              [{"exit_order_id": r["order_id"], "symbol": r["ticker"]} for r in ready])
@@ -134,13 +194,14 @@ def settle(conn: sqlite3.Connection, rows: list[dict[str, Any]], answers: dict[s
                    after_session=record.get("exit_session"))
 
 
-def run(root: Path, orders: dict[str, str], order: Callable[[str], dict[str, Any]], *, apply: bool = False) -> dict[str, Any]:
+def run(root: Path, orders: dict[str, str], order: Callable[[str], dict[str, Any]], *, apply: bool = False,
+        session_orders: ledger.Orders | None = None) -> dict[str, Any]:
     db, closed_log = root / "data" / "paper_learning.db", root / "data" / "paper_positions_closed.jsonl"
     copy = sqlite3.connect(":memory:")
     with closing(copy):
         with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as source:
             source.backup(copy)
-        rows, answers = check(copy, closed_log, orders, order)
+        rows, answers = check(copy, closed_log, orders, order, session_orders)
         backup = None
         if apply and any(r["status"] == "ready" for r in rows):
             backup = db.with_name(f"{db.stem}_before_late_close_repair_{datetime.now():%Y%m%d_%H%M%S}.bak")
@@ -166,7 +227,8 @@ def render(out: dict[str, Any]) -> str:
         return "-" if value is None else str(value)
 
     def mean(rows: list[dict[str, Any]], key: str) -> str:
-        return f"{sum(r[key] for r in rows) / len(rows):.2f}" if rows else "-"
+        values = [r[key] for r in rows if r[key] is not None]
+        return f"{sum(values) / len(values):.2f}" if values else "-"
 
     lines = [f"# Late close repair ({'applied' if out['applied'] else 'nothing written'})", "",
              "| ticker | direction | record | order | price | at decision % | at fill % | session | status |",
@@ -198,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     if not key_id or not secret:
         parser.error("the orders cannot be read: no Alpaca keys")
     orders = {str(k): str(v) for k, v in json.loads(args.orders.read_text(encoding="utf-8-sig")).items()}
-    out = run(args.root, orders, ledger.alpaca_order(key_id, secret), apply=args.apply)
+    out = run(args.root, orders, ledger.alpaca_order(key_id, secret), apply=args.apply,
+              session_orders=ledger.alpaca_closed_orders(key_id, secret))
     print(render(out))
     return 1 if any(r["status"] == "left" for r in out["rows"]) else 0
 

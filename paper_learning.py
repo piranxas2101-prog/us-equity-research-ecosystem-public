@@ -34,6 +34,7 @@ import statistics
 from typing import Any, Callable
 
 import holding_horizon
+from late_closes import closed_late
 import holding_shadow as hs
 import flip_shadow as fs
 import gap_conflict_shadow as gc
@@ -201,7 +202,7 @@ def judged(record: dict[str, Any], as_of: date) -> bool:
     """Whether a trade's result says something about its strategy, its planned hold or the replay: mature, and not one
     no one closed (``late_close``: a same-day trade held a night by mistake). Those keep their result in the ledger
     and have their own line in the report (owner 2026-12-15)."""
-    return record.get("exit_reason") != ledger.LATE_CLOSE and maturity(record, as_of) == "mature"
+    return not closed_late(record) and maturity(record, as_of) == "mature"
 
 
 MARK_LOOKBACK_DAYS = 7
@@ -403,7 +404,7 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
     # judged figures from mature trades only (owner 2026-11-15); the rest are shown apart in ``maturity``
     as_of = as_of or max((date.fromisoformat(r["session_date"]) for r in records), default=date.today())
     trades = [r for r in all_trades if judged(r, as_of)]
-    late = [r for r in all_trades if r.get("exit_reason") == ledger.LATE_CLOSE]
+    late = [r for r in all_trades if closed_late(r)]
     signals = [r for r in records if r["kind"] == "shadow_candidate"]
     by_kind = {k: [r for r in records if r["kind"] == k] for k in
                ("approved_not_entered", "preopen_demoted", "koulis_left_out", "filter_blocked")}
@@ -443,7 +444,7 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
             "sessions": len({r["session_date"] for r in records}), "trades": len(all_trades),
             "trades_with_result": sum(1 for r in all_trades if r.get("outcome_pct") is not None),
             "trades_judged": len(trades),
-            "maturity": maturity_summary([r for r in all_trades if r.get("exit_reason") != ledger.LATE_CLOSE], as_of),
+            "maturity": maturity_summary([r for r in all_trades if not closed_late(r)], as_of),
             "late_closes": metrics(late),
             "overall": metrics(trades), "strategies": strategies,
             "holding_classes": _group(trades, "holding_class"), "market_states": _group(trades, "market_state"),
@@ -686,7 +687,7 @@ def shadow_lessons(db_path: Path, records: list[dict[str, Any]]) -> list[dict[st
             continue
         key = _journal_key(tag)
         known = [r for r in records if (r.get("categories") or {}).get(key) not in (None, "unknown")
-                 and r.get("exit_reason") != ledger.LATE_CLOSE]
+                 and not closed_late(r)]
         week = [r for r in known if (r.get("categories") or {}).get("results_this_week") == "yes"]
 
         def compare(items: list[dict[str, Any]], key: str = key, value: str = value, lean: str = lean) -> dict[str, Any]:

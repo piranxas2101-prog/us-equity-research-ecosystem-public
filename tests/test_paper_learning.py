@@ -333,6 +333,17 @@ class LateCloseTests(unittest.TestCase):
             late = [self.late(categories={"sector": s}) for s in ("Tech", "Energy")]
             self.assertEqual(pl.lesson_sample(criterion, tagged + late), pl.lesson_sample(criterion, tagged))
 
+    def test_only_a_trade_no_one_closed_is_left_out(self):
+        as_of = date(2026, 12, 15)
+        self.assertFalse(pl.judged(self.late(), as_of))
+        # BB, BMI, ETON of 2026-12-11: closed at the end of the day, only the fill came at the next open
+        queued = {**trade(11, -2.0), "exit_session": "2026-11-12", "result_basis": "fill"}
+        # the held trades of 2026-11-26 / 2026-12-03, repaired at their fills: their own rule closed them
+        repaired = {**held(1, -5.1, horizon=10, exit_reason="thesis_direction_flip"), "exit_session": "2026-10-30",
+                    "exit_order_ids": ["rejected", "real"], "result_basis": "fill"}
+        for record in (queued, repaired):
+            self.assertTrue(pl.judged(record, as_of))
+
     def test_the_report_gives_it_its_own_line_only_when_there_is_one(self):
         def text(rows):
             return pl.render_report("day", "x", date(2026, 10, 1), date(2026, 10, 30), pl.evaluate(rows), pl.trade_review(rows), [])

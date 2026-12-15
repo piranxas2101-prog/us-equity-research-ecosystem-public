@@ -19,7 +19,7 @@ orders", Miltos entered later), so INCY, ROKU, MIAX and AMD were closed the next
 result. There was no close decision and the registry has no line for them, so the closing order is checked against the
 order that opened the position, read from the session's closed orders (read-only): same entry price and time, then
 symbol, closing side, whole quantity and a fill in a later session. ``exit_reason`` becomes ``late_close`` - they were
-held one night by mistake, it is not an end-of-day close - and ``holding_class`` stays the one they were opened with. The learning
+held one night by mistake, it is not an end-of-day close; the ledger writes it, as for any such trade - and ``holding_class`` stays the one they were opened with. The learning
 shows them on their own line and judges nothing with them (owner 2026-12-15, ``paper_learning.judged``).
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 import paper_trade_ledger as ledger
 
+SAME_FILL_SECONDS = 0.001  # the ledger keeps Alpaca's nanoseconds, its order list gives rounded microseconds
 NO_LOG = Path(os.devnull)  # not a file: the ledger's steps then look only at the orders given here
 
 
@@ -60,6 +61,12 @@ def _never_closed(record: dict[str, Any]) -> bool:
             and record.get("exit_reason") == "unknown")
 
 
+def _same_moment(a: datetime | None, b: datetime | None) -> bool:
+    if a is None or b is None or (a.tzinfo is None) != (b.tzinfo is None):
+        return False
+    return abs((a - b).total_seconds()) <= SAME_FILL_SECONDS
+
+
 def _opened_position(record: dict[str, Any], orders: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The position as its entry order opened it, in the fields ``mismatch`` reads; None unless exactly one order of
     the session is the record's entry (symbol, side, price and time of the fill)."""
@@ -71,7 +78,7 @@ def _opened_position(record: dict[str, Any], orders: list[dict[str, Any]]) -> di
     for order in orders:
         paid, filled = ledger._float(order.get("filled_avg_price")), ledger._moment(order.get("filled_at"))
         if (str(order.get("symbol") or "").upper() == str(record.get("ticker") or "").upper() and order.get("side") == side
-                and order.get("status") == "filled" and paid is not None and filled == at
+                and order.get("status") == "filled" and paid is not None and _same_moment(filled, at)
                 and math.isclose(paid, price, rel_tol=1e-6)):
             found.append(order)
     if len(found) != 1:
@@ -180,8 +187,6 @@ def settle(conn: sqlite3.Connection, rows: list[dict[str, Any]], answers: dict[s
         record = _record(conn, row["record_id"])
         record.update({"exit_order_ids": [i for i in (row["closing_order"], row["order_id"]) if i],
                        "exit_order_id": row["order_id"]})
-        if row["closing_order"] is None:  # nothing decided this close: it is neither an end of day nor a stop
-            record.update({"exit_reason": ledger.LATE_CLOSE, "exit_reason_inferred": False})
         ledger._rewrite(conn, record)
     ledger.record_exit_fills(conn, NO_LOG, answers.__getitem__,
                              [{"exit_order_id": r["order_id"], "symbol": r["ticker"]} for r in ready])

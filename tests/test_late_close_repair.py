@@ -14,6 +14,7 @@ import pandas as pd
 
 import flip_shadow as fs
 import late_close_repair as repair
+from late_closes import closed_late
 import paper_learning as pl
 import paper_session_report as psr
 import paper_trade_ledger as ledger
@@ -88,6 +89,8 @@ class RepairTests(RepairCase):
         got = self.record(self.rids["CRS"])
         self.assertEqual((got["result_pct"], got["result_at_decision_pct"], got["result_basis"], got["exit_price"]),
                          (10.0, 14.5, "fill", 110.0))
+        # owner 2026-12-15: held on a plan, so still judged with its strategy
+        self.assertEqual((closed_late(got), pl.judged(got, date(2027, 3, 1))), (False, True))
         self.assertEqual((got["exit_order_id"], got["exit_order_ids"], got["exit_session"], got["exit_at"]),
                          ("crs-real", ["CRS-rejected", "crs-real"], "2026-12-04", "2026-12-04T14:30:01Z"))
         with closing(sqlite3.connect(out["backup"])) as conn:
@@ -172,6 +175,24 @@ class NeverClosedTests(RepairCase):
         again = self.run_repair(apply=True)
         self.assertEqual((again["rows"][0]["status"], again["backup"], self.db.read_bytes()), ("already_at_fill", None, before))
         self.assertIn("| MIAX |", repair.render(again))
+
+    def test_the_real_stamps_of_the_four_match_although_alpaca_rounds_them(self):
+        # the ledger keeps nanoseconds (cut to microseconds when read), Alpaca's list now gives rounded microseconds
+        for symbol, side, price, kept, listed in (
+                ("INCY", "buy", 116.07, "2026-10-22T14:21:00.081033937Z", "2026-10-22T14:21:00.081034Z"),
+                ("ROKU", "buy", 158.98, "2026-10-22T14:05:51.675107823Z", "2026-10-22T14:05:51.675108Z"),
+                ("MIAX", "sell", 34.91, "2026-10-22T16:31:40.685467719Z", "2026-10-22T16:31:40.685468Z"),
+                ("AMD", "buy", 515.59, "2026-10-22T14:46:10.921038452Z", "2026-10-22T14:46:10.921038Z")):
+            record = {"ticker": symbol, "direction": "long" if side == "buy" else "short", "entry_price": price,
+                      "entry_at": kept}
+            order = {"symbol": symbol, "side": side, "status": "filled", "filled_avg_price": str(price), "filled_qty": "2"}
+            with self.subTest(symbol=symbol):
+                self.assertEqual((repair._opened_position(record, [{**order, "filled_at": listed}]) or {}).get("qty"), "2")
+                seconds = kept[:20]                                   # another fill, 2 ms away, is not this entry
+                far = f"{seconds}{float('0.' + kept[20:-1]) + 0.002:.6f}".replace(seconds + "0.", seconds) + "Z"
+                self.assertIsNone(repair._opened_position(record, [{**order, "filled_at": far}]))
+                self.assertIsNone(repair._opened_position(record, [{**order, "filled_at": None}]))
+                self.assertIsNone(repair._opened_position(record, [{**order, "filled_at": listed[:-1]}]))  # no zone
 
     def test_the_ledgers_next_rounds_keep_it(self):
         self.run_repair(apply=True)

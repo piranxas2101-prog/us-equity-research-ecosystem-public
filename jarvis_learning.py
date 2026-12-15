@@ -24,6 +24,7 @@ import statistics
 from typing import Any
 
 from jarvis_state import Proposal
+from late_closes import closed_late
 
 MIN_SESSIONS = 10
 TRAIN_SHARE = 0.7
@@ -76,9 +77,9 @@ def mature(record: dict[str, Any], as_of: date) -> bool:
 
 
 def judged(record: dict[str, Any], as_of: date) -> bool:
-    """Mature, and not a same-day trade no one closed (``paper_trade_ledger.LATE_CLOSE``): the rule of
-    ``paper_learning.judged`` (owner 2026-12-15)."""
-    return record.get("exit_reason") != "late_close" and mature(record, as_of)
+    """Mature, and not a same-day trade left open by mistake: the rule of ``paper_learning.judged`` (owner
+    2026-12-15)."""
+    return not closed_late(record) and mature(record, as_of)
 
 
 def load_trades(db_path: Path, *, as_of: date | None = None) -> list[dict[str, Any]]:

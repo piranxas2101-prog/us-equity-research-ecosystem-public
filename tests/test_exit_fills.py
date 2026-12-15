@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import unittest
 
+from late_closes import closed_late
 import paper_trade_ledger as ledger
 
 
@@ -294,6 +295,8 @@ class CloseFilledTheNextSessionTests(unittest.TestCase):
         got = self.record(rid)
         self.assertEqual((got["complete"], got["result_pct"], got["result_at_decision_pct"], got["result_basis"]),
                          (True, -0.47, None, "fill"))
+        # owner 2026-12-15: left open by mistake, so it is shown apart and judged nowhere
+        self.assertEqual((got["exit_reason"], closed_late(got)), ("late_close", True))
         self.assertEqual(self.conn.execute("SELECT complete FROM paper_trade_ledger WHERE record_id=?", (rid,)).fetchone()[0], 1)
         self.assertIsNone(self.record(held)["result_pct"])                                # its own monitor closes it
 

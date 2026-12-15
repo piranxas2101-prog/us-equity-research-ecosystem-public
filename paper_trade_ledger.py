@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 import feature_registry
 import fundamental_factors
 import holding_horizon
+from late_closes import LATE_CLOSE
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "data" / "paper_learning.db"
@@ -580,7 +581,6 @@ def session_exit_orders(out: Path, session: date) -> list[dict[str, Any]]:
     return list(found.values())
 
 
-LATE_CLOSE = "late_close"  # exit reason of a same-day trade left open by mistake and closed in a later session
 LATE_CLOSE_DAYS = 7  # a close still open after this is not settled by itself: the result stays at the decision
 
 
@@ -760,6 +760,9 @@ def apply_exit_fills(conn: sqlite3.Connection, closed_log: Path) -> int:
         session = _ny_date(settled["exit_at"])
         if session:  # the session it really closed in: SPY is compared over the same window (attach_held_spy)
             record["exit_session"] = session.isoformat()
+            if (record.get("exit_reason") == "unknown" and not record.get("holding_horizon_sessions")
+                    and record["exit_session"] > record["session_date"]):  # nothing had decided to close it that day
+                record["exit_reason"] = LATE_CLOSE
         _rewrite(conn, record)
         corrected += 1
     conn.commit()

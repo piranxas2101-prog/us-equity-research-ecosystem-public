@@ -75,7 +75,12 @@
         "sessions": 20
       },
       "producer": null,
-      "output": null
+      "output": "output/strategy_lab/volume_basis_latest.json",
+      "verdict_path": "verdict",
+      "ready_values": [
+        "same_slot_better"
+      ],
+      "change": "Ο Miltos να συγκρίνει τον όγκο με την ίδια ώρα των 20 προηγούμενων συνεδριών (PARTICIPATION_BASIS): αλλαγή στον κώδικα μαζί με το Claude, μετά το P1 και χωρίς να χαλάσει τη μέτρηση P2-C. Απόφαση του ιδιοκτήτη"
     },
     {
       "id": "F4_held_positions",

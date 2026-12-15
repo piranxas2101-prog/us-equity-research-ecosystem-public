@@ -45,6 +45,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe jarvis_coder.py status|run|review <attempt> --verdict pass|fixed|reject|merge <attempt>  # coder pilot (owner 2026-12-03): Jarvis writes, Claude reviews, the owner says yes
 .\.venv-next\Scripts\python.exe news_watch.py --label manual           # headlines for held positions + candidates (Yahoo feed, read-only; output/news_watch_latest.md; nightly + pre-open)
 .\.venv-next\Scripts\python.exe market_state.py [--rebuild]                 # the state of the market: reading, Greek paragraph, evidence Koulis uses (owner 2026-11-04)
+.\.venv-next\Scripts\python.exe volume_basis_lab.py evaluate               # T3: Miltos's volume basis on stored bars (judged 2026-12-15, no difference; `download` reads Alpaca market data: ask first)
 .\.venv-next\Scripts\python.exe jarvis.py after-nightly|after-session [--today YYYY-MM-DD]  # Jarvis pass (run by the launchers at their end): output/jarvis/report_<day>.md, Control Center -> Jarvis
 .\.venv-next\Scripts\python.exe debate_shadow.py run|evaluate                # debate shadow (RULES_REVIEW s.12): run --morning is started by Jarvis after the nightly (every candidate); evaluate runs via Jarvis
 ```

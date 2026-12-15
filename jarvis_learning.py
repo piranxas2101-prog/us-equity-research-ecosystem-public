@@ -75,9 +75,15 @@ def mature(record: dict[str, Any], as_of: date) -> bool:
     return trading_clock.sessions_after(date.fromisoformat(str(record["session_date"])), as_of) >= horizon
 
 
+def judged(record: dict[str, Any], as_of: date) -> bool:
+    """Mature, and not a same-day trade no one closed (``paper_trade_ledger.LATE_CLOSE``): the rule of
+    ``paper_learning.judged`` (owner 2026-12-15)."""
+    return record.get("exit_reason") != "late_close" and mature(record, as_of)
+
+
 def load_trades(db_path: Path, *, as_of: date | None = None) -> list[dict[str, Any]]:
     """Filled paper trades with a known result, read straight from the ledger (no broker code is imported); with
-    ``as_of``, only the mature ones."""
+    ``as_of``, only the ones that are judged."""
     if not db_path.exists():
         return []
     with closing(sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)) as conn:
@@ -85,7 +91,7 @@ def load_trades(db_path: Path, *, as_of: date | None = None) -> list[dict[str, A
                             " ORDER BY session_date, record_id").fetchall()
     records = [json.loads(r[0]) for r in rows]
     if as_of is not None:
-        records = [r for r in records if mature(r, as_of)]
+        records = [r for r in records if judged(r, as_of)]
     return [t for t in (_trade(r) for r in records) if t is not None]
 
 

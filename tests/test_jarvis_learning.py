@@ -99,6 +99,12 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(jl.load_trades(db, as_of=date(2026, 11, 13))), 2)
         self.assertEqual(len(jl.load_trades(db)), 3)  # no as_of: every trade with a result
 
+    def test_a_trade_closed_late_is_not_judged(self):  # owner 2026-12-15, the same rule as paper_learning
+        import paper_trade_ledger as ledger
+
+        self.assertFalse(jl.judged({"session_date": "2026-10-22", "exit_reason": ledger.LATE_CLOSE}, date(2026, 12, 15)))
+        self.assertTrue(jl.judged({"session_date": "2026-10-22", "exit_reason": "end_of_day"}, date(2026, 12, 15)))
+
     def test_unknown_feature_stays_unknown(self):
         trades = make_trades(1)[:1]
         del trades[0]["market_state"]

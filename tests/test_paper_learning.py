@@ -306,6 +306,40 @@ class MaturityTests(unittest.TestCase):
         self.assertIn("μόνο ώριμα trades", text)
 
 
+class LateCloseTests(unittest.TestCase):
+    """Owner 2026-12-15 ("yes, apart"): a same-day trade no one closed is shown on its own line and judged nowhere."""
+
+    def late(self, **more) -> dict:
+        return {**trade(20, -9.0), "exit_reason": ledger.LATE_CLOSE, "holding_class": "day", "result_pct": -9.0,
+                "simulation": {"entered": True, "result_pct": 1.0}, **more}
+
+    def test_it_changes_no_judged_figure_and_opens_no_lesson(self):
+        rows = [trade(1 + i % 12, -1.0) for i in range(pl.MIN_TRADES - 1)]
+        as_of = date(2026, 11, 30)
+        without, with_late = (pl.evaluate(r, as_of=as_of) for r in (rows, rows + [self.late()]))
+        for key in ("overall", "strategies", "holding_classes", "market_states", "exit_reasons", "control_team",
+                    "simulation_fidelity", "category_findings", "strategy_tiers", "trades_judged", "maturity"):
+            self.assertEqual(with_late[key], without[key], key)
+        self.assertEqual(pl.proposals(with_late), [])
+        self.assertEqual((with_late["trades"], with_late["trades_with_result"]), (pl.MIN_TRADES, pl.MIN_TRADES))
+        self.assertEqual((with_late["late_closes"]["known"], with_late["late_closes"]["mean_pct"]), (1, -9.0))
+
+    def test_a_lesson_does_not_count_it_either(self):
+        rows = [trade(1 + i % 12, -1.0) for i in range(5)]
+        for criterion in ("live_strategy_underperforms:yankos:rsi2_mean_reversion:long",
+                          "category:avoid:yankos:rsi2_mean_reversion:long:sector=Tech"):
+            tagged = [{**r, "categories": {"sector": "Tech"}} for r in rows] + [
+                {**r, "categories": {"sector": "Energy"}} for r in rows]
+            late = [self.late(categories={"sector": s}) for s in ("Tech", "Energy")]
+            self.assertEqual(pl.lesson_sample(criterion, tagged + late), pl.lesson_sample(criterion, tagged))
+
+    def test_the_report_gives_it_its_own_line_only_when_there_is_one(self):
+        def text(rows):
+            return pl.render_report("day", "x", date(2026, 10, 1), date(2026, 10, 30), pl.evaluate(rows), pl.trade_review(rows), [])
+        self.assertIn("Καθυστερημένα κλεισίματα", text([trade(1, 1.0), self.late()]))
+        self.assertNotIn("Καθυστερημένα κλεισίματα", text([trade(1, 1.0)]))
+
+
 class MarketReadingTests(unittest.TestCase):
     """Owner 2026-11-15: every record read with the five-sided market reading of the night before."""
 

@@ -580,6 +580,7 @@ def session_exit_orders(out: Path, session: date) -> list[dict[str, Any]]:
     return list(found.values())
 
 
+LATE_CLOSE = "late_close"  # exit reason of a same-day trade left open by mistake and closed in a later session
 LATE_CLOSE_DAYS = 7  # a close still open after this is not settled by itself: the result stays at the decision
 
 

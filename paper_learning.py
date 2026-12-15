@@ -197,6 +197,13 @@ def maturity(record: dict[str, Any], as_of: date) -> str:
     return "mature" if trading_clock.sessions_after(entry, as_of) >= horizon else "immature"
 
 
+def judged(record: dict[str, Any], as_of: date) -> bool:
+    """Whether a trade's result says something about its strategy, its planned hold or the replay: mature, and not one
+    no one closed (``late_close``: a same-day trade held a night by mistake). Those keep their result in the ledger
+    and have their own line in the report (owner 2026-12-15)."""
+    return record.get("exit_reason") != ledger.LATE_CLOSE and maturity(record, as_of) == "mature"
+
+
 MARK_LOOKBACK_DAYS = 7
 
 
@@ -395,7 +402,8 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
     all_trades = [r for r in records if r["kind"] == "trade"]
     # judged figures from mature trades only (owner 2026-11-15); the rest are shown apart in ``maturity``
     as_of = as_of or max((date.fromisoformat(r["session_date"]) for r in records), default=date.today())
-    trades = [r for r in all_trades if maturity(r, as_of) == "mature"]
+    trades = [r for r in all_trades if judged(r, as_of)]
+    late = [r for r in all_trades if r.get("exit_reason") == ledger.LATE_CLOSE]
     signals = [r for r in records if r["kind"] == "shadow_candidate"]
     by_kind = {k: [r for r in records if r["kind"] == k] for k in
                ("approved_not_entered", "preopen_demoted", "koulis_left_out", "filter_blocked")}
@@ -434,7 +442,9 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
             "minimums": {"trades": MIN_TRADES, "days": MIN_DAYS, "control_margin_pct": MARGIN_PCT},
             "sessions": len({r["session_date"] for r in records}), "trades": len(all_trades),
             "trades_with_result": sum(1 for r in all_trades if r.get("outcome_pct") is not None),
-            "trades_judged": len(trades), "maturity": maturity_summary(all_trades, as_of),
+            "trades_judged": len(trades),
+            "maturity": maturity_summary([r for r in all_trades if r.get("exit_reason") != ledger.LATE_CLOSE], as_of),
+            "late_closes": metrics(late),
             "overall": metrics(trades), "strategies": strategies,
             "holding_classes": _group(trades, "holding_class"), "market_states": _group(trades, "market_state"),
             # owner 2026-11-15: the five-sided reading of the night before, per trend · mood and per side
@@ -675,7 +685,8 @@ def shadow_lessons(db_path: Path, records: list[dict[str, Any]]) -> list[dict[st
         except ValueError:
             continue
         key = _journal_key(tag)
-        known = [r for r in records if (r.get("categories") or {}).get(key) not in (None, "unknown")]
+        known = [r for r in records if (r.get("categories") or {}).get(key) not in (None, "unknown")
+                 and r.get("exit_reason") != ledger.LATE_CLOSE]
         week = [r for r in known if (r.get("categories") or {}).get("results_this_week") == "yes"]
 
         def compare(items: list[dict[str, Any]], key: str = key, value: str = value, lean: str = lean) -> dict[str, Any]:
@@ -749,13 +760,13 @@ def lesson_sample(criterion: str, rows: list[dict[str, Any]]) -> dict[str, Any] 
         if family == "live_strategy_underperforms":
             agent, playbook, direction = rest.split(":")
             return count([r for r in _in_cell(rows, agent, playbook, direction) if r.get("kind") == "trade"
-                          and r.get("outcome_pct") is not None and maturity(r, as_of) == "mature"])
+                          and r.get("outcome_pct") is not None and judged(r, as_of)])
         if family == "category":
             lean, agent, playbook, direction, condition = rest.split(":", 4)
             return split([(r, r["excess_pct"] > 0) for r in _in_cell(rows, agent, playbook, direction)
                           if r.get("excess_pct") is not None and r.get("categories")
                           and (r.get("kind") == "shadow_candidate"
-                               or (r.get("kind") == "trade" and maturity(r, as_of) == "mature"))], condition, lean)
+                               or (r.get("kind") == "trade" and judged(r, as_of)))], condition, lean)
         if family == "holding_by_category":
             where, lean = rest.rsplit(":", 1)
             cls, condition = where.split(":", 1)
@@ -980,6 +991,16 @@ def _maturity_lines(summary: dict[str, Any]) -> list[str]:
     return lines + [""]
 
 
+def _late_lines(cell: dict[str, Any]) -> list[str]:
+    """The trades no one closed in their session: shown, never judged (owner 2026-12-15)."""
+    if not cell.get("records"):
+        return []
+    return ["## Καθυστερημένα κλεισίματα (δεν κρίνονται)", "",
+            f"- Θέσεις ίδιας μέρας που έμειναν ανοιχτές κατά λάθος και έκλεισαν σε επόμενη συνεδρία: {cell['records']} · "
+            f"μέσο αποτέλεσμα {_v(cell['mean_pct'], '%')} · μέση υπέρβαση έναντι SPY {_v(cell['mean_excess_pct'], '%')}. "
+            "Δεν μετρούν σε στρατηγικές, διάρκειες, μαθήματα ή προσομοίωση.", ""]
+
+
 def _mark_days(sessions: list[str] | None) -> str:
     if not sessions:
         return ""
@@ -996,6 +1017,7 @@ def render_report(period: str, label: str, start: date, end: date, evaluation: d
              f"Κρίση μόνο με ≥{MIN_TRADES} trades από ≥{MIN_DAYS} μέρες· αλλιώς «ανεπαρκές δείγμα». Τίποτα δεν αλλάζει "
              "χωρίς την έγκριση του ιδιοκτήτη.", "",
              *_maturity_lines(evaluation.get("maturity") or {}),
+             *_late_lines(evaluation.get("late_closes") or {}),
              "## Συνολικά (μόνο ώριμα trades)", "",
              f"- Κερδισμένα {_v(o['win_rate_pct'], '%')} · μέσο αποτέλεσμα {_v(o['mean_pct'], '%')} · μέση υπέρβαση "
              f"έναντι SPY {_v(o['mean_excess_pct'], '%')} · νίκησαν το SPY {_v(o['beat_spy_pct'], '%')} · κατάσταση {o['status']}.",

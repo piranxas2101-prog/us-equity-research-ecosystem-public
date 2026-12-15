@@ -69,6 +69,8 @@ class FollowTests(unittest.TestCase):
             self.assertEqual(got["results_week"]["with_tag"]["known"], 0)  # none of the widening ones reported that week
             self.assertEqual((got["verdict"], got["proposed_change"]), ("agrees", "after widening losses, close"))
             self.assertIsNotNone(got["shadow_since"])
+            late = {**record("widening", 9.0, 4), "exit_reason": "late_close"}  # owner 2026-12-15: judged nowhere
+            self.assertEqual(pl.shadow_lessons(db, records + [late])[0], got)
             self.assertEqual(pl.shadow_lessons(db, records[:3])[0]["verdict"], "collecting")
             self.assertEqual(pl.shadow_lessons(Path(folder) / "none.db", records), [])
 

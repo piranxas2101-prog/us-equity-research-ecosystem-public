@@ -19,7 +19,8 @@ orders", Miltos entered later), so INCY, ROKU, MIAX and AMD were closed the next
 result. There was no close decision and the registry has no line for them, so the closing order is checked against the
 order that opened the position, read from the session's closed orders (read-only): same entry price and time, then
 symbol, closing side, whole quantity and a fill in a later session. ``exit_reason`` becomes ``late_close`` - they were
-held one night by mistake, it is not an end-of-day close - and ``holding_class`` stays the one they were opened with.
+held one night by mistake, it is not an end-of-day close - and ``holding_class`` stays the one they were opened with. The learning
+shows them on their own line and judges nothing with them (owner 2026-12-15, ``paper_learning.judged``).
 """
 from __future__ import annotations
 
@@ -35,7 +36,6 @@ from typing import Any, Callable
 
 import paper_trade_ledger as ledger
 
-LATE_CLOSE = "late_close"  # exit reason of a same-day trade that was left open and closed in a later session
 NO_LOG = Path(os.devnull)  # not a file: the ledger's steps then look only at the orders given here
 
 
@@ -181,7 +181,7 @@ def settle(conn: sqlite3.Connection, rows: list[dict[str, Any]], answers: dict[s
         record.update({"exit_order_ids": [i for i in (row["closing_order"], row["order_id"]) if i],
                        "exit_order_id": row["order_id"]})
         if row["closing_order"] is None:  # nothing decided this close: it is neither an end of day nor a stop
-            record.update({"exit_reason": LATE_CLOSE, "exit_reason_inferred": False})
+            record.update({"exit_reason": ledger.LATE_CLOSE, "exit_reason_inferred": False})
         ledger._rewrite(conn, record)
     ledger.record_exit_fills(conn, NO_LOG, answers.__getitem__,
                              [{"exit_order_id": r["order_id"], "symbol": r["ticker"]} for r in ready])

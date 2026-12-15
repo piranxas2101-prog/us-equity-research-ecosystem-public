@@ -22,6 +22,7 @@ from typing import Any, Callable, Sequence
 from uuid import NAMESPACE_URL, uuid5
 
 import information_registry as registry
+import packed_text
 import research_control_plane as control
 
 
@@ -242,9 +243,9 @@ def _indexable_text(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
     parent_state = registry.effective_information_state(conn, str(locator["document_urn"]))
     if parent_state["lifecycle_state"] in {"stale", "archived"} or parent_state["verification_state"] in {"rejected", "superseded"}:
         return None
-    if json.loads(parent["payload_json"]).get("conversion_status") == "candidate_excerpt_only":
+    if json.loads(packed_text.unpack(parent["payload_json"])).get("conversion_status") == "candidate_excerpt_only":
         return None
-    return str(json.loads(row["payload_json"]).get("text") or "").strip() or None
+    return str(json.loads(packed_text.unpack(row["payload_json"])).get("text") or "").strip() or None
 
 
 def index_selected_vectors(

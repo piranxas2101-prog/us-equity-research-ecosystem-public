@@ -28,6 +28,8 @@ import statistics
 import sys
 from typing import Any
 
+import packed_text
+
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "data" / "market_intel.db"
 PRICES = ROOT / "data" / "price_history"
@@ -49,7 +51,7 @@ def load_outcomes(db_path: Path) -> list[dict[str, Any]]:
             "WHERE o.objective_id='market_return_pct' AND e.agent_id='giannis'").fetchall()
     out = []
     for row in rows:
-        tier = json.loads(row["decision_json"] or "{}").get("giannis_tier")
+        tier = json.loads(packed_text.unpack(row["decision_json"]) or "{}").get("giannis_tier")
         target = json.loads(row["evidence_json"] or "{}").get("target_session_date")
         if tier in TIERS and target:
             out.append({"ticker": str(row["subject_id"]).upper(), "observed_at": row["observed_at"], "tier": tier,

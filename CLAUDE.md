@@ -37,6 +37,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe companyfacts_cache.py status|shadow           # SEC companyfacts store; mode in scanner_config (off/populate/reuse)
 .\.venv-next\Scripts\python.exe retention.py [auto --dry-run]               # disk retention report; `auto` runs after a finished nightly and removes only copies archived in output/runs (owner 2026-12-15)
 .\.venv-next\Scripts\python.exe run_archive_compression.py [--dry-run]     # output/runs stored compressed by Windows, same bytes and hashes; runs after a finished nightly (owner 2026-12-15)
+.\.venv-next\Scripts\python.exe pack_market_intel.py                       # prepare the compressed copy of market_intel.db, then `compact_market_intel.py swap` (planned 2026-12-19, RULES_REVIEW)
 .\.venv-next\Scripts\python.exe run_performance_log.py backfill|record --run-id <id>  # per-run performance history: output/run_performance_history.csv (+ .md), written at the end of every run
 .\.venv-next\Scripts\python.exe exit_lab.py --horizon-curve                 # evidence for the agents' holding horizons (output/strategy_lab/horizon_curve_latest.json, read-only, ~5 min)
 .\.venv-next\Scripts\python.exe fundamental_lab.py [--paper-positions]      # fundamental rules + factors point in time (output/strategy_lab/fundamental_factors_latest.md, read-only; docs/FUNDAMENTAL_FACTORS_PLAN.md)

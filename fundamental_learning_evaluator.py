@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 import agent_learning_control_plane as learning
 import market_intel_db
+import packed_text
 
 
 ROOT = Path(__file__).resolve().parent
@@ -132,7 +133,7 @@ def run(*, run_id: str, db_path: Path, output_path: Path,
         ).fetchall()
         for row in rows:
             agent_id = str(row["agent_id"])
-            decision = json.loads(row["decision_json"])
+            decision = json.loads(packed_text.unpack(row["decision_json"]))
             verdict, score, criteria = evaluate(agent_id, decision)
             evidence = {
                 "run_id": run_id, "decision_sha256": row["decision_sha256"],

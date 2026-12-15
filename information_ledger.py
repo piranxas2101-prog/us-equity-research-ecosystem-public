@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import market_intel_db
+import packed_text
 import research_control_plane
 from run_context import require_compatible_runs
 from symbol_classification import classify_symbol, classification_coverage
@@ -150,7 +151,7 @@ def record_information(db_path: Path, babis: dict[str, Any], giannis: dict[str, 
                     row.get("catalyst_category_id"), row.get("catalyst_direction"),
                     canonical_json(row.get("catalyst_evidence", [])), int(bool(row.get("fresh_primary_data"))),
                     canonical_json(row.get("unknown_fields", [])), canonical_json(unknown_trace),
-                    digest, canonical_json(immutable),
+                    digest, packed_text.pack(conn, canonical_json(immutable)),
                 ),
             )
             research_control_plane.record_observation(

@@ -24,6 +24,7 @@ from typing import Any, Callable
 import agent_learning_control_plane as learning
 import fundamental_factors
 import market_intel_db
+import packed_text
 from outcome_tracker import SESSION_BENCHMARK, completed_through
 
 SCHEMA = "ecosystem.outcome_evaluation.v1"
@@ -89,7 +90,7 @@ def load_outcomes(conn: Any, agents: tuple[str, ...] = SOURCE_AGENTS) -> list[di
     out = []
     for row in rows:
         field = LABEL_ORDER[str(row["agent_id"])][0]
-        decision = json.loads(row["decision_json"] or "{}")
+        decision = json.loads(packed_text.unpack(row["decision_json"]) or "{}")
         evidence = json.loads(row["evidence_json"] or "{}")
         base = {"subject_id": row["subject_id"], "run_id": row["run_id"], "observed_at": row["observed_at"],
                 "horizon_days": int(row["horizon_days"]), "return_pct": float(row["label"]),

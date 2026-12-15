@@ -578,6 +578,17 @@ logged in `data/retention_log.jsonl`. Audit reports, logs and the databases stil
 worked on: a copy is compressed, its sha256 compared, and only then it takes the original's place. It runs after the
 cleanup of a finished nightly.
 
+**Owner 2026-12-15: the long texts of the main database are compressed, swapped in on Saturday 2026-12-19** (after
+period P1). Five text columns held ~29 of the 57 GB of `data/market_intel.db` (`packed_text.COLUMNS`). Readers accept
+both forms now; writers compress only in a converted database, so nothing changes before the swap and the old file can
+be put back as it is. On the day, with no nightly running and the Control Center closed:
+
+1. `python pack_market_intel.py` - works on a snapshot, reads every text back and compares it, prints `"ready": true`.
+2. `python compact_market_intel.py swap` - refused if the live file changed meanwhile or is open in a program.
+3. The old file stays in `data/backups/` until the owner says it can go.
+
+Trader signals (`strategy_signals`, ~4 GB) are written by release files and wait for a separate change after P1.
+
 **Owner 2026-11-18 (later): "delete the duplicate".** The full-text search of the information registry kept its own
 copy of every object's text (~14 GB of the 41 GB `data/market_intel.db`). It now keeps only the index (FTS5
 contentless with delete, each row under its object's rowid; results join the object table). A new database is

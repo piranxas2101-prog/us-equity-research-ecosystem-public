@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 import information_registry
+import packed_text
 
 
 OBSERVATION_SCHEMA = "ecosystem.observation.v1"
@@ -320,7 +321,7 @@ def record_observation(
         insert_args=(
             observation_id, normalized["subject_id"], normalized["capability"], normalized["provider"],
             normalized["source_ref"], normalized["observed_at"], body["as_of"], body["run_id"],
-            body["status"], body["reason_code"], content_hash, canonical_json(body), now(),
+            body["status"], body["reason_code"], content_hash, packed_text.pack(conn, canonical_json(body)), now(),
         ),
     )
     information_registry.sync_observation(

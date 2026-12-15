@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import market_intel_db
+import packed_text
 from run_context import require_compatible_runs
 from symbol_classification import classify_symbol
 
@@ -165,7 +166,7 @@ def record_experiments(
                         source.get("share_price"), classification["sector_id"], classification["industry_id"],
                         source.get("catalyst_category_id"), source.get("catalyst_trade_bias"),
                         signal.get("risk_level") or source.get("risk_level"), "locked", input_hash,
-                        canonical_json(locked_payload),
+                        packed_text.pack(conn, canonical_json(locked_payload)),
                     ),
                 )
                 inserted += 1

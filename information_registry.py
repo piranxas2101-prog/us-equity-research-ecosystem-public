@@ -17,6 +17,8 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
+import packed_text
+
 
 ROOT = Path(__file__).resolve().parent
 ARCHITECTURE_PATH = ROOT / "research_information_architecture.json"
@@ -582,7 +584,7 @@ def register_information_object(
                 lifecycle_state, body["as_of"], body["valid_from"], body["valid_to"],
                 body["observed_at"], body["recorded_at"], source_kind, source_id, schema_version,
                 body["title"], body["summary"], _canonical_json(body["source_locator"]),
-                _canonical_json(payload), content_hash, _now(),
+                packed_text.pack(conn, _canonical_json(payload)), content_hash, _now(),
             ),
         )
         search_text = " ".join(
@@ -1067,7 +1069,7 @@ def detect_claim_conflicts(conn: sqlite3.Connection, claim_urn: str) -> list[dic
 def _structured_claim_fields(
     conn: sqlite3.Connection, row: sqlite3.Row,
 ) -> tuple[str, Any]:
-    payload = json.loads(row["payload_json"])
+    payload = json.loads(packed_text.unpack(row["payload_json"]))
     predicate = str(payload.get("predicate") or "").strip().lower()
     value = payload.get("object_value")
     if predicate and value is not None:
@@ -1553,7 +1555,7 @@ def backfill_control_plane(conn: sqlite3.Connection) -> dict[str, int]:
     for row in conn.execute("SELECT * FROM ecosystem_observation_store ORDER BY created_at,observation_id"):
         if object_urn_for_source(conn, "observation", str(row["observation_id"])):
             continue
-        body = json.loads(row["payload_json"])
+        body = json.loads(packed_text.unpack(row["payload_json"]))
         sync_observation(conn, {**body, "observation_id": row["observation_id"], "created_at": row["created_at"]})
         counts["observations"] += 1
     for row in conn.execute("SELECT * FROM ecosystem_evidence_packet_store ORDER BY created_at,packet_id"):

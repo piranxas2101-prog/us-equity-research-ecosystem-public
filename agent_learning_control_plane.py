@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import market_intel_db
+import packed_text
 
 
 SCHEMA_VERSION = "ecosystem.agent_learning.v1"
@@ -271,8 +272,8 @@ def record_episode(conn: sqlite3.Connection, *, agent_id: str, task_id: str, run
         """INSERT INTO agent_learning_episodes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (episode_id, agent_id, task_id, run_id, subject_id.upper(), observed_at,
          available_at or observed_at, policy_version, model_version, confidence,
-         context_hash, decision_hash, canonical_json(context), canonical_json(decision),
-         source_path, now_utc()),
+         context_hash, decision_hash, canonical_json(context),
+         packed_text.pack(conn, canonical_json(decision)), source_path, now_utc()),
     )
     return episode_id, True
 

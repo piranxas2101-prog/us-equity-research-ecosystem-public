@@ -90,12 +90,35 @@ def shock_against(shock: str | None, direction: str) -> bool:
     return shock == "volatile" or (shock == "down" and direction == "long") or (shock == "up" and direction == "short")
 
 
+# One read of a trader's board per file version: path -> (version, run id, rows by ticker, only thesis_exit.FIELDS).
+# Every position used to read its 60-75 MB file again, so on 2026-12-15 a one-minute cycle took 5.3 (owner 2026-12-16).
+_BOARDS: dict[Path, tuple[tuple[int, int], str | None, dict[str, list[dict[str, Any]]]]] = {}
+
+
+def read_board(path: Path) -> tuple[str | None, dict[str, list[dict[str, Any]]]]:
+    """The board's run id and rows, read again only when the file changed. A missing or half-written file raises, as
+    before: the cycle fails and is retried, and an older board is never used in its place. One without
+    a run id is never kept."""
+    stat = path.stat()
+    version = (stat.st_mtime_ns, stat.st_size)
+    kept = _BOARDS.get(path)
+    if kept is None or kept[0] != version:
+        payload = load_json(path)
+        table: dict[str, list[dict[str, Any]]] = {}
+        for row in payload.get("results") or []:
+            if isinstance(row, dict):
+                table.setdefault(str(row.get("ticker") or "").upper(), []).append(
+                    {key: row.get(key) for key in thesis_exit.FIELDS})
+        kept = (version, str(payload.get("run_id") or "") or None, table)
+        if kept[1]:
+            _BOARDS[path] = kept
+    return kept[1], kept[2]
+
+
 def board_rows(agent: str, symbol: str, strategy_dir: Path) -> tuple[str | None, list[dict[str, Any]] | None]:
     """The run id of the trader's latest board and the stock's rows on it (None when the stock is not on it)."""
-    payload = load_json(strategy_dir / f"{agent}_strategy_latest.json")
-    rows = [{key: row.get(key) for key in thesis_exit.FIELDS} for row in payload.get("results") or []
-            if isinstance(row, dict) and str(row.get("ticker") or "").upper() == symbol]
-    return (str(payload.get("run_id") or "") or None), (rows or None)
+    run_id, table = read_board(strategy_dir / f"{agent}_strategy_latest.json")
+    return run_id, ([dict(row) for row in table.get(symbol, [])] or None)
 
 
 def decide(entry: dict[str, Any], position: dict[str, Any], *, now: datetime, shock: str | None,

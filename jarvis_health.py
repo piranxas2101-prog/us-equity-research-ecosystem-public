@@ -210,10 +210,26 @@ def leftovers_health(root: Path, session_date: str) -> StepStatus | None:
                       evidence=evidence)
 
 
+def exchange_closed(session_date: str) -> bool:
+    """True only when the exchange calendar says there was no session; unknown (no calendar, outside its range) is
+    False, so a missing report is never hidden."""
+    try:
+        import trading_clock
+
+        return trading_clock._calendar() is not None and trading_clock.session(date.fromisoformat(session_date)) is None
+    except Exception:  # noqa: BLE001 - unknown: judged as a normal day
+        return False
+
+
 def session_health(root: Path, session_date: str) -> list[StepStatus]:
+    """The afternoon session's log and report. On an exchange holiday nothing runs (owner 2026-12-16), so neither is
+    expected; what did run that day is still shown."""
     steps: list[StepStatus] = []
+    holiday = exchange_closed(session_date)
     log = _newest(root, f"afternoon_session_{session_date.replace('-', '')}_*.log")
-    if log is None:
+    if log is None and holiday:
+        steps.append(StepStatus("session", "ok", "αργία στη Νέα Υόρκη: δεν υπάρχει συνεδρία"))
+    elif log is None:
         steps.append(StepStatus("session", "unknown", f"δεν βρέθηκε log απογευματινής συνεδρίας για {session_date}"))
     else:
         text = _read(log)
@@ -231,7 +247,10 @@ def session_health(root: Path, session_date: str) -> list[StepStatus]:
             steps.append(StepStatus("session", "ok", "η συνεδρία έτρεξε", evidence=[rel]))
 
     report = read_json(root / SESSION_REPORT)
-    if report is None or str(report.get("session_date")) != session_date:
+    written = report is not None and str(report.get("session_date")) == session_date
+    if not written and holiday:
+        steps.append(StepStatus("session_report", "ok", "αργία στη Νέα Υόρκη: δεν γράφεται αναφορά"))
+    elif not written:
         steps.append(StepStatus("session_report", "missing", f"δεν υπάρχει αναφορά συνεδρίας για {session_date}",
                                 evidence=[str(SESSION_REPORT)]))
     else:

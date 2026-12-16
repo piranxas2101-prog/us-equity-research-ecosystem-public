@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 from jarvis_health import diagnose, nightly_health, price_store_health, session_health
+from jarvis_report import PROBLEM_STEP_STATES
 
 POINTER = "output/full_research_control_plane_background_latest.json"
 PERF_HEADER = "run_id,recorded_at,started_at,finished_at,status,technical_errors,agent_audit,last_step,wall_hours\n"
@@ -108,6 +110,40 @@ class HealthTests(unittest.TestCase):
         self.write("logs/afternoon_session_20261116_150000.log",
                    "x\nAfternoon session stopped by an error: boom\n")
         self.assertEqual(by_name(session_health(self.root, "2026-11-16"))["session"].state, "failed")
+
+    def test_an_exchange_holiday_expects_no_session_and_no_report(self):
+        """Owner 2026-12-16: nothing runs on a holiday, so a missing report is not a problem (code review)."""
+        self.write("output/paper_session/session_report_latest.json", json.dumps({"session_date": "2026-12-24"}))
+        for log in (None, "2026-12-25T15:00:05 No paper orders today: the New York exchange is closed (holiday). "
+                          "Nothing runs.\n"):
+            if log:
+                self.write("logs/afternoon_session_20261225_150000.log", log)
+            with self.subTest(log=log):
+                steps = session_health(self.root, "2026-12-25")
+                self.assertEqual([s.name for s in steps if s.state in PROBLEM_STEP_STATES | {"unknown"}], [])
+                self.assertIn("αργία", by_name(steps)["session_report"].detail)
+
+    def test_a_holiday_still_shows_an_error_and_a_report_of_the_day(self):
+        self.write("logs/afternoon_session_20261126_150000.log", "Afternoon session stopped by an error: boom\n")
+        self.write("output/paper_session/session_report_latest.json",
+                   json.dumps({"session_date": "2026-11-26", "day_result": {"positions": 6}}))
+        steps = by_name(session_health(self.root, "2026-11-26"))
+        self.assertEqual(steps["session"].state, "failed")
+        self.assertIn("6", steps["session_report"].detail)
+
+    def test_an_unknown_calendar_never_hides_a_missing_report(self):
+        for patch in (mock.patch("trading_clock._calendar", return_value=None),
+                      mock.patch("trading_clock.session", side_effect=ValueError("out of range"))):
+            with patch:
+                self.assertEqual(by_name(session_health(self.root, "2026-12-25"))["session_report"].state, "missing")
+
+    def test_the_launcher_writes_the_words_this_check_reads(self):
+        script = (Path(__file__).resolve().parents[1] / "start_trader_afternoon_session.ps1").read_text(encoding="utf-8-sig")
+        lines = [line for line in script.splitlines() if "Write-Log" in line and "No paper orders" in line]
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertIn("No paper orders today: ", line)
+        self.assertIn("Afternoon session stopped by an error: ", script)
 
     def test_no_session_log_is_unknown(self):
         self.assertEqual(by_name(session_health(self.root, "2026-11-16"))["session"].state, "unknown")

@@ -57,6 +57,8 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
+from research_registry.sec_filing_index import DEFAULT_LOOKBACK_DAYS, is_doubtful, no_index_is_final
+
 ROOT = Path(__file__).resolve().parent
 DIRECTORY = ROOT / "cache" / "sec_insider"
 INDEX = DIRECTORY / "insider_index.json.gz"
@@ -325,27 +327,54 @@ def _get(fetch: StatusFetch, url: str, sleeper: Callable[[float], None],
     return 0, None
 
 
-def _business_days_after(day: date, today: date) -> int:
-    return sum((day + timedelta(days=n)).weekday() < 5 for n in range(1, (today - day).days + 1))
+def _index_url(day: date) -> str:
+    return DAILY_INDEX.format(year=day.year, quarter=(day.month - 1) // 3 + 1, day=day.strftime("%Y%m%d"))
+
+
+def _stored_without_index(path: Path) -> bool:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("status") == "no_index"
+    except (OSError, ValueError):
+        return False
+
+
+def first_day_to_read(start: date, today: date, directory: Path = DAILY) -> date:
+    """``start``, or an earlier recent weekday stored without an index: its index may have come out late."""
+    for n in range(DEFAULT_LOOKBACK_DAYS, 0, -1):
+        day = today - timedelta(days=n)
+        if day >= start:
+            break
+        if is_doubtful(day) and _stored_without_index(directory / f"{day.isoformat()}.json"):
+            return day
+    return start
 
 
 def sync_daily(fetch: StatusFetch, *, start: date, today: date, listed: set[int] | None = None,
                directory: Path = DAILY, max_filings: int = DAILY_MAX_FILINGS, pause: float = 0.15,
                sleeper: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    """Read the days from ``start`` to yesterday in order, stopping at the first day that cannot be completed."""
+    """Read the days from ``start`` to yesterday in order, stopping at the first day that cannot be completed. A weekday
+    stored without an index is asked again; one that still has none keeps its file."""
     directory.mkdir(parents=True, exist_ok=True)
     result: dict[str, Any] = {"read": [], "no_index": [], "filings": 0, "removed": 0, "retries": 0,
                               "stopped": None}
     day = start
     while day < today:
         path = directory / f"{day.isoformat()}.json"
-        if path.is_file():
+        asked_again = path.is_file() and is_doubtful(day) and _stored_without_index(path)
+        if path.is_file() and not asked_again:
             day += timedelta(days=1)
             continue
-        url = DAILY_INDEX.format(year=day.year, quarter=(day.month - 1) // 3 + 1, day=day.strftime("%Y%m%d"))
-        status, body = _get(fetch, url, sleeper, result)
+        status, body = _get(fetch, _index_url(day), sleeper, result)
         sleeper(pause)
-        if status in (403, 404) and (day.weekday() >= 5 or _business_days_after(day, today) >= 2):
+        if asked_again and status != 200:
+            day += timedelta(days=1)
+            continue
+
+        def later_is_out(day: date = day) -> bool:
+            later = (day + timedelta(days=n) for n in range(1, (today - day).days))
+            return any(_get(fetch, _index_url(d), sleeper, result)[0] == 200 for d in later if is_doubtful(d))
+
+        if status in (403, 404) and no_index_is_final(day, today, later_is_out):
             path.write_text(json.dumps({"day": day.isoformat(), "status": "no_index", "trades": []}), encoding="utf-8")
             result["no_index"].append(day.isoformat())
             day += timedelta(days=1)
@@ -502,7 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         if not source.coverage:
             raise SystemExit("no quarters built yet: run sync and build first")
         result = _counts(sync_daily(sec_filing_index.default_fetch(agent),
-                                    start=date.fromisoformat(source.coverage[1]) + timedelta(days=1),
+                                    start=first_day_to_read(date.fromisoformat(source.coverage[1]) + timedelta(days=1),
+                                                            sec_filing_index.sec_today()),
                                     today=sec_filing_index.sec_today(), listed=_listed_ciks(),
                                     max_filings=args.max_filings))
     else:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -31,8 +32,8 @@ FINANCIAL_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A
                              "6-K", "6-K/A", "8-K", "8-K/A", "10-KT", "10-QT"})
 MERGER_FORMS = frozenset({"S-4", "S-4/A", "F-4", "F-4/A", "DEFM14A", "PREM14A", "DEFM14C", "PREM14C", "425"})
 DEFAULT_LOOKBACK_DAYS = 45
-# A weekday without an index is a market holiday only once this many business days
-# have passed since it; before that it may simply not be published yet.
+# A weekday without an index that is no federal holiday counts as closed only once this many business days have
+# passed and the index of a later day is out; before that it may simply not be published yet.
 SETTLED_AFTER_DAYS = 2
 _ROW = re.compile(r"^(?P<head>.*?)\s+(?P<cik>\d{1,10})\s+(?P<date>\d{8}|\d{4}-\d{2}-\d{2})\s+(?P<file>edgar/\S+)\s*$")
 
@@ -92,6 +93,30 @@ def business_days_after(day: date, today: date) -> int:
     return sum((day + timedelta(days=n)).weekday() < 5 for n in range(1, (today - day).days + 1))
 
 
+@lru_cache(maxsize=None)
+def _federal_holidays(year: int) -> frozenset[date]:
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    return frozenset(day.date() for day in USFederalHolidayCalendar().holidays(f"{year}-01-01", f"{year}-12-31"))
+
+
+def is_federal_holiday(day: date) -> bool:
+    """A day on which the SEC takes no filings. Not the exchange's holidays: on Good Friday only the exchange is closed."""
+    return day in _federal_holidays(day.year)
+
+
+def no_index_is_final(day: date, today: date, later_is_out: Callable[[], bool]) -> bool:
+    """Whether a 403/404 for ``day`` means the SEC will publish no index: a weekend, a past federal holiday, or another
+    weekday ``SETTLED_AFTER_DAYS`` business days back when the index of a later day is out. Time alone is no proof: the
+    indexes of 2026-12-07 .. 12-11 came out together on 12-14, and four of those days were stored as "nothing filed"."""
+    return (day.weekday() >= 5 or (day < today and is_federal_holiday(day))
+            or (business_days_after(day, today) >= SETTLED_AFTER_DAYS and later_is_out()))
+
+
+def is_doubtful(day: date) -> bool:
+    """A stored day without an index that is neither a weekend nor a federal holiday: asked again while it is recent."""
+    return day.weekday() < 5 and not is_federal_holiday(day)
+
+
 def default_fetch(user_agent: str, timeout: int = 30) -> Fetch:
     def fetch(url: str) -> tuple[int, bytes | None]:
         req = request.Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "identity"})
@@ -105,11 +130,15 @@ def default_fetch(user_agent: str, timeout: int = 30) -> Fetch:
 
 def sync(db: sqlite3.Connection, fetch: Fetch, *, today: date, lookback_days: int = DEFAULT_LOOKBACK_DAYS,
          pause_seconds: float = 0.2, sleeper: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    """Read every missing day of the window [today - lookback, today]; never re-read a recorded day."""
+    """Read every missing day of the window [today - lookback, today]; a day read once is never read again. A weekday
+    stored without an index is asked again each time: it is corrected when its index came out late."""
     schema(db)
-    known = {row[0] for row in db.execute("SELECT day FROM sec_filing_index_day")}
+    stored = dict(db.execute("SELECT day, status FROM sec_filing_index_day"))
+    known = {day for day, status in stored.items() if status == "ok" or not is_doubtful(date.fromisoformat(day))}
+    missing: list[tuple[date, str, str]] = []
     days = [today - timedelta(days=offset) for offset in range(lookback_days, -1, -1)]
-    result: dict[str, Any] = {"read": [], "no_index": [], "not_yet_published": [], "failed": [], "events_added": 0}
+    result: dict[str, Any] = {"read": [], "no_index": [], "not_yet_published": [], "failed": [], "corrected": [],
+                              "events_added": 0}
     for day in days:
         key = day.isoformat()
         if key in known:
@@ -130,7 +159,7 @@ def sync(db: sqlite3.Connection, fetch: Fetch, *, today: date, lookback_days: in
                 result["failed"].append({"day": key, "error": "unparseable_index"})
                 continue
             with db:
-                db.execute("INSERT INTO sec_filing_index_day VALUES(?,?,?,?,?,?)",
+                db.execute("INSERT OR REPLACE INTO sec_filing_index_day VALUES(?,?,?,?,?,?)",
                            (key, "ok", url, hashlib.sha256(body).hexdigest(), len(rows), now))
                 before = db.total_changes
                 db.executemany("INSERT OR IGNORE INTO sec_filing_event VALUES(?,?,?,?,?,?,?)",
@@ -138,17 +167,25 @@ def sync(db: sqlite3.Connection, fetch: Fetch, *, today: date, lookback_days: in
                                  r["company_name"], key) for r in rows])
                 result["events_added"] += db.total_changes - before
             result["read"].append(key)
-        elif status in (403, 404) and (day.weekday() >= 5 or business_days_after(day, today) >= SETTLED_AFTER_DAYS):
-            # No index for a weekend, or for a weekday long past (a market holiday).
-            with db:
-                db.execute("INSERT INTO sec_filing_index_day VALUES(?,?,?,?,?,?)", (key, "no_index", url, None, 0, now))
-            result["no_index"].append(key)
+            if key in stored:
+                result["corrected"].append(key)
         elif status in (403, 404):
-            # A recent weekday: the index may simply not be published yet. Not recorded,
-            # so the day stays uncovered and is read again by the next sync.
-            result["not_yet_published"].append(key)
+            missing.append((day, url, now))  # judged below, when every later day of the window has been asked
         else:
             result["failed"].append({"day": key, "http_status": status})
+    last_out = db.execute("SELECT MAX(day) FROM sec_filing_index_day WHERE status='ok'").fetchone()[0] or ""
+    for day, url, now in missing:
+        key = day.isoformat()
+        with db:
+            if no_index_is_final(day, today, lambda key=key: last_out > key):
+                db.execute("INSERT OR REPLACE INTO sec_filing_index_day VALUES(?,?,?,?,?,?)",
+                           (key, "no_index", url, None, 0, now))
+                result["no_index"].append(key)
+            else:
+                # The index may simply not be published yet. Not recorded, so the day stays uncovered (unknown) and
+                # is read again by the next sync.
+                db.execute("DELETE FROM sec_filing_index_day WHERE day=?", (key,))
+                result["not_yet_published"].append(key)
     return result
 
 

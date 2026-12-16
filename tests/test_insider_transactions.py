@@ -173,12 +173,40 @@ class DailyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             result = it.sync_daily(fetch, start=date(2026, 10, 1), today=date(2026, 10, 6), listed={320193},
                                    directory=Path(folder), sleeper=lambda s: None)
-            # Thursday read; Friday 10-02 has no index but is a weekday only 2 business days back -> settled holiday
-            self.assertEqual(result["read"], ["2026-10-01"])
-            self.assertIn("2026-10-03", result["no_index"])
+            # Thursday read; Friday 10-02 has no index and no later one is out: not known, the reading stops there
+            self.assertEqual((result["read"], result["no_index"]), (["2026-10-01"], []))
+            self.assertIn("2026-10-02", result["stopped"])
             self.assertFalse(any("0002-26" in c for c in calls))  # a filer that is not a listed company
             day = json.loads((Path(folder) / "2026-10-01.json").read_text(encoding="utf-8"))
             self.assertEqual(day["trades"], [["2026-10-01", "1214156", "P", 2050.0, 320193]])
+
+    def test_a_missing_weekday_is_settled_once_a_later_index_is_out(self):
+        base, _ = self.fetcher()
+
+        def fetch(url):
+            return (200, b"") if "form.20261005" in url else base(url)
+        with tempfile.TemporaryDirectory() as folder:
+            result = it.sync_daily(fetch, start=date(2026, 10, 1), today=date(2026, 10, 6), listed={320193},
+                                   directory=Path(folder), sleeper=lambda s: None)
+            self.assertEqual(result["no_index"], ["2026-10-02", "2026-10-03", "2026-10-04"])
+            self.assertEqual(result["read"], ["2026-10-01", "2026-10-05"])
+
+    def test_a_day_wrongly_settled_earlier_is_read_again(self):
+        fetch, calls = self.fetcher()
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for day in ("2026-10-01", "2026-10-03"):
+                (folder / f"{day}.json").write_text(json.dumps({"day": day, "status": "no_index", "trades": []}))
+            for day in ("2026-10-02", "2026-10-04"):
+                (folder / f"{day}.json").write_text(json.dumps({"day": day, "status": "ok", "trades": []}))
+            # the stored days reach 10-04, the doubtful one is before them
+            self.assertEqual(it.first_day_to_read(date(2026, 10, 5), date(2026, 10, 5), folder), date(2026, 10, 1))
+            result = it.sync_daily(fetch, start=date(2026, 10, 1), today=date(2026, 10, 5), listed={320193},
+                                   directory=folder, sleeper=lambda s: None)
+            self.assertEqual((result["read"], result["stopped"]), (["2026-10-01"], None))
+            self.assertEqual(len(json.loads((folder / "2026-10-01.json").read_text())["trades"]), 1)
+            self.assertFalse([c for c in calls if "20261003" in c])
+            self.assertEqual(it.first_day_to_read(date(2026, 10, 5), date(2026, 10, 5), folder), date(2026, 10, 5))
 
     def test_a_failed_filing_leaves_the_day_unwritten_and_stops(self):
         base, _ = self.fetcher()

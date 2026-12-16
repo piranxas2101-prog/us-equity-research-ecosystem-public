@@ -54,8 +54,8 @@ class SyncTests(unittest.TestCase):
             return 404, None
         return fetch
 
-    def run_sync(self, pages, today):
-        return sfi.sync(self.db, self.fetcher(pages), today=today, lookback_days=6, pause_seconds=0,
+    def run_sync(self, pages, today, lookback_days=6):
+        return sfi.sync(self.db, self.fetcher(pages), today=today, lookback_days=lookback_days, pause_seconds=0,
                         sleeper=lambda _s: None)
 
     def test_records_days_and_never_rereads_them(self):
@@ -70,11 +70,51 @@ class SyncTests(unittest.TestCase):
         self.run_sync(pages, date(2026, 9, 28))
         self.assertEqual(len(self.calls) - calls, 1)  # only the failed day is asked again
 
-    def test_recent_weekday_without_index_is_not_yet_published_but_old_one_is_a_holiday(self):
+    def page(self, day):
+        return 200, INDEX.replace("20260925", day).replace("-26-0001", "-26-" + day[-4:]).encode()
+
+    def test_a_missing_weekday_is_settled_only_once_a_later_index_is_out(self):
         result = self.run_sync({}, date(2026, 9, 28))
-        # Monday 28: Friday 25 is one business day back, so it may be late, not a holiday.
-        self.assertEqual(result["not_yet_published"], ["2026-09-25", "2026-09-28"])
-        self.assertIn("2026-09-24", result["no_index"])  # two business days back: a holiday
+        self.assertEqual(result["not_yet_published"], [f"2026-09-{d}" for d in (22, 23, 24, 25, 28)])
+        result = self.run_sync({"20260925": self.page("20260925")}, date(2026, 9, 28))
+        self.assertEqual(result["no_index"], ["2026-09-22", "2026-09-23", "2026-09-24"])  # 25 came out, they did not
+
+    def test_the_outage_of_december_2026_never_reads_as_nothing_filed(self):
+        # the SEC published 12-07 .. 12-11 together, on 12-14 in the evening
+        out = {d: self.page(d) for d in ("20261203", "20261204")}
+        for today in (date(2026, 12, 9), date(2026, 12, 11), date(2026, 12, 14)):
+            self.run_sync(out, today)
+            self.assertIsNone(sfi.filed_since(self.db, 320193, date(2026, 12, 6), until=date(2026, 12, 7)))
+        out |= {d: self.page(d) for d in ("20261207", "20261208", "20261209", "20261210", "20261211", "20261214")}
+        result = self.run_sync(out, date(2026, 12, 15), lookback_days=9)
+        self.assertEqual(len(sfi.filed_since(self.db, 320193, date(2026, 12, 6), until=date(2026, 12, 14))), 6)
+        self.assertEqual(result["not_yet_published"], ["2026-12-15"])
+
+    def test_a_day_wrongly_settled_earlier_is_asked_again_and_corrected(self):
+        sfi.schema(self.db)
+        self.db.executemany("INSERT INTO sec_filing_index_day VALUES(?,'no_index','u',NULL,0,'old')",
+                            [("2026-12-10",), ("2026-12-12",), ("2026-11-26",)])
+        pages = {d: self.page(d) for d in ("20261209", "20261210", "20261211", "20261214")}
+        result = self.run_sync(pages, date(2026, 12, 15))
+        self.assertEqual(result["corrected"], ["2026-12-10"])
+        self.assertEqual(len(sfi.filed_since(self.db, 320193, date(2026, 12, 9), until=date(2026, 12, 10))), 1)
+        self.assertFalse([c for c in self.calls if "20261212" in c])  # a weekend is final
+
+    def test_a_network_error_leaves_a_settled_day_as_it_is(self):
+        sfi.schema(self.db)
+        self.db.execute("INSERT INTO sec_filing_index_day VALUES('2026-12-10','no_index','u',NULL,0,'old')")
+        self.run_sync({"20261210": OSError("down")}, date(2026, 12, 15))
+        self.assertEqual(self.db.execute("SELECT fetched_at FROM sec_filing_index_day WHERE day='2026-12-10'").fetchone(),
+                         ("old",))
+
+    def test_a_federal_holiday_settles_the_next_day(self):
+        result = self.run_sync({}, date(2026, 12, 26))
+        self.assertIn("2026-12-25", result["no_index"])
+        self.assertIn("2026-12-24", result["not_yet_published"])
+        self.assertNotIn("2026-12-25", self.run_sync({}, date(2026, 12, 25))["no_index"])
+        for day in (date(2027, 7, 5), date(2027, 12, 31), date(2026, 11, 26)):
+            self.assertTrue(sfi.is_federal_holiday(day), day)
+        self.assertFalse(sfi.is_federal_holiday(date(2027, 3, 26)))  # Good Friday: only the exchange is closed
 
     def test_filed_since_is_unknown_when_a_day_is_missing(self):
         pages = {d: (200, INDEX.replace("20260925", d).replace("-26-0001", "-26-" + d[-4:]).encode()) for d in

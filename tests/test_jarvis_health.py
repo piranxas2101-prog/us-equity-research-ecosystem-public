@@ -160,6 +160,17 @@ class HealthTests(unittest.TestCase):
             self.assertIn("No paper orders today: ", line)
         self.assertIn("Afternoon session stopped by an error: ", script)
 
+    def test_an_unreadable_registry_of_positions_is_a_problem_not_no_leftovers(self):
+        """The morning check then closes nothing (owner 2026-12-16); its empty list read as "none left open"."""
+        report = {"run_timestamp": "2026-11-16T16:05:00+02:00", "actions": []}
+        for error, state in (("paper_positions.json could not be read", "failed"), (None, "ok")):
+            with self.subTest(error=error):
+                self.write("output/alpaca_preflight_leftovers_latest.json", json.dumps({**report, "registry_error": error}))
+                step = by_name(session_health(self.root, "2026-11-16"))["leftovers"]
+                self.assertEqual(step.state, state)
+                if error:
+                    self.assertIn(error, step.detail)
+
     def test_no_session_log_is_unknown(self):
         self.assertEqual(by_name(session_health(self.root, "2026-11-16"))["session"].state, "unknown")
 

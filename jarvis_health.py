@@ -202,6 +202,10 @@ def leftovers_health(root: Path, session_date: str) -> StepStatus | None:
     payload = read_json(root / LEFTOVERS_REPORT)
     if payload is None or str(payload.get("run_timestamp") or "")[:10] != session_date:
         return None
+    if payload.get("registry_error"):  # owner 2026-12-16: which positions are held was unknown, so nothing was closed
+        return StepStatus("leftovers", "failed", "το μητρώο των θέσεων δεν διαβάστηκε το πρωί, γι' αυτό δεν έκλεισε "
+                          f"καμία θέση και δεν στάλθηκαν νέες εντολές: {payload['registry_error']}",
+                          evidence=[str(LEFTOVERS_REPORT)])
     groups: dict[str, list[str]] = {}
     for item in payload.get("actions") or []:
         if not isinstance(item, dict) or item.get("type") not in {"close_position", "close_already_queued", "cancel_order"}:

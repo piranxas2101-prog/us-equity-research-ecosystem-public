@@ -88,6 +88,21 @@ class HealthTests(unittest.TestCase):
         self.write(POINTER, json.dumps({"run_id": "r", "status": "completed"}))
         self.assertEqual(by_name(nightly_health(self.root))["agent_audit"].state, "unknown")
 
+    def test_a_failed_step_after_the_research_is_a_problem_and_says_how_to_repeat_it(self):
+        """The launcher will keep such a run "completed" (owner 2026-12-16), so only this line shows the lost step."""
+        self.pointer(after_run_warnings=["learning_record: exit code 1"])
+        steps = by_name(nightly_health(self.root))
+        self.assertEqual((steps["run"].state, steps["after_run"].state), ("ok", "failed"))
+        self.assertIn("learning_record: exit code 1", steps["after_run"].detail)
+        self.assertIn("record_agent_learning_run.py --run-id full_research_20261116_012229", steps["after_run"].detail)
+        self.pointer(after_run_warnings="reports: exit code 4")  # PowerShell may write a single one as text
+        detail = by_name(nightly_health(self.root))["after_run"].detail
+        self.assertIn("reports: exit code 4", detail)
+        self.assertNotIn("--run-id", detail)
+        for none in ([], None):
+            self.pointer(after_run_warnings=none)
+            self.assertNotIn("after_run", by_name(nightly_health(self.root)))
+
     def test_session_report_of_today_is_ok(self):
         self.write("output/paper_session/session_report_latest.json",
                    json.dumps({"session_date": "2026-11-16", "day_result": {"positions": 18, "average_result_pct": -0.42}}))

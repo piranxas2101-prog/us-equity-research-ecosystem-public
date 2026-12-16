@@ -160,6 +160,17 @@ def nightly_health(root: Path, expected_day: date | None = None) -> list[StepSta
     else:
         steps.append(StepStatus("agent_audit", "ok" if audit == "pass" else "failed", f"έλεγχος agents: {audit}",
                                 evidence=[str(POINTER)]))
+    # steps after the research (learning, outcome checks, reports) that failed without failing the run: the next nightly
+    # overwrites the files the episode recorder reads, so that step can only be repeated before it. Never by resuming
+    # the run: a refused resume marks it failed, and the afternoon then sends no orders (code review 2026-12-16)
+    warnings = pointer.get("after_run_warnings")
+    if warnings:
+        named = [warnings] if isinstance(warnings, str) else [str(w) for w in warnings]
+        detail = f"βήματα μετά την έρευνα που απέτυχαν (η έρευνα ολοκληρώθηκε): {' · '.join(named)}"
+        if any(w.startswith("learning_record") for w in named):
+            detail += (". Η μάθηση της νύχτας χάνεται αν δεν γραφτεί πριν από το επόμενο nightly: "
+                       f".\\run_py.cmd record_agent_learning_run.py --run-id {run_id}")
+        steps.append(StepStatus("after_run", "failed", detail, evidence=[str(POINTER)]))
     return steps
 
 

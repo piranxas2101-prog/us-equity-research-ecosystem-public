@@ -357,7 +357,7 @@ def sync_daily(fetch: StatusFetch, *, start: date, today: date, listed: set[int]
     directory.mkdir(parents=True, exist_ok=True)
     result: dict[str, Any] = {"read": [], "no_index": [], "filings": 0, "removed": 0, "retries": 0,
                               "stopped": None}
-    day = start
+    day = first_day_to_read(start, today, directory)
     while day < today:
         path = directory / f"{day.isoformat()}.json"
         asked_again = path.is_file() and is_doubtful(day) and _stored_without_index(path)
@@ -531,8 +531,7 @@ def main(argv: list[str] | None = None) -> int:
         if not source.coverage:
             raise SystemExit("no quarters built yet: run sync and build first")
         result = _counts(sync_daily(sec_filing_index.default_fetch(agent),
-                                    start=first_day_to_read(date.fromisoformat(source.coverage[1]) + timedelta(days=1),
-                                                            sec_filing_index.sec_today()),
+                                    start=date.fromisoformat(source.coverage[1]) + timedelta(days=1),
                                     today=sec_filing_index.sec_today(), listed=_listed_ciks(),
                                     max_filings=args.max_filings))
     else:

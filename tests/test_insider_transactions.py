@@ -201,7 +201,8 @@ class DailyTests(unittest.TestCase):
                 (folder / f"{day}.json").write_text(json.dumps({"day": day, "status": "ok", "trades": []}))
             # the stored days reach 10-04, the doubtful one is before them
             self.assertEqual(it.first_day_to_read(date(2026, 10, 5), date(2026, 10, 5), folder), date(2026, 10, 1))
-            result = it.sync_daily(fetch, start=date(2026, 10, 1), today=date(2026, 10, 5), listed={320193},
+            # every caller, the nightly step too, starts after the stored days
+            result = it.sync_daily(fetch, start=date(2026, 10, 5), today=date(2026, 10, 5), listed={320193},
                                    directory=folder, sleeper=lambda s: None)
             self.assertEqual((result["read"], result["stopped"]), (["2026-10-01"], None))
             self.assertEqual(len(json.loads((folder / "2026-10-01.json").read_text())["trades"]), 1)

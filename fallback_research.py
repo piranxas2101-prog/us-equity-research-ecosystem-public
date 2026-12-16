@@ -15,7 +15,7 @@ The run never submits orders. Switch: scanner_config.json -> paper_session.fallb
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -152,6 +152,16 @@ def switch_on(config: dict[str, Any] | None) -> bool:
     return str(((config or {}).get("paper_session") or {}).get("fallback_research", "on")).lower() != "off"
 
 
+def exchange_holiday(day: date) -> bool:
+    """True on a weekday without a New York session; a calendar that cannot answer is no reason to skip the day."""
+    import trading_clock
+
+    try:
+        return day.weekday() < 5 and trading_clock.session(day) is None
+    except Exception:  # noqa: BLE001 - e.g. outside the calendar's range: as on any weekday
+        return False
+
+
 def decide(now: datetime, *, trigger: str, config: dict[str, Any] | None, pointer: dict[str, Any] | None,
            record: dict[str, Any] | None, held: list[str], alive: Callable[[dict[str, Any]], bool]) -> tuple[bool, str]:
     """(start?, why). ``now`` is aware; the session served is today's Athens date."""
@@ -163,6 +173,8 @@ def decide(now: datetime, *, trigger: str, config: dict[str, Any] | None, pointe
         return False, f"fallback research already started today ({record.get('run_id')})"
     if athens.weekday() >= 5:
         return False, "weekend: no session to prepare"
+    if exchange_holiday(athens.date()):
+        return False, "New York exchange holiday: no session to prepare"
     if trigger == "boot":
         if athens.hour < BOOT_FROM_HOUR:
             return False, f"before {BOOT_FROM_HOUR:02d}:00 Athens the nightly run decides"

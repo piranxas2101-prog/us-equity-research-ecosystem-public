@@ -43,6 +43,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 import catalyst_taxonomy
+import trading_clock
 
 ROOT = Path(__file__).resolve().parent
 NEW_YORK = ZoneInfo("America/New_York")
@@ -473,7 +474,16 @@ def run(root: Path, run_label: str, *, first: Fetch = yahoo_feed, second: Fetch 
 
 
 def previous_close(session: date) -> datetime:
-    """16:00 New York of the weekday before (an exchange holiday in between makes the window longer, never shorter)."""
+    """The close of the last New York session before ``session``: 13:00 on an early close, and never a holiday (until
+    2026-12-16 it was 16:00 of the weekday before, so after Christmas the window missed a whole day of headlines).
+    When the calendar cannot answer: 16:00 of the weekday before."""
+    try:
+        for back in range(1, 15):
+            hours = trading_clock.session(session - timedelta(days=back))
+            if hours is not None:
+                return hours[1].to_pydatetime()
+    except Exception:  # noqa: BLE001 - e.g. outside the calendar's range
+        pass
     day = session - timedelta(days=1)
     while day.weekday() >= 5:
         day -= timedelta(days=1)

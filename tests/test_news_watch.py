@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 import news_watch as nw
 
@@ -131,6 +132,16 @@ class ShadowTests(unittest.TestCase):
                                            ).fetchone(), (2, 0))
         self.assertFalse(nw.news_flag(self.conn, "TSM", date(2026, 11, 9))["known"])        # no answer: unknown
         self.assertFalse(nw.news_flag(self.conn, "NVDA", date(2026, 11, 12))["known"])      # no read that day
+
+    def test_the_window_starts_at_the_real_last_close(self):
+        def close(day):
+            return nw.previous_close(day).strftime("%Y-%m-%d %H:%M")
+
+        self.assertEqual(close(date(2026, 11, 10)), "2026-11-09 16:00")
+        self.assertEqual(close(date(2026, 12, 28)), "2026-12-24 13:00")   # after Christmas and an early close
+        self.assertEqual(close(date(2026, 11, 27)), "2026-11-25 16:00")   # the day after Thanksgiving
+        with mock.patch("trading_clock.session", side_effect=ValueError("outside the calendar")):
+            self.assertEqual(close(date(2026, 11, 9)), "2026-11-06 16:00")  # the weekday before, as without a calendar
 
     def test_evaluate_compares_and_proposes_only_a_clear_gap(self):
         records = [{"kind": "trade", "session_date": "2026-11-09", "ticker": "NVDA", "outcome_pct": -3.0},

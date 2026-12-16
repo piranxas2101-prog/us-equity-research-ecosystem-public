@@ -59,5 +59,28 @@ class DebateMorningStopTests(unittest.TestCase):
             debate.assert_called_once()
 
 
+class HolidayTests(unittest.TestCase):
+    def mornings(self, day):
+        import jarvis
+        from unittest import mock
+
+        with mock.patch("jarvis.keep_awake"), mock.patch("jarvis.nightly_day", return_value=day), \
+                mock.patch("jarvis.run_pass", return_value={"open_proposals": 0, "problems": 0}), \
+                mock.patch("jarvis.morning_session_day", return_value=day), \
+                mock.patch("jarvis.run_coder_morning"), mock.patch("jarvis.run_debate_morning") as debate:
+            jarvis.main(["after-nightly", "--root", "."])
+        return debate.call_count
+
+    def test_no_debate_on_an_exchange_holiday(self):
+        from datetime import date
+        from unittest import mock
+
+        self.assertEqual(self.mornings(date(2026, 12, 25)), 0)   # a Friday without a session
+        self.assertEqual(self.mornings(date(2026, 12, 24)), 1)
+        self.assertEqual(self.mornings(date(2026, 12, 26)), 0)   # Saturday, as before
+        with mock.patch("trading_clock.session", side_effect=ValueError("outside the calendar")):
+            self.assertEqual(self.mornings(date(2026, 12, 25)), 1)  # unknown calendar: as on any weekday
+
+
 if __name__ == "__main__":
     unittest.main()

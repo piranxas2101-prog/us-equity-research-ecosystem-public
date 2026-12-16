@@ -53,6 +53,16 @@ class DecideTests(unittest.TestCase):
         self.assertFalse(decide(at(9, day=31))[0])                          # Saturday
         self.assertFalse(decide(at(9), held=())[0])
 
+    def test_an_exchange_holiday_has_no_session_to_prepare(self):
+        christmas = datetime(2026, 12, 25, 9, tzinfo=ATHENS)                # a Friday
+        for trigger in ("boot", "nightly"):
+            start, why = decide(christmas, trigger=trigger)
+            self.assertFalse(start)
+            self.assertIn("holiday", why)
+        self.assertTrue(decide(datetime(2026, 12, 24, 9, tzinfo=ATHENS))[0])  # an early close is still a session
+        with unittest.mock.patch("trading_clock.session", side_effect=ValueError("outside the calendar")):
+            self.assertTrue(decide(christmas)[0])                           # unknown calendar: as on any weekday
+
     def test_opening_the_computer_only_between_07_athens_and_14_new_york(self):
         self.assertFalse(decide(at(3), trigger="boot")[0])                  # the nightly run still decides
         self.assertTrue(decide(at(7), trigger="boot")[0])

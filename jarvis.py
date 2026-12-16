@@ -439,6 +439,18 @@ def morning_session_day(now: datetime | None = None) -> date:
     return (now or datetime.now(athens)).astimezone(athens).date()
 
 
+def session_expected(day: date) -> bool:
+    """Whether New York has a session on ``day``; when the calendar cannot answer, every weekday counts."""
+    if day.weekday() >= 5:
+        return False
+    import trading_clock
+
+    try:
+        return trading_clock.session(day) is not None
+    except Exception:  # noqa: BLE001 - e.g. outside the calendar's range
+        return True
+
+
 def run_debate_morning(root: Path, day: date, now: datetime | None = None) -> None:
     """The debate on every trade the traders proposed for today, after the nightly run (owner 2026-11-18: prepare
     the day in the morning, never during the session). Its own failure stays its own. Past the morning stop it is not
@@ -594,7 +606,7 @@ def main(argv: list[str] | None = None) -> int:
         record = run_pass(args.kind, root=root, today=day, python=sys.executable, refresh=refresh_search_index)
         if args.kind == "after-nightly":
             session_day = morning_session_day()
-            if session_day.weekday() < 5:  # a session is coming today
+            if session_expected(session_day):  # a session is coming today (not on an exchange holiday)
                 run_debate_morning(root, session_day)
             run_coder_morning(root)  # owner 2026-12-03: the coder pilot, after the debate, only if Ollama runs
     except Exception as exc:  # noqa: BLE001 - never stop the launcher's rest step

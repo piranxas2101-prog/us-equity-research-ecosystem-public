@@ -218,6 +218,8 @@ class FallbackSessionTests(unittest.TestCase):
                 '$pointerPath = Join-Path $projectRoot "output/nightly.json"\n'
                 'function Write-Log([string]$Text) { $Text | Add-Content -LiteralPath $log }\n'
                 'function Show-Notice($a, $b) { }\n'
+                f'. "{ROOT / "run_pointer.ps1"}"\n'
+                'function Start-HeldWatch { }\n'
                 '$script:sleeps = 0\n'
                 'function Start-Sleep { $script:sleeps++; if ($script:sleeps -gt 20) { throw "waited too long" } }\n'
                 f'function Get-Eastern {{ (Get-Date).Date.AddHours({eastern_hour}) }}\n'

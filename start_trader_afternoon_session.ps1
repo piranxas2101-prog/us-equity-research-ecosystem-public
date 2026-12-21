@@ -24,6 +24,7 @@ $logDir = Join-Path $projectRoot "logs"
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $log = Join-Path $logDir ("afternoon_session_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".log")
 $python = Join-Path $projectRoot ".venv-next\Scripts\python.exe"
+. (Join-Path $projectRoot "run_pointer.ps1")  # Test-RunProcessAlive
 # processes that must finish before the computer may rest (entry stalker, position monitors, exit manager)
 $sessionWorkers = "miltos_entry_stalker|alpaca_paper_position_monitor|alpaca_paper_exit_manager|alpaca_multi_day_monitor"
 
@@ -97,6 +98,19 @@ function Wait-Eastern([int]$Hour, [int]$Minute) {
     if ($now -lt $target) { Start-Sleep -Seconds ([int][Math]::Ceiling(($target - $now).TotalSeconds)) }
 }
 
+# Held positions are watched from 09:35 New York also while a research run is waited for (owner 2026-12-22: on
+# 2026-12-21 the wait left 146 positions without a monitor until 14:00). Until the close, so positions handed over
+# later in the day are covered; the later steps find it running and start no second one. Never stops the session.
+$script:heldWatchStarted = $false
+function Start-HeldWatch {
+    if ($script:heldWatchStarted -or (Get-Eastern) -lt (Get-Eastern).Date.AddHours(9).AddMinutes(35)) { return }
+    $script:heldWatchStarted = $true
+    try {
+        $null = Invoke-Logged { & (Join-Path $projectRoot "start_multi_day_monitor_today.ps1") -PythonExe $python -UntilClose }
+        Write-Log "Held positions are watched while the research run is waited for."
+    } catch { Write-Log "The held positions' monitor could not start during the wait: $($_.Exception.Message)" }
+}
+
 if ((Get-Eastern).DayOfWeek -in @([DayOfWeek]::Saturday, [DayOfWeek]::Sunday)) {
     Write-Log "Weekend in New York; nothing to do."
     exit 0
@@ -133,7 +147,8 @@ try {
             Show-Notice "Paper trading" "Perimeno na teleiosei to run $($active.run_id) prin ton elegxo."
             $waited = $true
         }
-        Start-Sleep -Seconds 300
+        Start-HeldWatch
+        Start-Sleep -Seconds 60
     }
     if ($waited) { Write-Log "Done waiting for the research run." }
 
@@ -156,6 +171,7 @@ try {
         $today = Get-Date -Format "yyyy-MM-dd"
         $recordDeadline = (Get-Date).AddMinutes(10)
         $noticed = $false
+        $goneChecks = 0
         while ($true) {
             $fallback = $null
             $fallbackState = $null
@@ -166,6 +182,16 @@ try {
                 if ($null -ne $fallbackState -and $fallbackState.status -ne "running") { break }
                 if ($null -eq $fallbackState -and $fallback.status -notin @("started", "running")) { break }  # ended before its run began
             } elseif ((Get-Date) -gt $recordDeadline) { break }  # no fallback research today
+            # A run whose process is gone (or its PID now another program's) never ends: 2026-12-21. Three looks a
+            # minute apart, so a run just starting or writing its last state is not taken for a dead one.
+            if ($null -ne $fallback) {
+                if (Test-RunProcessAlive -Pointer $fallback -ProcessName "python*") { $goneChecks = 0 } else { $goneChecks++ }
+                if ($goneChecks -ge 3) {
+                    Write-Log "Fallback research $($fallback.run_id) says 'running' but its process is gone; no more waiting."
+                    $fallbackState = [pscustomobject]@{ run_id = [string]$fallback.run_id; status = "interrupted"; finished_at = $null }
+                    break
+                }
+            }
             if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours(14)) {
                 Write-Log "Fallback research still not finished at 14:00 New York; no more waiting."
                 break
@@ -175,6 +201,7 @@ try {
                 Show-Notice "Paper trading" "Perimeno na teleiosei i efedriki erevna $($fallback.run_id) prin ton elegxo."
                 $noticed = $true
             }
+            Start-HeldWatch
             Start-Sleep -Seconds 60
         }
         if ($null -eq $fallback) { Write-Log "No fallback research today." }

@@ -58,3 +58,15 @@ works in New York time.
   `paper_session_report.py` writes `output/paper_session/session_report_latest.md` and a notification is shown.
 - It keeps the computer awake only while there is work; with nothing to trade, after the day's report or after an error (always notified) `hibernate_if_idle.ps1` hibernates it when idle (switch `power.hibernate_after_afternoon`).
 - Limits are the launcher's defaults (6 orders x $250, at most 2 shorts, stop -3%, take profit +6%, same-day flat).
+
+## Waiting for a research run (owner's yes, 2026-12-22)
+
+On 2026-12-21 the fallback research died at 11:12 Athens, seconds after it began, and its files stayed `running`. The
+session waited for it until 14:00 New York; the 146 held positions had no monitor from the open until 14:07.
+
+- A fallback run whose process is gone, or whose PID another program took, is dropped after three looks a minute apart
+  (`Test-RunProcessAlive`). It is read as `interrupted`, so there are no paper orders, and the day goes on.
+- While a live run is waited for, `alpaca_multi_day_monitor.py` starts at 09:35 New York for the held positions.
+- Unchanged: the 14:00 limit, what may send orders, and every risk limit. Why the fallback died is not known yet.
+
+Tests: `tests/test_session_wait.py`.

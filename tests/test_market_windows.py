@@ -132,12 +132,30 @@ class EarlyCloseWindowTests(unittest.TestCase):
         self.assertFalse(miltos_entry_stalker.entry_window_open(window, after)[0])
         self.assertTrue(miltos_entry_stalker.entry_window_finished(window, after))
 
-    def test_the_same_day_window_is_not_cut_on_an_early_close(self) -> None:
-        # known gap, list C, owner's decision (E6): the same-day window stays open until 15:00 after a 13:00 close
-        # (ESTC entered 12:43 on 2026-11-27); after the close only require_regular_market_open protects
-        after_close = datetime(2026, 11, 27, 13, 30, tzinfo=self.eastern)
-        self.assertTrue(miltos_entry_stalker.entry_window_open(self.config, after_close)[0])
-        self.assertFalse(miltos_entry_stalker.entry_window_finished(self.config, after_close))
+    def test_the_same_day_window_is_cut_on_an_early_close(self) -> None:
+        # Miltos E6 (owner's yes 2026-12-13, branch claude/miltos-calendar-after-p1; was the known gap of 02f1e8f):
+        # the same-day window also ends 15 minutes before an early close (ESTC entered 12:43 on 2026-11-27)
+        before = datetime(2026, 11, 27, 12, 40, tzinfo=self.eastern)
+        self.assertTrue(miltos_entry_stalker.entry_window_open(self.config, before)[0])
+        for moment in (datetime(2026, 11, 27, 12, 50, tzinfo=self.eastern),
+                       datetime(2026, 11, 27, 13, 30, tzinfo=self.eastern)):
+            allowed, reason = miltos_entry_stalker.entry_window_open(self.config, moment)
+            self.assertFalse(allowed)
+            self.assertIn("12:45", reason)
+            self.assertTrue(miltos_entry_stalker.entry_window_finished(self.config, moment))
+        normal = datetime(2026, 12, 14, 14, 50, tzinfo=self.eastern)                # a full session keeps 15:00
+        self.assertTrue(miltos_entry_stalker.entry_window_open(self.config, normal)[0])
+        self.assertFalse(miltos_entry_stalker.entry_window_finished(self.config, normal))
+
+    def test_no_window_on_an_exchange_holiday(self) -> None:
+        # Miltos E7 (owner's yes 2026-12-13): the window follows the exchange calendar, not only the weekday
+        # (Thanksgiving 2026-11-26 ran an afternoon session and wrote 195 approvals with no result)
+        for day in (datetime(2026, 11, 26, 10, 0, tzinfo=self.eastern), datetime(2026, 12, 25, 10, 0, tzinfo=self.eastern)):
+            for window in (self.config, miltos_entry_stalker.horizon_entry_window(self.config, day)):
+                allowed, reason = miltos_entry_stalker.entry_window_open(window, day)
+                self.assertFalse(allowed)
+                self.assertIn("exchange is closed", reason)
+                self.assertTrue(miltos_entry_stalker.entry_window_finished(window, day))
 
 if __name__ == "__main__":
     unittest.main()

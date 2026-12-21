@@ -124,6 +124,11 @@ def entry_window_open(
         end_h, end_m = parse_hhmm(end_raw)
         start = eastern_now.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
         end = eastern_now.replace(hour=end_h, minute=end_m, second=0, microsecond=0)
+        open_today, end = exchange_cut(eastern_now, end)
+        if not open_today:
+            return False, (f"Entry window is closed: the exchange is closed today "
+                           f"({eastern_now.strftime('%a %Y-%m-%d')} America/New_York).")
+        end_raw = end.strftime("%H:%M")
         allowed = eastern_now.weekday() < 5 and start <= eastern_now <= end
         start_athens = start.astimezone(ATHENS_TZ).strftime("%H:%M")
         end_athens = end.astimezone(ATHENS_TZ).strftime("%H:%M")
@@ -150,6 +155,19 @@ def entry_window_open(
         else f"Entry window is closed ({start_raw}-{end_raw} Athens, now {now.strftime('%H:%M')})."
     )
     return allowed, reason
+
+
+def exchange_cut(eastern_now: datetime, end: datetime) -> tuple[bool, datetime]:
+    """Whether the exchange has a session on ``eastern_now``'s day, and the window's end cut to 15 minutes before its
+    close (trading_clock). Miltos E6/E7 (owner's yes 2026-12-13, docs/agent_reviews/2026-12-12/miltos.md): the
+    same-day window was cut only by the weekday, so it stayed open to 15:00 after a 13:00 early close and opened on
+    exchange holidays (Thanksgiving 2026-11-26). Without the exchange calendar trading_clock falls back to weekdays,
+    as before."""
+    hours = trading_clock.session(eastern_now.date())
+    if hours is None:
+        return False, end
+    latest = (hours[1] - pd.Timedelta(minutes=15)).to_pydatetime()
+    return True, min(end, latest)
 
 
 def horizon_entry_window(config: dict[str, Any], current_time: datetime | None = None) -> dict[str, Any]:
@@ -179,7 +197,8 @@ def entry_window_finished(
         eastern_now = now.astimezone(EASTERN_TZ)
         end_h, end_m = parse_hhmm(str(config["entry_allowed_until_eastern"]))
         end = eastern_now.replace(hour=end_h, minute=end_m, second=0, microsecond=0)
-        return eastern_now > end
+        open_today, end = exchange_cut(eastern_now, end)
+        return not open_today or eastern_now > end
     athens_now = now.astimezone(ATHENS_TZ)
     end_h, end_m = parse_hhmm(str(config.get("entry_allowed_until_athens") or "22:00"))
     end = athens_now.replace(hour=end_h, minute=end_m, second=0, microsecond=0)

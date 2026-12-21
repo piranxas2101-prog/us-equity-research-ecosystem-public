@@ -171,5 +171,13 @@ class ReadyValuesTests(ChecksTests):
                           "deadline_insufficient"])
 
 
+class MiltosCalendarBranchMarkerTests(unittest.TestCase):
+    def test_the_miltos_calendar_branch_marks_itself_merged_for_its_reminder(self):
+        # Miltos E6/E7 (owner's yes 2026-12-13): the reminder on main stops once this branch is in
+        import jarvis_checks
+        check = {"id": "miltos_calendar_after_p1", "done_when": {
+            "file": "jarvis_checks.json", "path": "merged_branches", "contains": "claude/miltos-calendar-after-p1"}}
+        self.assertTrue(jarvis_checks.is_done(check, root=ROOT))
+
 if __name__ == "__main__":
     unittest.main()

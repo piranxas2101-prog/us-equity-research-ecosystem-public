@@ -1,6 +1,10 @@
 {
   "schema": "ecosystem.jarvis_checks.v1",
   "note": "Recurring re-judgements of docs/RULES_REVIEW.md that Jarvis runs when due. Producers must be in jarvis_checks.PRODUCERS. A check with producer and output null needs a lab, built with the owner.",
+  "merged_branches_note": "Branches merged after a measurement period; a reminder's done_when can name one here.",
+  "merged_branches": [
+    "claude/miltos-calendar-after-p1"
+  ],
   "checks": [
     {
       "id": "debate_shadow_s12",

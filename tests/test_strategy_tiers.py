@@ -18,7 +18,8 @@ CURVE = {("gap_fade", "short"): [{"sessions": 5, "edge_pct": 1.9, "edge_ci": [1,
 LEGACY_SHORTS = {"controlled_breakout_swing:short", "support_bounce_swing:short", "early_accumulation_swing:short",
                  "pre_run_breakout_confirmation:short"}
 SHADOW = {"gap_continuation:long", "mean_reversion_overextension:long", "gap_fade:long", "momentum_12_1:long",
-          *LEGACY_SHORTS}
+          # owner 2026-12-12 (RULES_REVIEW section 37), from period P2
+          "gap_continuation:short", *LEGACY_SHORTS}
 
 
 def record(kind, day, beat, playbook="high_52w_breakout", direction="long", agent="periklis"):

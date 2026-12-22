@@ -3,7 +3,8 @@
   "note": "Recurring re-judgements of docs/RULES_REVIEW.md that Jarvis runs when due. Producers must be in jarvis_checks.PRODUCERS. A check with producer and output null needs a lab, built with the owner.",
   "merged_branches_note": "Branches merged after a measurement period; a reminder's done_when can name one here.",
   "merged_branches": [
-    "claude/miltos-calendar-after-p1"
+    "claude/miltos-calendar-after-p1",
+    "claude/periklis-review-after-p1"
   ],
   "checks": [
     {
@@ -529,6 +530,27 @@
         "deadline_insufficient"
       ],
       "change": "Ετυμηγορία μία φορά (τεστ της ενότητας 8, και με διόρθωση beta): αν πέρασε, συζήτηση για να μη μετρά το «τέντωμα» ως setup_gone στο thesis_exit (με το Claude, μετά από περίοδο μέτρησης)· αλλιώς κλείνει η μέτρηση. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "fundamental_filter_shorts",
+      "title": "Θεμελιώδες φίλτρο στα short: τα μπλοκαρισμένα έναντι όσων πέρασαν, εβδομάδα (shadow, συνεδρίες από 21/12)",
+      "rules_review": "Periklis review 2026-12-12 (docs/agent_reviews/2026-12-12/periklis.md R4)",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "filter_shadow",
+      "timeout_seconds": 600,
+      "output": "output/paper_learning/filter_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "blocked did better",
+        "no clear difference",
+        "deadline_insufficient"
+      ],
+      "change": "Ετυμηγορία μία φορά (≥30 μπλοκαρισμένα σε ≥10 συνεδρίες, διαφορά ≥0,5 και διάστημα 95% πάνω από 0, και με διόρθωση beta): αν τα μπλοκαρισμένα πήγαν καλύτερα, συζήτηση για χαλάρωση του φίλτρου στα short (fundamental_filter.py, με το Claude, μετά από περίοδο μέτρησης)· αλλιώς το φίλτρο μένει. Απόφαση του ιδιοκτήτη"
     }
   ]
 }

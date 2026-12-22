@@ -116,6 +116,26 @@ class LedgerTests(unittest.TestCase):
             check = next(c for c in evaluation["control_team"] if c["check"] == "fundamental_filter")
             self.assertEqual(check["other"]["known"], 0)
 
+    def test_the_filter_is_compared_with_what_it_let_through_in_the_same_cell(self):
+        # Periklis review 2026-12-12: blocked shorts against the passed shorts of the same agent/playbook/direction,
+        # never against every shadow candidate (longs and the other trader included)
+        def rec(kind, ticker, direction, tag, agent="periklis", playbook="momentum_12_1", day="2026-12-01"):
+            return {"record_id": f"{kind}{ticker}", "kind": kind, "agent": agent, "playbook": playbook,
+                    "direction": direction, "ticker": ticker, "session_date": day,
+                    "categories": {"fundamental_filter": tag}}
+        blocked = [rec("filter_blocked", "AAA", "short", "blocked")]
+        records = blocked + [
+            rec("shadow_candidate", "BBB", "short", "pass"),
+            rec("shadow_candidate", "CCC", "long", "pass"),                              # other direction
+            rec("shadow_candidate", "DDD", "short", "pass", agent="yankos"),             # other trader
+            rec("shadow_candidate", "EEE", "short", "pass", playbook="gap_fade"),         # other playbook
+            rec("shadow_candidate", "FFF", "short", "unknown"),                          # unknown tag: neither
+            rec("shadow_candidate", "GGG", "short", None),                               # no tag: neither
+            rec("shadow_candidate", "JJJ", "short", "pass", day="2026-12-02"),           # other session (P3)
+            rec("trade", "HHH", "short", "pass")]                                        # measured otherwise
+        self.assertEqual([r["ticker"] for r in pl.filter_counterparts(blocked, records)], ["BBB"])
+        self.assertEqual(pl.filter_counterparts([], records), [])
+
     def test_a_complete_record_is_never_rewritten_and_an_incomplete_one_is_completed(self):
         with tempfile.TemporaryDirectory() as folder, closing(ledger.connect(Path(folder) / "l.db")) as conn:
             base = {"record_id": "ptr_1", "session_date": "2026-10-15", "kind": "trade", "complete": False}

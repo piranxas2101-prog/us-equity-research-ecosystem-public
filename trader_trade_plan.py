@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter
 from typing import Any
 
@@ -66,7 +67,12 @@ def suggested_notional(row: dict[str, Any], policy: dict[str, Any]) -> tuple[flo
     risk_factor = to_float((policy.get("risk_multipliers") or {}).get(risk), 0.0)
     direction_factor = to_float((policy.get("direction_multipliers") or {}).get(direction), 0.0)
     raw = to_float(policy["base_notional_usd"]) * score_factor * confidence_factor * risk_factor * direction_factor
-    notional = clamp(raw, to_float(policy["min_notional_usd"]), to_float(policy["max_notional_usd"]))
+    # A factor of 0 (High or Unknown risk, a flat direction) means no position: the clamp used to lift it to
+    # min_notional_usd (Periklis review 2026-12-12, E2). Only used when notional_source is "agent_suggestion"; Koulis
+    # sizes with the session's fixed notional by default, and Thymios refuses a notional that is not positive.
+    # Note (E3): the risk tier counts twice here - confidence_multipliers is keyed by the risk tier (trader_confidence
+    # .sizing_label) and risk_multipliers by the same risk level; changing the multipliers is the owner's decision.
+    notional = 0.0 if raw <= 0 else clamp(raw, to_float(policy["min_notional_usd"]), to_float(policy["max_notional_usd"]))
     return round(notional, 2), {
         "score_factor": round(score_factor, 4),
         "confidence_factor": round(confidence_factor, 4),
@@ -87,17 +93,27 @@ def build_trade_plan(
     estimates: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     notional, factors = suggested_notional(row, policy)
-    atr_pct = max(0.0, to_float(row.get("atr_14_pct"))) / 100.0
-    stop_pct = clamp(
-        atr_pct * to_float(policy["stop_atr_multiple"], 1.0),
-        to_float(policy["min_stop_pct"]),
-        to_float(policy["max_stop_pct"]),
-    )
-    take_profit_pct = clamp(
-        stop_pct * to_float(policy["reward_to_risk"], 1.5),
-        to_float(policy["min_take_profit_pct"]),
-        to_float(policy["max_take_profit_pct"]),
-    )
+    # An unknown ATR gives no plan limits (Periklis review 2026-12-12, E4): before, it read as 0 and gave the tightest
+    # stop (min_stop_pct) as if the stock were calm. With None the monitors and the ledger fall back to the session's
+    # own stop / take-profit (``limits_source`` "session_default"), as for a signal without a plan.
+    # On its own this LOOSENS that position's stop (the session's 3% instead of min_stop_pct's 1.25%; code review
+    # 2026-12-13, P2): it is meant to merge after claude/yankos-after-p1, whose Koulis block sends no order on an
+    # unknown ATR. ``atr_known`` says which case a plan is, for Koulis and the ledger.
+    atr_raw = to_float(row.get("atr_14_pct"), float("nan"))
+    atr_known = math.isfinite(atr_raw) and atr_raw > 0
+    stop_pct: float | None = None
+    take_profit_pct: float | None = None
+    if atr_known:
+        stop_pct = clamp(
+            atr_raw / 100.0 * to_float(policy["stop_atr_multiple"], 1.0),
+            to_float(policy["min_stop_pct"]),
+            to_float(policy["max_stop_pct"]),
+        )
+        take_profit_pct = clamp(
+            stop_pct * to_float(policy["reward_to_risk"], 1.5),
+            to_float(policy["min_take_profit_pct"]),
+            to_float(policy["max_take_profit_pct"]),
+        )
     rationale = row.get("rationale") if isinstance(row.get("rationale"), list) else [str(row.get("rationale") or "")]
     direction = str(row.get("trade_direction") or "flat").lower()
     immutable = {
@@ -115,8 +131,10 @@ def build_trade_plan(
         "suggested_notional_usd": notional,
         "sizing_factors": factors,
         "sizing_policy_sha256": digest(policy),
-        "stop_loss_pct": round(stop_pct, 6),
-        "take_profit_pct": round(take_profit_pct, 6),
+        "stop_loss_pct": None if stop_pct is None else round(stop_pct, 6),
+        "take_profit_pct": None if take_profit_pct is None else round(take_profit_pct, 6),
+        "limits_basis": "atr" if atr_known else "unknown_atr_session_default",
+        "atr_known": atr_known,
         "holding_period_rule": str(policy["holding_period_rule"]),
         "same_day_flatten_cutoff_eastern": str(policy.get("same_day_flatten_cutoff_eastern") or "15:55"),
         "entry_confirmation": list(playbook.get("entry_confirmation", [])),

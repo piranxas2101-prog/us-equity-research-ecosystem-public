@@ -179,5 +179,16 @@ class MiltosCalendarBranchMarkerTests(unittest.TestCase):
             "file": "jarvis_checks.json", "path": "merged_branches", "contains": "claude/miltos-calendar-after-p1"}}
         self.assertTrue(jarvis_checks.is_done(check, root=ROOT))
 
+
+class MergedBranchMarkerTests(unittest.TestCase):
+    def test_the_periklis_branch_marks_itself_merged_for_its_reminder(self):
+        # Periklis review 2026-12-12: the reminder on main (done_when merged_branches) stops once this branch is in
+        import jarvis_checks
+        check = {"id": "periklis_review_merge", "done_when": {
+            "file": "jarvis_checks.json", "path": "merged_branches", "contains": "claude/periklis-review-after-p1"}}
+        self.assertTrue(jarvis_checks.is_done(check, root=ROOT))
+        self.assertTrue(load_registry(ROOT / "jarvis_checks.json"))
+
+
 if __name__ == "__main__":
     unittest.main()

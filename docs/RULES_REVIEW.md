@@ -1610,7 +1610,8 @@ sections 25-36 had not covered, on the paper ledger 2026-10-15..12-11, beta-adju
   the merge joins the two lines.
 - An unknown ATR is not 0: `trader_trade_plan` writes `atr_known`, and Koulis blocks a plan with `atr_known` false
   (`trade_plan_atr_unknown`, a stricter risk limit). The plan keeps its floor stop so the shadows still run; a plan
-  from before the field is judged as before. Six ideas so far, no trade.
+  from before the field is judged as before. Six ideas so far, no trade. The block also applies to Periklis: both
+  traders build their plans with `trader_trade_plan.build_trade_plan` (code review 2026-12-13).
 - Yankos's rationale says "filing freshness unknown" instead of "missing" when the flag is absent (the score is
   unchanged), and his report's method note names the daily strategies.
 - `yankos_playbooks.json` → `paper_sizing_policy._why`: the policy is a suggestion nobody reads; keep the fixed size.
@@ -1795,3 +1796,35 @@ position), but worse so far on the 440 running ones (-5.5% against -4.6%).
 
 Tests: `tests/test_jarvis_learning.py`, `tests/test_sector_evidence_sec.py`, `tests/test_ordering_shadows.py`,
 `tests/test_koulis_limits_shadow.py`, `tests/test_period_experiments.py`, `tests/test_jarvis_decisions.py`.
+
+## 42. Owner's decision, 2026-12-12: the Periklis review's fixes, for after P1
+
+("ωραια καντα για μετα το p1", on `docs/agent_reviews/2026-12-12/periklis.md`.) Branch `claude/periklis-review-after-p1`, merged after P1 ends (2026-12-18) with Claude. `trader_trade_plan.py`, `catalyst_trade_lens.py` and `trader_confidence.py` are in the release manifest. No threshold, multiplier or filter rule changes. One order-path effect: an unknown ATR's stop (below). Numbered 39 because sections 37 and 38 reached `main` first.
+
+- **The filter's control check (E1).** `paper_learning` compared the shorts the fundamental filter blocked with every shadow candidate, longs and the other trader included. It now compares them with the shadow candidates tagged `fundamental_filter=pass` of the same agent, playbook and direction (`filter_counterparts`).
+- **The filter on shorts, pre-registered (R4): `filter_shadow.py`.**
+  - Sample: blocked against passed, in the same cell, on the week hold (`week/fixed`), in excess over SPY and beta-adjusted. Per session, the cells' differences are weighted by blocked records.
+  - Only sessions from 2026-12-21 are judged.
+  - Test: >= 30 blocked on >= 10 sessions, mean >= 0.5 and a 95% interval resampling whole sessions above 0, on both yardsticks. Deadline 2027-06-30. The first final verdict is locked.
+  - Jarvis check `fundamental_filter_shorts` raises every final verdict.
+  - The long rule (Yankos's `avoid`) is shown as information only.
+  - In sample (2026-10-15..12-11, not judged): +1.59 [-0.18, +3.48] over SPY, +1.73 [-0.09, +3.67] beta-adjusted, 102 blocked on 13 sessions.
+  - Loosening the filter stays the owner's call.
+- **Unknown stays unknown.**
+  - `catalyst_trade_lens.py` (E5): a missing catalyst score or evidence gives no adjustment and is listed in `unknown_inputs`. Before, a missing score read as 0 and missing evidence as 0.5. Every current row carries the three fields, so no current score moves.
+  - `trader_trade_plan.py` (E4): an unknown ATR gives no plan stop or take-profit (`limits_basis` `unknown_atr_session_default`, `atr_known` false), so the monitors use the session's own. Before, it read as 0 and gave the tightest stop. **On its own this loosens that position's stop** (the session's 3% instead of 1.25%; code review 2026-12-13). Merge order: `claude/yankos-after-p1` first. Its Koulis block (`trade_plan_atr_unknown`, reading `atr_known` false) sends no order on an unknown ATR, so the looser stop is never reached. Keep that block live in the merge.
+- **Sizing (E2, E3).** A zero factor (High or Unknown risk, flat) now sizes no position, instead of being clamped up to `min_notional_usd`. Koulis already refuses a zero notional. The risk tier counting twice is noted in the code; the multipliers are unchanged. All of this is used only with `notional_source` `agent_suggestion`, which is off.
+- **`risk_tier` (E6).** Documented as the trader's old label, not the company's risk: "High" on a candidate means risk Low. Not renamed.
+
+**E7, the long's 0.35 margin (measured 2026-12-13, no change).** A long candidate needs its score at least 0.35 above the short score; a short only needs to be above the long one. Read on every Periklis signal stored in `data/market_intel.db` (`strategy_signals`, 87 nights 2026-06-13..12-13, 249,023 tradable rows): no row had a long score >= 7.2 within 0.35 of its short score, and none had both scores above their candidate lines. When either score reaches the line, the other is at least 2.21 points lower (1st percentile 3.32). The asymmetry has never decided anything, so it stays as it is.
+
+**E3, the risk counted twice in sizing (owner 2026-12-13: "Να μείνει όπως είναι").** No change while orders use the session's fixed notional (`notional_source` default). The double count is noted in `trader_trade_plan.suggested_notional`, to be fixed before agent sizing is ever turned on.
+
+**Code review 2026-12-13 (fixed on the branch before anything is judged).**
+- `filter_shadow.py`: the interval is a circular block bootstrap of the sessions, in blocks of 5. Neighbouring sessions' week holds overlap, so resampling single sessions gave too narrow an interval: a risk of a false pass in a test that would loosen a filter (P1).
+- `filter_shadow.py`: a session counts only once every record of it has its week hold stored, so no verdict locks on pending holds. After 30 days a hold that never came (no bars) is left out (P5).
+- `paper_learning.filter_counterparts`: the passed candidates are taken from the same sessions as the blocked ones, not from any session of the cell (P3).
+- `trader_trade_plan.py`: `atr_known` in every plan, and the text above corrected (P2).
+- In-sample reading again (not judged; 2026-10-15..12-11, 102 blocked on 13 sessions): the means are unchanged, because `filter_shadow` already paired each session's cells. With blocks of 5 the intervals are +1.59 [+0.01, +3.55] over SPY and +1.73 [+0.05, +3.76] beta-adjusted. With 13 sessions there are only about three blocks, so the block interval is not wider here; it matters once the judged sessions are many.
+
+Tests: `tests/test_paper_learning.py`, `tests/test_filter_shadow.py`, `tests/test_run_contracts.py`, `tests/test_trader_trade_plan.py`.

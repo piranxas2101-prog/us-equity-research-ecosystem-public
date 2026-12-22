@@ -88,7 +88,13 @@ def shadow_confidence(agent: str, playbook: str, direction: str, record: dict[st
 
 
 def label_fields(agent: str, playbook: str, direction: str, risk_tier: str) -> dict[str, Any]:
-    """The confidence-related fields of a trader signal."""
+    """The confidence-related fields of a trader signal.
+
+    Read ``risk_tier`` with care (Periklis review 2026-12-12, E6): it is the trader's old label, not the company's risk
+    level. A candidate is "High" when the company's risk is Low and "Medium" when it is Medium; every watch is
+    "Medium" and every reject "Low", whatever the risk. The company's risk level is ``risk_level``. The ledger tag
+    ``risk_tier`` carries the same label, so a lesson written on it (e.g. "avoid risk_tier=High") would read inverted.
+    """
     return {"confidence": PENDING, "risk_tier": risk_tier,
             "confidence_shadow": shadow_confidence(agent, playbook, direction)}
 

@@ -50,6 +50,8 @@ PRODUCERS: dict[str, list[str]] = {
     "agent_reviews": ["agent_reviews.py"],
     # owner 2026-12-11 (RULES_REVIEW section 33): the week exit setup_gone without the "extended" rejects (read-only)
     "setup_gone_shadow": ["setup_gone_shadow.py"],
+    # Periklis review 2026-12-12 (owner's yes): the fundamental filter's blocked shorts against the passed ones (read-only)
+    "filter_shadow": ["filter_shadow.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

@@ -47,6 +47,30 @@ class TraderTradePlanTests(unittest.TestCase):
         basis = {key: value for key, value in plan.items() if key not in {"trade_plan_sha256", "execution_authority"}}
         self.assertEqual(plan["trade_plan_sha256"], trader_trade_plan.digest(basis))
 
+    def test_unknown_atr_gives_no_plan_limits_not_the_tightest_stop(self) -> None:
+        # Periklis review 2026-12-12 (E4): unknown ATR read as 0 gave min_stop_pct; now the session default applies
+        self.assertEqual((self.plan()["limits_basis"], self.plan()["atr_known"]), ("atr", True))
+        for atr in (None, "n/a", float("nan"), 0, -1):
+            self.row["atr_14_pct"] = atr
+            plan = self.plan()
+            self.assertIsNone(plan["stop_loss_pct"])
+            self.assertIsNone(plan["take_profit_pct"])
+            self.assertEqual(plan["limits_basis"], "unknown_atr_session_default")
+            self.assertIs(plan["atr_known"], False)  # what claude/yankos-after-p1's Koulis block reads (P2)
+            basis = {k: v for k, v in plan.items() if k not in {"trade_plan_sha256", "execution_authority"}}
+            self.assertEqual(plan["trade_plan_sha256"], trader_trade_plan.digest(basis))
+
+    def test_a_zero_factor_sizes_no_position_instead_of_the_minimum(self) -> None:
+        # Periklis review 2026-12-12 (E2): High risk (factor 0) was clamped up to min_notional_usd
+        policy = self.config["paper_sizing_policy"]
+        for change in ({"risk_level": "High"}, {"risk_level": None}, {"trade_direction": "flat"}):
+            notional, _ = trader_trade_plan.suggested_notional({**self.row, **change}, policy)
+            self.assertEqual(notional, 0.0)
+        small = {**policy, "base_notional_usd": policy["min_notional_usd"]}
+        notional, _ = trader_trade_plan.suggested_notional({**self.row, "signal_score": 0.0, "risk_level": "Medium",
+                                                            "confidence": "Low"}, small)
+        self.assertEqual(notional, float(policy["min_notional_usd"]))  # a small known size is still clamped up
+
     def test_koulis_preserves_agent_notional_and_thymios_detects_tampering(self) -> None:
         row = {**self.row, "paper_trade_plan": self.plan()}
         strategy = {"run_id": "run_test", "agent_name": "yankos", "results": [row]}

@@ -482,7 +482,8 @@ def support_bounce_swing(playbook: dict[str, Any], row: dict[str, Any]) -> dict[
         rationale.append("Fresh primary filing data is available.")
     else:
         score -= 1.0
-        rationale.append("Fresh filing support is missing.")
+        rationale.append("Fresh filing support is missing." if fresh_primary_data is False
+                         else "Filing freshness unknown: scored like missing, never fresh.")
 
     if timing == "near_lows_reversal":
         score += 1.5
@@ -717,7 +718,8 @@ def controlled_breakout_swing(playbook: dict[str, Any], row: dict[str, Any]) -> 
         rationale.append("Fresh primary filing data is available.")
     else:
         score -= 0.9
-        rationale.append("Fresh filing support is missing.")
+        rationale.append("Fresh filing support is missing." if fresh_primary_data is False
+                         else "Filing freshness unknown: scored like missing, never fresh.")
 
     if timing == "pre_run_watch":
         score += 1.7
@@ -1071,7 +1073,7 @@ def render_md(
         for row in sorted(candidates, key=lambda item: item["signal_score"], reverse=True)[:20]:
             lines.append(format_row(row))
     else:
-        lines.append("- No high-confidence support-bounce swing candidates.")
+        lines.append("- No candidates in this run.")
 
     lines.extend(["", "## Watch Queue", ""])
     watch_rows = [row for row in rows if row.get("signal_verdict") == "watch"]
@@ -1091,7 +1093,8 @@ def render_md(
             "## Method Note",
             "",
             "- Yankos is a rule-based strategy agent using approved institutional sources only.",
-            "- Active house playbooks: support bounce and controlled breakout, now evaluated as directional trader setups.",
+            "- House playbooks: support bounce and controlled breakout, plus the daily-bar strategies of the library "
+            "(strategy_signals.py), each evaluated as a directional trader setup.",
             "- Yankos can now express long or short bias when the technical structure clearly leans that way.",
             "- Yankos consumes the frozen same-run fundamental thesis and cannot modify it.",
             "- His output adds a separate technical plan; only execution-eligible rows may reach the controlled paper-trading layer.",

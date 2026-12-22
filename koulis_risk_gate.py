@@ -251,6 +251,10 @@ def candidate_rows(
             reason = "trade_plan_authority_violation"
         elif trade_plan is not None and str(trade_plan.get("portfolio_status_required") or "") != "active":
             reason = "trade_plan_not_active_specialization"
+        elif trade_plan is not None and trade_plan.get("atr_known") is False:
+            # owner 2026-12-12 (RULES_REVIEW section 37): an unknown ATR left the plan on its floor stop - unknown is
+            # never 0, so no order (a plan from before the field carries no flag and is judged as before)
+            reason = "trade_plan_atr_unknown"
         elif f"{playbook}:{direction}" in shadow_only:
             # owner's choice 3 for T5 (2026-10-26): worse than a random entry within days - recorded, never placed
             reason = "shadow_only_strategy"

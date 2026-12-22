@@ -387,6 +387,22 @@ def _compare(name: str, other: list[dict[str, Any]], traded: list[dict[str, Any]
             "the traded side did better" if gap is not None and gap <= -MARGIN_PCT else "no clear difference"}
 
 
+def filter_counterparts(blocked: list[dict[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The shadow candidates the fundamental filter let through (tag ``pass``) in the cells it blocked in: the same
+    agent, playbook and direction, in the same sessions (Periklis review 2026-12-12; the session added by the code review
+    of 2026-12-13, P3, so both sides share the same market days). Shadow candidates only, so both sides are measured the
+    same way (the session's simulated trade); a record whose tag is missing or unknown is in neither group."""
+    cells = {(r.get("session_date"), r.get("agent"), r.get("playbook"), r.get("direction")) for r in blocked}
+    out: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for r in records:
+        if r.get("kind") != "shadow_candidate" or (r.get("categories") or {}).get("fundamental_filter") != "pass":
+            continue
+        cell = (r.get("session_date"), r.get("agent"), r.get("playbook"), r.get("direction"))
+        if cell in cells:
+            out.setdefault((r.get("ticker"), *cell), r)
+    return list(out.values())
+
+
 def simulation_fidelity(trades: list[dict[str, Any]]) -> dict[str, Any]:
     """How close the replay comes to what really happened, on the trades both exist for (trust in the simulation)."""
     pairs = [(t["result_pct"], t["simulation"]["result_pct"]) for t in trades
@@ -423,8 +439,9 @@ def evaluate(records: list[dict[str, Any]], *, lab: dict[str, Any] | None = None
     control = [
         _compare("preopen_check", by_kind["preopen_demoted"], signals,
                  "Τα candidates που κατέβασε ο έλεγχος πριν το άνοιγμα πήγαν χειρότερα από όσα κράτησε;"),
-        # owner 2026-11-16: the fundamental filter against the candidates it let through
-        _compare("fundamental_filter", by_kind["filter_blocked"], signals,
+        # owner 2026-11-16: the fundamental filter against the candidates it let through - of the same trader, playbook
+        # and direction (Periklis review 2026-12-12: it was compared with every shadow candidate, longs included)
+        _compare("fundamental_filter", by_kind["filter_blocked"], filter_counterparts(by_kind["filter_blocked"], records),
                  "Τα candidates που έκοψε το θεμελιώδες φίλτρο πήγαν χειρότερα από όσα άφησε;"),
         _compare("koulis", by_kind["koulis_left_out"], trades,
                  "Όσα άφησε έξω ο Koulis (όρια χαρτοφυλακίου) πήγαν χειρότερα από όσα ενέκρινε;"),

@@ -12,6 +12,7 @@
   "catalog_file": "playbook_catalog_v2.json",
   "portfolio_policy": "Evaluate the full catalog for perspective breadth; only specialized active playbooks can create executable candidates.",
   "paper_sizing_policy": {
+    "_why": "A suggestion only: Koulis sizes every order at the fixed default (notional_source default, 250 USD) and reads none of this. Both the confidence and the risk multipliers come from the company risk tier (counted twice), and every candidate so far is Low risk. The signal score did not order results inside any strategy (RULES_REVIEW section 37, owner 2026-12-12): keep the fixed size.",
     "schema": "ecosystem.trader_sizing_policy.v1",
     "base_notional_usd": 500.0,
     "min_notional_usd": 100.0,

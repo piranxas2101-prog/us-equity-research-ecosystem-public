@@ -95,6 +95,38 @@ class PassTests(unittest.TestCase):
         self.assertFalse(rec["report_written"])
         self.assertEqual(self.report(D).read_text(encoding="utf-8"), before)
 
+    def latest_days(self) -> tuple[str, str]:
+        folder = self.root / "output" / "jarvis"
+        heading = (folder / "report_latest.md").read_text(encoding="utf-8").splitlines()[0]
+        return json.loads((folder / "report_latest.json").read_text(encoding="utf-8"))["day"], heading.split()[-1]
+
+    def test_a_late_pass_for_an_older_day_does_not_replace_the_latest_report(self):
+        # 2026-12-22 00:06: the late pass for Sunday 20/12 took the place of Monday's report in report_latest
+        monday, sunday = date(2026, 12, 21), date(2026, 12, 20)
+        jarvis.run_pass("after-session", root=self.root, today=monday, python="py")
+        rec = jarvis.run_pass("after-nightly", root=self.root, today=sunday, python="py")
+        self.assertTrue(rec["report_written"])
+        self.assertTrue(self.report(sunday).exists())  # its own day's report is still written
+        self.assertEqual(self.latest_days(), ("2026-12-21", "2026-12-21"))
+
+    def test_the_latest_report_follows_the_newer_day_and_a_repeat_of_the_same_day(self):
+        jarvis.run_pass("after-nightly", root=self.root, today=date(2026, 12, 20), python="py")
+        jarvis.run_pass("after-session", root=self.root, today=date(2026, 12, 21), python="py")
+        self.assertEqual(self.latest_days(), ("2026-12-21", "2026-12-21"))
+        latest = self.root / "output" / "jarvis" / "report_latest.md"
+        latest.write_text("old", encoding="utf-8")
+        jarvis.run_pass("after-session", root=self.root, today=date(2026, 12, 21), python="py")
+        self.assertNotEqual(latest.read_text(encoding="utf-8"), "old")
+
+    def test_an_unreadable_latest_report_is_replaced(self):
+        for broken in ("{not json", "[]", "{}", json.dumps({"day": "unknown"})):
+            with self.subTest(broken=broken):
+                folder = self.root / "output" / "jarvis"
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "report_latest.json").write_text(broken, encoding="utf-8")
+                jarvis.run_pass("after-session", root=self.root, today=D, python="py")
+                self.assertEqual(self.latest_days(), (D.isoformat(), D.isoformat()))
+
     def test_missed_session_pass_is_written_by_the_nightly(self):
         rec = jarvis.run_pass("after-nightly", root=self.root, today=D, python="py")
         self.assertTrue(rec["report_written"])

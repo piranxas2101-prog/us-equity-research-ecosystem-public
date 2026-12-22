@@ -485,14 +485,27 @@ def _chat_budget() -> int:
         return 1800
 
 
+def _latest_report_is_newer(folder: Path, day: str) -> bool:
+    """Whether report_latest already holds a later day: a late pass for an older day (2026-12-22 00:06 wrote Sunday's
+    report after Monday's) must not take its place. A file without a readable day is replaced."""
+    latest = jarvis_health.read_json(folder / "report_latest.json")
+    try:
+        return date.fromisoformat(latest["day"]) > date.fromisoformat(day)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _write_report(root: Path, record: dict[str, Any]) -> dict[str, Any]:
     markdown, data = jarvis_report.render(record)
     folder = root / "output" / "jarvis"
     folder.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, ensure_ascii=False, indent=2, default=str)
-    for name, text in ((f"report_{record['day']}.md", markdown), (f"report_{record['day']}.json", payload),
-                       ("report_latest.md", markdown), ("report_latest.json", payload)):
-        (folder / name).write_text(text, encoding="utf-8")
+    names = [f"report_{record['day']}"]
+    if not _latest_report_is_newer(folder, record["day"]):
+        names.append("report_latest")
+    for name in names:
+        (folder / f"{name}.md").write_text(markdown, encoding="utf-8")
+        (folder / f"{name}.json").write_text(payload, encoding="utf-8")
     return data
 
 

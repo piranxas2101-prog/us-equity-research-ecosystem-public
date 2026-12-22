@@ -326,3 +326,97 @@ class KoulisRejectionBranchTests(unittest.TestCase):
                             preflight={**clean_preflight(), "block_trader_run": True})
         self.assertEqual((payload["gate_status"], payload["gate_reason"], payload["approved_count"],
                           payload["completion_status"]), ("blocked", "alpaca_preflight_blocked", 0, "blocked"))
+
+
+class StrategyOrderCapTests(unittest.TestCase):
+    """Owner 2026-12-11 (RULES_REVIEW section 35): at most 2 new early_accumulation_swing orders a session from P2,
+    even with the order limits at "none"; no other strategy is capped."""
+
+    def gate(self, rows: list[dict], *, caps: dict | None, max_per_strategy: int = 0) -> dict:
+        return koulis_risk_gate.build_gate(
+            [("yankos", strategy("yankos", [])), ("periklis", strategy("periklis", rows))],
+            clean_preflight(), run_id="run_test", min_score=7.0,
+            max_total_orders=koulis_risk_gate.NO_LIMIT_ORDERS, notional_per_trade=250.0,
+            max_total_notional=koulis_risk_gate.NO_LIMIT_NOTIONAL, max_short_orders=koulis_risk_gate.NO_LIMIT_ORDERS,
+            max_per_strategy=max_per_strategy, strategy_caps=caps)
+
+    @staticmethod
+    def rows() -> list[dict]:
+        early = [signal("periklis", f"E{i}", "long", 9.0 - 0.2 * i, "early_accumulation_swing") for i in range(4)]
+        pre = [signal("periklis", f"P{i}", "long", 9.0 - 0.2 * i, "pre_run_breakout_confirmation") for i in range(4)]
+        return early + pre
+
+    def test_strategy_order_cap_keeps_the_two_best_early_accumulation_with_no_global_limit(self) -> None:
+        payload = self.gate(self.rows(), caps={"early_accumulation_swing": 2})
+        approved = {item["ticker"] for item in payload["approved_intents"]}
+        self.assertEqual({t for t in approved if t.startswith("E")}, {"E0", "E1"})
+        self.assertEqual({t for t in approved if t.startswith("P")}, {"P0", "P1", "P2", "P3"})
+        reasons = {item["ticker"]: item["block_reason"] for item in payload["blocked_intents"]}
+        self.assertEqual(reasons, {"E2": "portfolio_strategy_limit", "E3": "portfolio_strategy_limit"})
+        self.assertEqual(payload["portfolio_limits"]["strategy_order_caps"], {"early_accumulation_swing": 2})
+        validate_intent_payload(payload)
+
+    def test_without_caps_nothing_changes(self) -> None:
+        payload = self.gate(self.rows(), caps=None)
+        self.assertEqual(payload["approved_count"], 8)
+        self.assertEqual(payload["portfolio_limits"]["strategy_order_caps"], {})
+
+    def test_a_strategy_without_a_cap_or_with_an_unknown_name_is_not_capped(self) -> None:
+        rows = [signal("periklis", f"U{i}", "long", 9.0 - 0.2 * i, "some_unknown_playbook") for i in range(4)]
+        rows += [signal("periklis", f"E{i}", "long", 9.0 - 0.2 * i, "early_accumulation_swing") for i in range(3)]
+        payload = self.gate(rows, caps={"early_accumulation_swing": 2, "not_a_strategy_today": 1})
+        approved = {item["ticker"] for item in payload["approved_intents"]}
+        self.assertEqual({t for t in approved if t.startswith("U")}, {"U0", "U1", "U2", "U3"})
+        self.assertEqual({t for t in approved if t.startswith("E")}, {"E0", "E1"})
+
+    def test_the_cap_counts_both_traders_together(self) -> None:
+        # code review 2026-12-11, owner's yes: "at most 2 a session" is for the strategy, and both traders have it
+        yankos = [signal("yankos", f"Y{i}", "long", 9.1 - 0.2 * i, "early_accumulation_swing") for i in range(2)]
+        periklis = [signal("periklis", f"E{i}", "long", 9.0 - 0.2 * i, "early_accumulation_swing") for i in range(2)]
+        payload = koulis_risk_gate.build_gate(
+            [("yankos", strategy("yankos", yankos)), ("periklis", strategy("periklis", periklis))],
+            clean_preflight(), run_id="run_test", min_score=7.0,
+            max_total_orders=koulis_risk_gate.NO_LIMIT_ORDERS, notional_per_trade=250.0,
+            max_total_notional=koulis_risk_gate.NO_LIMIT_NOTIONAL, max_short_orders=koulis_risk_gate.NO_LIMIT_ORDERS,
+            max_per_strategy=0, strategy_caps={"early_accumulation_swing": 2})
+        self.assertEqual(payload["approved_count"], 2)
+        self.assertEqual({item["block_reason"] for item in payload["blocked_intents"]}, {"portfolio_strategy_limit"})
+
+    def test_an_invalid_cap_blocks_its_strategy_and_is_listed(self) -> None:
+        payload = koulis_risk_gate.build_gate(
+            [("yankos", strategy("yankos", [])), ("periklis", strategy("periklis", self.rows()))],
+            clean_preflight(), run_id="run_test", min_score=7.0,
+            max_total_orders=koulis_risk_gate.NO_LIMIT_ORDERS, notional_per_trade=250.0,
+            max_total_notional=koulis_risk_gate.NO_LIMIT_NOTIONAL, max_short_orders=koulis_risk_gate.NO_LIMIT_ORDERS,
+            max_per_strategy=0, strategy_caps={"early_accumulation_swing": 0},
+            strategy_caps_invalid={"early_accumulation_swing": "'2'"})
+        approved = {item["ticker"] for item in payload["approved_intents"]}
+        self.assertFalse({t for t in approved if t.startswith("E")})
+        self.assertEqual(len(approved), 4)
+        self.assertEqual(payload["portfolio_limits"]["strategy_order_caps_invalid"], {"early_accumulation_swing": "'2'"})
+        validate_intent_payload(payload)
+
+    def test_strategy_order_cap_and_global_limit_the_stricter_wins(self) -> None:
+        payload = self.gate(self.rows(), caps={"early_accumulation_swing": 2}, max_per_strategy=1)
+        approved = [item["ticker"] for item in payload["approved_intents"]]
+        self.assertEqual(sorted(approved), ["E0", "P0"])
+
+    def test_strategy_order_caps_reader(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "scanner_config.json"
+            config.write_text(json.dumps({"paper_session": {"strategy_order_caps": {
+                "a": 2, "b": 0, "c": -1, "d": True, "e": "2", "f": 1.5}}}), encoding="utf-8")
+            # code review 2026-12-11, owner's yes: a cap present but not a positive whole number blocks its strategy
+            # (cap 0) and is listed, never silently ignored
+            self.assertEqual(koulis_risk_gate.strategy_order_caps(config),
+                             {"a": 2, "b": 0, "c": 0, "d": 0, "e": 0, "f": 0})
+            self.assertEqual(koulis_risk_gate.invalid_strategy_order_caps(config),
+                             {"b": "0", "c": "-1", "d": "True", "e": "'2'", "f": "1.5"})
+            config.write_text(json.dumps({"paper_session": {}}), encoding="utf-8")
+            self.assertEqual(koulis_risk_gate.strategy_order_caps(config), {})
+            config.write_text("{not json", encoding="utf-8")
+            self.assertEqual(koulis_risk_gate.strategy_order_caps(config), {})
+            self.assertEqual(koulis_risk_gate.strategy_order_caps(Path(tmp) / "missing.json"), {})
+
+    def test_scanner_config_caps_early_accumulation_at_two(self) -> None:
+        self.assertEqual(koulis_risk_gate.strategy_order_caps(), {"early_accumulation_swing": 2})

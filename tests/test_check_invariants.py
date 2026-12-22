@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -147,16 +148,21 @@ class ReleaseFreezeTests(unittest.TestCase):
 
     def test_inside_the_period_a_release_file_warns_outside_it_nothing(self):
         files = ci.parse_diff(diff_for("koulis_risk_gate.py", "x = 1") + diff_for("jarvis.py", "y = 2"))
-        inside = ci.release_findings(files, ROOT, "2026-12-01")
+        # the manifest's own period (P2 since 2026-12-21, owner 2026-12-10): inside it warns, before and after nothing
+        from datetime import date, timedelta
+        period = json.loads((ROOT / "release_manifest.json").read_text(encoding="utf-8"))["period"]
+        start, end = date.fromisoformat(period["start"]), date.fromisoformat(period["end"])
+        inside = ci.release_findings(files, ROOT, (start + timedelta(days=3)).isoformat())
         self.assertEqual([(f.level, f.rule) for f in inside], [("WARN", "release-freeze")])
         self.assertIn("koulis_risk_gate.py", inside[0].message)
         self.assertNotIn("jarvis.py", inside[0].message)
-        self.assertEqual(ci.release_findings(files, ROOT, "2026-11-20"), [])
-        self.assertEqual(ci.release_findings(files, ROOT, "2026-12-19"), [])
+        self.assertEqual(ci.release_findings(files, ROOT, (start - timedelta(days=1)).isoformat()), [])
+        self.assertEqual(ci.release_findings(files, ROOT, (end + timedelta(days=1)).isoformat()), [])
 
     def test_research_changes_are_free(self):
         files = ci.parse_diff(diff_for("giannis_rule_based_from_shortlist.py", "x = 1"))
-        self.assertEqual(ci.release_findings(files, ROOT, "2026-12-01"), [])
+        start = json.loads((ROOT / "release_manifest.json").read_text(encoding="utf-8"))["period"]["start"]
+        self.assertEqual(ci.release_findings(files, ROOT, start), [])
 
     def test_no_manifest_no_finding(self):
         with tempfile.TemporaryDirectory() as tmp:

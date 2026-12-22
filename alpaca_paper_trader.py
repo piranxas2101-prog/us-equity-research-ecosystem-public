@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from primary_data_freshness import primary_data_fresh
 from thymios_order_intent import intents_for_agent, load_approved_intents
 from common import load_json
+import holding_horizon
 
 
 PAPER_BASE_URL = "https://paper-api.alpaca.markets"
@@ -33,6 +34,53 @@ TERMINAL_ORDER_STATUSES = {
     "stopped",
     "done_for_day",
 }
+
+
+# Owner 2026-12-11 (RULES_REVIEW section 33, from period P2): the swing longs (paper_session.swing_long_playbooks)
+# enter at the session's first cycle instead of waiting for Miltos's 15-minute confirmation, which cost them the move
+# from the open (controlled_breakout: +1.46% above the open, -2.04 points a trade; early_accumulation -1.30
+# [-2.18, -0.43]). Only the exact value "open" of paper_session.swing_long_entry does it; anything else keeps Miltos.
+SWING_LONG_ENTRY_REASON = "swing long: entry at the open (owner 2026-12-11, RULES_REVIEW section 33)"
+
+
+def swing_long_entry_mode(config: Path = holding_horizon.CONFIG) -> str:
+    """``"open"`` only for the exact switch value; a missing or unreadable setting keeps Miltos (``"miltos"``)."""
+    try:
+        value = (json.loads(config.read_text(encoding="utf-8-sig")).get("paper_session") or {}).get(
+            "swing_long_entry")
+    except (OSError, ValueError, AttributeError):
+        value = None
+    return "open" if value == "open" else "miltos"
+
+
+def market_move_at_open() -> float | None:
+    """SPY's move today in ATR units against yesterday's close, as Miltos reads it (read-only market data); None when
+    it cannot be read: an unknown market blocks nothing, as in Miltos."""
+    import miltos_entry_stalker
+
+    try:
+        return miltos_entry_stalker.market_move_today(datetime.now(EASTERN_TZ).date())
+    except Exception as exc:  # noqa: BLE001 - unknown blocks nothing
+        print(f"[TRADER] market mood unknown: {exc}", flush=True)
+        return None
+
+
+def open_entry_waits_for_market(direction: str, move_atr: float | None) -> str | None:
+    """Code review 2026-12-11, owner's yes: the entry at the open keeps the owner's market rule of 2026-11-06 (wait
+    while SPY is >= MOOD_ATR x its ATR against the position since yesterday's close). The reason it waits, or None.
+    Miltos sends it once the market is no longer against it, without his 15-minute candle."""
+    import miltos_entry_stalker
+
+    if not miltos_entry_stalker.mood_against(direction, move_atr):
+        return None
+    return (f"The market is against this {direction} at the open: SPY {move_atr:+.1f} x its ATR today (limit "
+            f"{miltos_entry_stalker.MOOD_ATR}); waits, and Miltos sends it at the open's terms once the market turns.")
+
+
+def enters_at_open(row: dict[str, Any], mode: str, swing: set[str]) -> bool:
+    """A swing long under the "open" switch; a short, a daily strategy or an unknown direction waits for Miltos."""
+    direction = str(row.get("trade_direction") or "").lower().strip()
+    return mode == "open" and direction == "long" and str(row.get("playbook_name") or "") in swing
 
 
 def load_dotenv(path: Path) -> None:
@@ -776,6 +824,9 @@ def run(args: argparse.Namespace) -> int:
     else:
         account_snapshot = {"session": current_session_label()}
 
+    entry_mode = swing_long_entry_mode()
+    swing_longs = holding_horizon.swing_long_playbooks()
+    market_move: dict[str, float | None] = {}  # read once, only when an entry at the open needs it
     openings: list[dict[str, Any]] = []
     submitted_count = 0
     failed_count = 0
@@ -806,21 +857,44 @@ def run(args: argparse.Namespace) -> int:
             "frozen_initial_rationale": (row.get("approved_trade_plan") or row.get("paper_trade_plan") or {}).get("initial_rationale"),
             "frozen_initial_rationale_sha256": (row.get("approved_trade_plan") or row.get("paper_trade_plan") or {}).get("initial_rationale_sha256"),
         }
+        if enters_at_open(row, entry_mode, swing_longs):
+            if "move" not in market_move:
+                market_move["move"] = market_move_at_open()
+                if market_move["move"] is None:
+                    print("[TRADER] market mood unknown at the open: it holds no entry back", flush=True)
+            waits = open_entry_waits_for_market(str(row.get("trade_direction") or ""), market_move["move"])
+            if waits:
+                confirmation = {"entry_mode": "open", "entry_status": "waiting_confirmation",
+                                "entry_trigger_confirmed": False, "entry_trigger_reason": waits,
+                                "confirmation_checks": {"market_mood": False},
+                                "waited_on_market_mood": True,  # kept when Miltos sends it: the rule is measured
+                                "market_move_atr": market_move["move"]}
+            else:
+                confirmation = {"entry_mode": "open", "entry_status": "entry_at_open", "entry_trigger_confirmed": True,
+                                "entry_trigger_reason": SWING_LONG_ENTRY_REASON, "waited_on_market_mood": False,
+                                # owner 2026-12-11: the move the rule saw (None = unknown, never 0)
+                                "market_move_atr": market_move["move"]}
+        else:
+            confirmation = None
         try:
-            confirmation = entry_confirmation(
-                str(row.get("ticker") or "").upper(),
-                str(row.get("trade_direction") or "long"),
-                args.entry_confirmation_timeframe,
-            )
+            if confirmation is None:
+                confirmation = {"entry_mode": "miltos", **entry_confirmation(
+                    str(row.get("ticker") or "").upper(),
+                    str(row.get("trade_direction") or "long"),
+                    args.entry_confirmation_timeframe,
+                )}
         except Exception as exc:
             confirmation = {
                 "entry_status": "waiting_confirmation",
                 "entry_trigger_confirmed": False,
                 "entry_trigger_reason": f"Entry confirmation check failed: {exc}",
                 "entry_timeframe": args.entry_confirmation_timeframe,
+                "entry_mode": "miltos",
             }
         opening.update(confirmation)
-        if args.require_entry_confirmation and not bool(confirmation.get("entry_trigger_confirmed")):
+        # an entry at the open held by the market always waits, whatever --require-entry-confirmation says
+        if ((args.require_entry_confirmation or confirmation.get("entry_mode") == "open")
+                and not bool(confirmation.get("entry_trigger_confirmed"))):
             opening["order_status"] = "waiting_confirmation"
             openings.append(opening)
             continue

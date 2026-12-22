@@ -355,11 +355,19 @@ def process_report(
             continue
 
         try:
-            confirmation = entry_confirmation(
-                ticker,
-                str(opening.get("trade_direction") or "long"),
-                args.entry_timeframe,
-            )
+            if str(opening.get("entry_mode") or "") == "open":
+                # an entry at the open the market held back (code review 2026-12-11, owner's yes): sent at the
+                # open's terms once the market is no longer against it, never judged on the 15-minute candle
+                confirmation = {"entry_mode": "open", "entry_status": "entry_at_open", "entry_trigger_confirmed": True,
+                                "entry_trigger_reason": "swing long: entry at the open (RULES_REVIEW section 33), sent "
+                                                        "once the market was no longer against it",
+                                "market_move_atr_at_send": move_atr}  # owner 2026-12-11; None = unknown
+            else:
+                confirmation = entry_confirmation(
+                    ticker,
+                    str(opening.get("trade_direction") or "long"),
+                    args.entry_timeframe,
+                )
         except Exception as exc:
             reason = f"Entry confirmation check failed; will retry next cycle: {exc}"
             confirmation = {

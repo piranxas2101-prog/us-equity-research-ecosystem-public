@@ -1,7 +1,7 @@
 {
   "schema": "ecosystem.release_manifest.v1",
   "note": "Owner 2026-11-18 (ADR-002, RULES_REVIEW section 14): what reaches orders - which trade opens, how big, when it closes. Its fingerprint (release_id) is taken by every Jarvis pass and written on every ledger record. During a measurement period these change only for a bug fix or a stricter risk limit; any change is reported and splits the period's measurements before/after. Research, reports, Jarvis and the Control Center are not in the list and change freely.",
-  "period": {"id": "P1", "start": "2026-11-23", "end": "2026-12-18"},
+  "period": {"id": "P2", "start": "2026-12-21", "end": "2027-01-22"},
   "files": [
     "yankos_strategy_agent.py",
     "periklis_strategy_agent.py",

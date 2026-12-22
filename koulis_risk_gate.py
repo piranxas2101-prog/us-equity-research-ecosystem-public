@@ -89,6 +89,37 @@ def new_orders_limit_mode(config: Path = SCANNER_CONFIG) -> str:
     return mode if mode in NEW_ORDER_LIMIT_MODES else "limits"
 
 
+def strategy_order_caps(config: Path = SCANNER_CONFIG) -> dict[str, int]:
+    """``paper_session.strategy_order_caps``: playbook -> most new orders a session (owner 2026-12-11, RULES_REVIEW
+    section 35: early_accumulation_swing 2, from period P2). A stricter risk limit for one strategy that holds even
+    when ``new_orders_limit`` is "none"; the candidates left out keep ``portfolio_strategy_limit`` and stay measured
+    in shadow. The cap counts the strategy's new orders of both traders together (code review 2026-12-11).
+
+    A cap present but not a positive whole number ("2" as text, 2.0, 0, -1, true) blocks its strategy - cap 0 - and
+    is listed by ``invalid_strategy_order_caps`` (code review 2026-12-11, owner's yes: a risk limit is never silently
+    dropped). A missing key or an unreadable config caps nothing: the general limits stay (``new_orders_limit`` falls
+    back to "limits", at most ``DEFAULT_MAX_PER_STRATEGY`` per trader and strategy)."""
+    return {name: (value if _valid_cap(value) else 0) for name, value in _cap_items(config).items()}
+
+
+def invalid_strategy_order_caps(config: Path = SCANNER_CONFIG) -> dict[str, str]:
+    """The caps present but not a positive whole number (each blocks its strategy), with the value as written."""
+    return {name: repr(value) for name, value in _cap_items(config).items() if not _valid_cap(value)}
+
+
+def _valid_cap(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _cap_items(config: Path) -> dict[str, Any]:
+    try:
+        items = (json.loads(config.read_text(encoding="utf-8-sig")).get("paper_session") or {}).get(
+            "strategy_order_caps")
+    except (OSError, ValueError):
+        items = None
+    return {str(name): value for name, value in items.items()} if isinstance(items, dict) else {}
+
+
 def held_multi_day_positions(preflight: dict[str, Any]) -> list[dict[str, Any]]:
     """Positions held on their agent's horizon that the preflight kept open (ADR-001 step 3). Their tickers are
     always blocked for a new order; whether they also count toward the limits is ``held_limit_mode``."""
@@ -303,7 +334,10 @@ def build_gate(
     shadow_only: set[str] | frozenset[str] = frozenset(),
     market: dict[str, Any] | None = None,
     calendar: dict[str, Any] | None = None,
+    strategy_caps: dict[str, int] | None = None,
+    strategy_caps_invalid: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    caps = dict(strategy_caps or {})
     if selection not in SELECTION_MODES:
         raise ValueError(f"selection must be one of {SELECTION_MODES}.")
     if notional_per_trade <= 0:
@@ -390,13 +424,17 @@ def build_gate(
     held_value_unknown = counted and any(value is None for value in held_values)
     used_notional = used_notional_held if counted else 0.0
     per_strategy: dict[tuple[str, str], int] = {}
+    per_playbook: dict[str, int] = {}  # a strategy's own cap counts both traders (code review 2026-12-11)
     for item in sorted(eligible, key=priority):
         reason = None
         strategy_key = (item["agent"], item["playbook_name"])
+        cap = caps.get(item["playbook_name"])
         if len(approved) + held_slots >= max(0, max_total_orders):
             reason = "portfolio_order_limit"
         elif max_per_strategy > 0 and per_strategy.get(strategy_key, 0) >= max_per_strategy:
             reason = "portfolio_strategy_limit"
+        elif cap is not None and per_playbook.get(item["playbook_name"], 0) >= cap:
+            reason = "portfolio_strategy_limit"  # this strategy's own cap (section 35), also with limits "none"
         elif used_notional + item["notional_usd"] > max_total_notional + 1e-9:
             reason = "portfolio_notional_limit"
         elif item["trade_direction"] == "short" and short_count >= max(0, max_short_orders):
@@ -421,6 +459,7 @@ def build_gate(
         )
         approved.append(approved_item)
         per_strategy[strategy_key] = per_strategy.get(strategy_key, 0) + 1
+        per_playbook[item["playbook_name"]] = per_playbook.get(item["playbook_name"], 0) + 1
         used_notional += item["notional_usd"]
         short_count += int(item["trade_direction"] == "short")
 
@@ -469,6 +508,8 @@ def build_gate(
             "max_short_orders": max(0, max_short_orders),
             "selection": selection,
             "max_per_strategy": max_per_strategy,
+            "strategy_order_caps": caps,
+            "strategy_order_caps_invalid": dict(strategy_caps_invalid or {}),
         },
         "market_state": {key: ((market or {}).get("state") or {}).get(key)
                          for key in ("session", *market_state.DIMENSIONS)},
@@ -545,6 +586,8 @@ def main() -> int:
         market={"state": market_state.load(Path(args.market_state)),
                 "evidence": market_state.load(Path(args.market_state_evidence))},
         calendar=results_calendar.load(),
+        strategy_caps=strategy_order_caps(),
+        strategy_caps_invalid=invalid_strategy_order_caps(),
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -555,6 +598,8 @@ def main() -> int:
         f"[KOULIS] status={payload['gate_status']} approved={payload['approved_count']} "
         f"blocked={payload['blocked_count']} prefiltered={payload['prefiltered_count']}"
     )
+    for name, value in payload["portfolio_limits"]["strategy_order_caps_invalid"].items():
+        print(f"[KOULIS] strategy_order_caps.{name} = {value} is not a positive whole number: {name} gets no new order")
     print(f"[THYMIOS] status={thymios_report['status']} validated={thymios_report['approved_intent_count']}")
     print(f"[OUTPUT] {output}")
     print(f"[OUTPUT] {args.thymios_output}")

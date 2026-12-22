@@ -258,6 +258,7 @@
     "giannis_sec_first": true,
     "giannis_catalyst_mode": "content_events",
     "stage1_workers": 1,
+    "stage1_bulk_bars": "shadow",
     "babis_sec_first": true,
     "stage1_data_profile": "light",
     "stage1_info_cache": {

@@ -31,7 +31,8 @@ STEP_KEYS = (
     "outcome_refresh", "backtest", "sokratis", "petros_training", "meeting_report", "action_report",
     "trader_handoff", "coordination_audit",
     # steps of the Python runner (daily_pipeline.py) that the old step list did not have; columns added at the end
-    "sec_prefetch", "price_history", "macro_environment", "earnings_journal", "sec_results_releases")
+    "sec_prefetch", "price_history", "macro_environment", "earnings_journal", "sec_results_releases",
+    "bulk_prices")
 # daily_pipeline.py names its stages differently from the PowerShell orchestrator it replaced on 2026-11-20
 PIPELINE_STAGE_KEYS = {
     "babis": "babis_refresh", "giannis": "giannis_triage", "petros": "petros_synthesis",

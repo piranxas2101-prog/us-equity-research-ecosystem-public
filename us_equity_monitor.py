@@ -76,6 +76,7 @@ import candlestick_signals
 import catalyst_taxonomy
 import market_intel_db
 import sec_fundamental_ratios
+from sec_lane import SecLane, switched_on as sec_lane_switched_on
 import valuation_gaps
 import macro_regime
 import openbb_adapter
@@ -839,16 +840,17 @@ def fetch_history_yfinance(symbol: str, lookback_days: int) -> pd.DataFrame:
     return history
 
 
-def fetch_history_alpaca(symbol: str, lookback_days: int, market_cfg: dict[str, Any]) -> pd.DataFrame:
+def alpaca_bars_request(symbols: str, lookback_days: int, market_cfg: dict[str, Any], end_dt: datetime,
+                        page_token: str | None = None) -> tuple[str, dict[str, str]]:
+    """(url, headers) for the daily bars of one symbol or of several joined with commas. The single request below and
+    the nightly bulk step (``stage1_bulk_bars``) share it, so both ask for the same feed, adjustment and window."""
     api_key = os.getenv("ALPACA_API_KEY_ID", "").strip()
     api_secret = os.getenv("ALPACA_API_SECRET_KEY", "").strip()
     if not api_key or not api_secret:
         raise ValueError("Missing ALPACA_API_KEY_ID or ALPACA_API_SECRET_KEY.")
-
-    end_dt = utc_today()
     start_dt = end_dt - timedelta(days=max(lookback_days * 2, 365))
     params = {
-        "symbols": symbol,
+        "symbols": symbols,
         "timeframe": "1Day",
         "start": start_dt.strftime("%Y-%m-%dT00:00:00Z"),
         "end": end_dt.strftime("%Y-%m-%dT23:59:59Z"),
@@ -856,16 +858,15 @@ def fetch_history_alpaca(symbol: str, lookback_days: int, market_cfg: dict[str, 
         "adjustment": str(market_cfg.get("adjustment", "raw")),
         "feed": str(market_cfg.get("alpaca_feed", "iex")),
     }
-    query = urlparse.urlencode(params)
-    url = f"https://data.alpaca.markets/v2/stocks/bars?{query}"
-    payload = fetch_json_url(
-        url,
-        headers={
-            "APCA-API-KEY-ID": api_key,
-            "APCA-API-SECRET-KEY": api_secret,
-            "Accept": "application/json",
-        },
-    )
+    if page_token:
+        params["page_token"] = page_token
+    return (f"https://data.alpaca.markets/v2/stocks/bars?{urlparse.urlencode(params)}",
+            {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret, "Accept": "application/json"})
+
+
+def fetch_history_alpaca(symbol: str, lookback_days: int, market_cfg: dict[str, Any]) -> pd.DataFrame:
+    url, headers = alpaca_bars_request(symbol, lookback_days, market_cfg, utc_today())
+    payload = fetch_json_url(url, headers=headers)
     bars_map = payload.get("bars", {})
     bars = bars_map.get(symbol, []) if isinstance(bars_map, dict) else []
     return history_from_ohlc_rows(bars, ts_key="t", o_key="o", h_key="h", l_key="l", c_key="c", v_key="v")
@@ -897,6 +898,7 @@ def fetch_history_with_routing(
     data_sources_cfg: dict[str, Any],
     min_history_days: int = 0,
     rate_limiter: SharedProviderRateLimiter | None = None,
+    bulk_bars: Any = None,
 ) -> tuple[pd.DataFrame, str, list[dict[str, Any]]]:
     market_cfg = data_sources_cfg.get("market_data", {})
     providers = market_cfg.get("provider_priority", ["alpaca", "polygon", "yfinance"])
@@ -923,7 +925,9 @@ def fetch_history_with_routing(
 
         for provider_symbol in provider_symbol_candidates(symbol, resolved_name):
             started_at = time.perf_counter()
-            if rate_limiter is not None:
+            # already here from the nightly bulk step (stage1_bulk_bars): nothing is asked and no budget is used
+            bulk_history = bulk_bars.history(provider_symbol) if bulk_bars is not None and name == "alpaca" else None
+            if rate_limiter is not None and bulk_history is None:
                 decision = rate_limiter.permit(
                     resolved_name,
                     max_interval_wait_seconds=float(market_cfg.get("rate_limit_max_wait_seconds", 3.0)),
@@ -943,7 +947,9 @@ def fetch_history_with_routing(
                     break
             try:
                 # Same time limit as the other yfinance calls: a hung price request must not stop the scan.
-                if name == "alpaca":
+                if bulk_history is not None:
+                    history = bulk_history
+                elif name == "alpaca":
                     history = fetch_history_alpaca(provider_symbol, lookback_days, market_cfg)
                 elif name == "polygon":
                     history = fetch_history_polygon(provider_symbol, lookback_days, market_cfg)
@@ -956,8 +962,10 @@ def fetch_history_with_routing(
                         lambda symbol_=provider_symbol, provider_=resolved_provider: fetch_history_openbb(
                             symbol_, lookback_days, market_cfg, provider=provider_),
                         provider_call_timeout(data_sources_cfg), f"history {provider_symbol}")
-                if rate_limiter is not None:
+                if rate_limiter is not None and bulk_history is None:
                     rate_limiter.record_result(resolved_name, "success")
+                if bulk_bars is not None and name == "alpaca" and bulk_history is None:
+                    bulk_bars.compare(symbol, provider_symbol, history)
 
                 row_count = len(history)
                 attempt = {
@@ -970,6 +978,8 @@ def fetch_history_with_routing(
                     "requested_symbol": symbol,
                     "provider_symbol": provider_symbol,
                 }
+                if bulk_history is not None:
+                    attempt.update(source="bulk", collected_at=bulk_bars.collected_at)
                 if row_count < min_history_days:
                     attempt["retry_policy"] = "retry_after_more_trading_history"
                     attempt["retry_after_trading_sessions"] = max(0, min_history_days - row_count)
@@ -1371,6 +1381,8 @@ def fetch_snapshot(
     listing_context: dict[str, Any] | None = None,
     rate_limiter: SharedProviderRateLimiter | None = None,
     info_cache: Any = None,
+    bulk_bars: Any = None,
+    sec_lane: Any = None,
 ) -> dict[str, Any]:
     cfg = data_sources_cfg or {}
     listing_context = dict(listing_context or {})
@@ -1385,6 +1397,7 @@ def fetch_snapshot(
         cfg,
         min_history_days=min_history_days,
         rate_limiter=rate_limiter,
+        **({"bulk_bars": bulk_bars} if bulk_bars is not None else {}),
     )
     market_elapsed = time.perf_counter() - market_started_at
     # Yahoo writes share classes with a dash (BRK-B): with the dot, info, fast_info and news were empty for
@@ -1507,7 +1520,7 @@ def fetch_snapshot(
     sec_started_at = time.perf_counter()
     if company_fundamental_eligible:
         try:
-            sec_filings = fetch_sec_recent_filings(symbol, cfg)
+            sec_filings = sec_lane.get(symbol) if sec_lane is not None else fetch_sec_recent_filings(symbol, cfg)
         except Exception as exc:
             sec_error = str(exc)
     else:
@@ -2219,6 +2232,8 @@ def scan_market_core(
     workers: int = 1,
     sec_ratios: Any = None,
     valuation_gap_state: Any = None,
+    bulk_bars: Any = None,
+    sec_lane: bool = False,
 ) -> dict[str, Any]:
     symbol_routes = symbol_routes or {}
     membership_active = membership_active or set()
@@ -2309,6 +2324,8 @@ def scan_market_core(
             listing_context=listing_context,
             rate_limiter=rate_limiter,
             **({"info_cache": info_cache} if info_cache is not None else {}),
+            **({"bulk_bars": bulk_bars} if bulk_bars is not None else {}),
+            **({"sec_lane": lane} if lane is not None else {}),
         )
 
     # Parallel fetch: snapshots are requested ahead by a small pool, but every result is consumed here in symbol
@@ -2319,7 +2336,12 @@ def scan_market_core(
     prefetched: dict[int, Future] = {}
     global SEC_MIN_INTERVAL_SECONDS
     previous_sec_interval = SEC_MIN_INTERVAL_SECONDS
-    if executor is not None:
+    lane = None
+    if sec_lane and executor is None:  # the parallel workers already ask the SEC ahead
+        companies = [s for s in symbols[start_index:] if context_for(s).get("company_fundamental_eligible", True)
+                     and not context_for(s).get("defer_market_scan")]
+        lane = SecLane(lambda symbol: fetch_sec_recent_filings(symbol, data_sources_cfg), companies)
+    if executor is not None or lane is not None:
         SEC_MIN_INTERVAL_SECONDS = 0.15
 
     def prefetch(from_index: int) -> None:
@@ -2335,6 +2357,8 @@ def scan_market_core(
             symbol = symbols[idx]
             listing_context = context_for(symbol)
             prefetch(idx)
+            if lane is not None:
+                lane.prepare(symbol)
             processed_count = idx + 1
             if listing_context.get("defer_market_scan"):
                 instrument_observations.append(deferred_instrument_observation(symbol, listing_context))
@@ -2565,6 +2589,8 @@ def scan_market_core(
         SEC_MIN_INTERVAL_SECONDS = previous_sec_interval
         if executor is not None:
             executor.shutdown(wait=False, cancel_futures=True)
+        if lane is not None:
+            lane.close()
 
     runtime_summary["processed_symbols"] = processed_count
     runtime_summary["elapsed_seconds"] = previous_elapsed_seconds + time.perf_counter() - loop_started_at
@@ -3453,6 +3479,12 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
     if bool(pipeline_cfg.get("babis_sec_first", False)):
         sec_ratio_source = sec_fundamental_ratios.SecRatioSource()
         print("[PIPELINE] Stage-1 rules SEC-first (yfinance as labelled fallback)")
+    import stage1_bulk_bars  # it imports this module
+    bulk_bars = stage1_bulk_bars.for_babis(pipeline_config, stage1_data_sources_cfg, lookback_days)
+    print(f"[PIPELINE] Stage-1 bulk price bars: switch={stage1_bulk_bars.mode(pipeline_config)} "
+          f"usable={bulk_bars is not None}")
+    sec_lane_on = sec_lane_switched_on(pipeline_config)
+    print(f"[PIPELINE] Stage-1 SEC requests in their own line: {'on' if sec_lane_on else 'off'}")
     stage1_payload = scan_market_core(
         symbols=symbols,
         lookback_days=lookback_days,
@@ -3477,7 +3509,11 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
         workers=max(1, int(pipeline_cfg.get("stage1_workers", 1) or 1)),
         sec_ratios=sec_ratio_source,
         valuation_gap_state=valuation_gap_state,
+        **({"bulk_bars": bulk_bars} if bulk_bars is not None else {}),
+        **({"sec_lane": True} if sec_lane_on else {}),
     )
+    if isinstance(bulk_bars, stage1_bulk_bars.Shadow):
+        print(f"[PIPELINE] Bulk price bars against the single requests: {bulk_bars.write()}")
     if valuation_gap_state is not None:
         print(f"[PIPELINE] Valuation gaps: {valuation_gap_state.save()}")
     if sec_ratio_source is not None:

@@ -4,7 +4,9 @@ Owner's decision 2026-10-12 (SEC first for Babis's rules): Babis may only score 
 scans is judged the same way, so the companyfacts store must cover the whole company universe, not just the ~1,060
 companies the control-plane batch downloads. This step runs before the Babis scan and downloads, within a nightly
 budget, the companies whose stored copy is missing, older than the store's max age, or older than a financial filing
-on the SEC calendar. Companies the SEC answers 404 for are remembered (``known_absent``) and not asked again for 14
+on the SEC calendar. A copy with no known report that only waits for a missing day of that calendar is left alone
+(``waiting_calendar``): ``decide`` would refuse a new one too, and the budget went every night to the same 800
+companies (2026-12-09..13). A company with a recorded report is still downloaded; Babis's rules read the document. Companies the SEC answers 404 for are remembered (``known_absent``) and not asked again for 14
 days. All requests pass the shared SEC rate limiter. The report says how much of the universe is covered, which
 decides when ``pipeline.babis_sec_first`` can be switched on.
 """
@@ -46,11 +48,15 @@ def company_ciks(routes_path: Path, tickers_path: Path) -> dict[int, str]:
 def prefetch(cache: CompanyFactsCache, ciks: dict[int, str], *, budget: int, fetch: Callable[[int], dict[str, Any]],
              limiter: Any = None) -> dict[str, Any]:
     counts = {"companies": len(ciks), "current": 0, "known_absent": 0, "downloaded": 0, "absent_now": 0,
-              "failed": 0, "deferred": 0}
+              "failed": 0, "deferred": 0, "waiting_calendar": 0}
     started = time.perf_counter()
     for cik in sorted(ciks):
-        if cache.is_current(cik):
+        status = cache.copy_status(cik)
+        if status == "current":
             counts["current"] += 1
+            continue
+        if status == "calendar_gap":  # no known report; ``decide`` would refuse a new copy for the same missing day
+            counts["waiting_calendar"] += 1
             continue
         if cache.known_absent(cik):
             counts["known_absent"] += 1

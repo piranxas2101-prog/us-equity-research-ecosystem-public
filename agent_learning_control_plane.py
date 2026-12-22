@@ -380,7 +380,7 @@ def record_artifact(conn: sqlite3.Connection, path: Path, agent_id: str, task_id
 
 def record_outcome(conn: sqlite3.Connection, *, episode_id: str, objective_id: str,
                    horizon_days: int, matured_at: str, label: float,
-                   label_confidence: float, evidence: dict[str, Any]) -> tuple[str, bool]:
+                   label_confidence: float, evidence: dict[str, Any], commit: bool = True) -> tuple[str, bool]:
     if not 0.0 <= label_confidence <= 1.0:
         raise ValueError("label_confidence must be between 0 and 1")
     if not conn.execute("SELECT 1 FROM agent_learning_episodes WHERE episode_id=?", (episode_id,)).fetchone():
@@ -396,7 +396,8 @@ def record_outcome(conn: sqlite3.Connection, *, episode_id: str, objective_id: s
     conn.execute("INSERT INTO agent_learning_outcomes VALUES (?,?,?,?,?,?,?,?,?,?)",
                  (outcome_id, episode_id, objective_id, horizon_days, matured_at, float(label),
                   float(label_confidence), evidence_hash, canonical_json(evidence), now_utc()))
-    conn.commit()
+    if commit:
+        conn.commit()
     return outcome_id, True
 
 

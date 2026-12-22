@@ -28,7 +28,7 @@ class ParityTests(unittest.TestCase):
     def test_same_python_scripts_in_same_order_as_powershell(self) -> None:
         ps1 = (Path(dp.ROOT) / "run_daily_dual_watchlist.ps1").read_text(encoding="utf-8-sig")
         powershell = []
-        for name in re.findall(r'"([a-z_]+\.py)"', ps1):
+        for name in re.findall(r'"([a-z0-9_]+\.py)"', ps1):
             if not powershell or powershell[-1] != name:
                 powershell.append(name)
         ctx = full_market_context()
@@ -47,6 +47,16 @@ class ParityTests(unittest.TestCase):
         self.assertIn("--no-stage1-llm", argv)
         self.assertIn("--no-stage2-llm", argv)
 
+    def test_the_bulk_prices_come_right_before_babis_and_never_stop_the_night(self) -> None:
+        stages = dp.build_stages()
+        names = [stage.name for stage in stages]
+        step = stages[names.index("bulk_prices")]
+        self.assertEqual(names.index("bulk_prices"), names.index("babis") - 1)
+        self.assertFalse(step.critical)
+        self.assertIsNone(step.skip_reason(full_market_context()))
+        small = dp.Context(options=dp.Options(run_id="run_test"), timestamp="t")
+        self.assertIsNotNone(step.skip_reason(small))
+
     def test_plan_never_writes_the_locked_watchlist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "never_created.json"
@@ -59,6 +69,57 @@ class ParityTests(unittest.TestCase):
     def test_petros_runs_without_model(self) -> None:
         argv = next(stage for stage in dp.build_stages() if stage.name == "petros").command(full_market_context())
         self.assertIn("--no-model", argv)
+
+
+class StepTableTests(unittest.TestCase):
+    """What each step is for and which steps it needs (owner 2026-12-16): one table for the plan, the warnings and the
+    runbook, checked against the code."""
+
+    def setUp(self) -> None:
+        self.stages = dp.build_stages()
+        self.names = [stage.name for stage in self.stages]
+
+    def needs(self, name: str) -> set[str]:
+        direct = set(dp.STEPS[name].after)
+        return direct.union(*(self.needs(other) for other in direct))
+
+    def test_every_step_is_in_the_table_with_a_known_block(self) -> None:
+        self.assertEqual(list(dp.STEPS), self.names)
+        for name, step in dp.STEPS.items():
+            with self.subTest(name):
+                self.assertIn(step.block, dp.BLOCKS)
+                self.assertTrue(step.does)
+
+    def test_a_step_comes_after_everything_it_needs(self) -> None:
+        for name, step in dp.STEPS.items():
+            for other in step.after:
+                with self.subTest(step=name, needs=other):
+                    self.assertLess(self.names.index(other), self.names.index(name))
+
+    def test_a_file_of_another_step_named_in_the_code_is_declared(self) -> None:
+        ctx = full_market_context()
+        written = {Path(path).stem: stage.name for stage in self.stages for path in stage.outputs}
+        for stage in self.stages:
+            if not stage.command:
+                continue
+            argv = stage.command(ctx)
+            script = next((Path(arg.lstrip(".\\")) for arg in argv if arg.endswith((".py", ".ps1"))))
+            text = (Path(dp.ROOT) / script).read_text(encoding="utf-8", errors="replace") + " ".join(argv)
+            read = {written[name] for name in re.findall(r"([a-z0-9_]+_latest)\.(?:json|md)", text) if name in written}
+            with self.subTest(stage.name):
+                self.assertEqual(read - {stage.name} - self.needs(stage.name), set())
+
+    def test_the_plan_is_grouped_and_the_table_prints_for_the_runbook(self) -> None:
+        ctx = full_market_context()
+        ctx.dry_run = True
+        plan = "\n".join(dp.describe(self.stages, ctx))
+        for title in dp.BLOCKS.values():
+            self.assertIn(title, plan)
+        table = dp.step_table()
+        self.assertEqual(sum(line.startswith("| `") for line in table), len(self.names))
+        runbook = (Path(dp.ROOT) / "docs" / "NIGHTLY_RUNBOOK.md").read_text(encoding="utf-8")
+        shown = runbook.split("<!-- steps:start -->\n")[1].split("\n<!-- steps:end -->")[0]
+        self.assertEqual(shown.splitlines(), table, "docs/NIGHTLY_RUNBOOK.md: paste the output of daily_pipeline.py steps")
 
 
 class RunnerTests(unittest.TestCase):
@@ -121,6 +182,51 @@ class RunnerTests(unittest.TestCase):
         saved = dp.load_json(self.state_path)
         self.assertEqual(saved["status"], "failed")
         self.assertEqual(saved["failed_stage"], "c")
+
+    def run_with_versions(self, *versions: str | None, **kwargs) -> dict:
+        answers = iter(versions)
+        return dp.run_pipeline(self.stages(), self.context(), state_path=self.state_path, executor=self.executor,
+                               root=self.root, code_version=lambda root: next(answers), **kwargs)
+
+    def test_the_state_says_which_version_started_and_ended_the_run(self) -> None:
+        state = self.run_with_versions("aaa", "aaa")
+        self.assertEqual(state["code_version"], {"start": "aaa", "end": "aaa"})
+        self.assertEqual(state["status"], "completed")
+
+    def test_code_that_changed_during_the_run_is_a_warning(self) -> None:
+        state = self.run_with_versions("aaa1111", "bbb2222")
+        self.assertEqual(state["status"], "completed_with_warnings")
+        self.assertIn("aaa1111", state["warnings"][-1])
+        self.assertIn("bbb2222", state["warnings"][-1])
+
+    def test_an_unknown_version_stays_unknown_and_is_no_warning(self) -> None:
+        state = self.run_with_versions("aaa", None)
+        self.assertEqual(state["code_version"], {"start": "aaa", "end": None})
+        self.assertEqual(state["status"], "completed")
+
+    def test_a_resume_with_a_fix_names_its_own_version_and_keeps_the_earlier_one(self) -> None:
+        self.fail = {"c"}
+        with self.assertRaises(dp.PipelineFailed):
+            self.run_with_versions("aaa")
+        self.fail = set()
+        state = self.run_with_versions("bbb", "bbb", previous=dp.load_json(self.state_path))
+        self.assertEqual(state["code_version"], {"start": "bbb", "end": "bbb", "earlier_starts": ["aaa"]})
+        self.assertEqual(state["status"], "completed")
+
+    def test_a_warning_names_the_steps_that_read_the_failed_one(self) -> None:
+        stages = [dp.Stage("macro_environment", False, lambda ctx: ["b"]), dp.Stage("market_state", False, lambda ctx: ["c"])]
+        self.fail = {"b"}
+        state = dp.run_pipeline(stages, self.context(), state_path=self.state_path, executor=self.executor, root=self.root)
+        self.assertIn("market_state", state["warnings"][0])
+        self.assertIn("sokratis", state["warnings"][0])
+
+    def test_a_warning_names_the_afternoon_readers_too(self) -> None:
+        # debug 2026-12-16: a failed results calendar said nothing, yet Koulis and the held positions' monitor read it
+        stages = [dp.Stage("results_calendar", False, lambda ctx: ["b"])]
+        self.fail = {"b"}
+        state = dp.run_pipeline(stages, self.context(), state_path=self.state_path, executor=self.executor, root=self.root)
+        self.assertIn("In the afternoon: Koulis", state["warnings"][0])
+        self.assertIn("multi-day monitor", state["warnings"][0])
 
     def test_resume_skips_finished_stages(self) -> None:
         self.fail = {"c"}

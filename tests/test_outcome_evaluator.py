@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import agent_learning_control_plane as learning
 import market_intel_db
@@ -107,6 +108,30 @@ class OutcomeEvaluatorTests(unittest.TestCase):
             self.assertEqual(cells["Core Watchlist"]["median_excess_pct"], 3.0)
             self.assertEqual(payload["results"][0]["ordering"], "insufficient_sample")
             self.assertTrue((Path(tmp) / "out" / "oe_latest.md").exists())
+
+    def test_a_decision_with_several_horizons_is_read_once(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(market_intel_db.connect(Path(tmp) / "m.db")) as conn:
+            learning.init_schema(conn)
+            for agent, task, decision in (
+                    ("giannis", "fundamental_quality", {"giannis_tier": TIERS[0], "quality_factors": {"piotroski": {"score": 8}}}),
+                    ("petros", "fundamental_synthesis", {"petros_verdict": "watch"})):
+                episode_id, _ = learning.record_episode(
+                    conn, agent_id=agent, task_id=task, run_id="r1", subject_id="ABC",
+                    observed_at="2026-06-01T23:30:00+00:00", context={}, decision=decision, policy_version="test")
+                for horizon in (1, 5, 10):
+                    learning.record_outcome(
+                        conn, episode_id=episode_id, objective_id="market_return_pct", horizon_days=horizon,
+                        matured_at="2026-06-20T00:00:00+00:00", label=float(horizon), label_confidence=1.0,
+                        evidence={"target_session_date": "2026-06-02"})
+            with patch.object(oe.packed_text, "unpack", wraps=oe.packed_text.unpack) as unpack:
+                rows = oe.load_outcomes(conn)
+        self.assertEqual(unpack.call_count, 2)
+        self.assertEqual(sorted((r["agent_id"], r["label"], r["horizon_days"], r["return_pct"]) for r in rows),
+                         sorted([("giannis", TIERS[0], h, float(h)) for h in (1, 5, 10)]
+                                + [("giannis_piotroski", "strong (7-9)", h, float(h)) for h in (1, 5, 10)]
+                                + [("petros", "watch", h, float(h)) for h in (1, 5, 10)]))
+        self.assertEqual({(r["subject_id"], r["run_id"], r["target_session_date"]) for r in rows},
+                         {("ABC", "r1", "2026-06-02")})
 
 
 if __name__ == "__main__":

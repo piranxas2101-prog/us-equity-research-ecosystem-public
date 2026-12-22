@@ -99,6 +99,13 @@ class DailyReportTests(unittest.TestCase):
         self.assertIn("Τεχνικά σφάλματα: 2.", loud)
         self.assertIn("αντίστροφη σειρά για giannis στις 5 συνεδριάσεις", loud)
 
+    def test_a_failed_step_after_the_research_is_named_in_the_attention_section(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lines = "\n".join(report._attention_section(Path(folder), None, {
+                "status": "completed_review_required", "after_run_warnings": ["learning_record: exit code 3"]}))
+        self.assertIn("learning_record: exit code 3", lines)
+        self.assertIn("η έρευνα ολοκληρώθηκε κανονικά", lines)
+
     def test_unchanged_rules_still_name_the_score_parts_that_moved(self):
         old = {"score_catalyst": 0.39, "score_penalty": 0.12, "catalyst_category_id": "technical_market_structure",
                "fresh_primary_data": True}

@@ -10,11 +10,12 @@ import companyfacts_prefetch as cp
 
 
 class FakeCache:
-    def __init__(self, current=(), absent=()):
+    def __init__(self, current=(), absent=(), waiting=()):
         self.current, self.absent, self.stored, self.noted = set(current), set(absent), [], []
+        self.waiting = set(waiting)
 
-    def is_current(self, cik):
-        return cik in self.current
+    def copy_status(self, cik):
+        return "current" if cik in self.current else "calendar_gap" if cik in self.waiting else "missing"
 
     def known_absent(self, cik):
         return {"cik": cik} if cik in self.absent else None
@@ -34,6 +35,14 @@ class PrefetchTests(unittest.TestCase):
         c = report["counts"]
         self.assertEqual((c["current"], c["known_absent"], c["downloaded"], c["deferred"]), (2, 1, 2, 2))
         self.assertEqual(report["coverage_pct"], round(100 * 4 / 6, 1))
+
+    def test_a_copy_that_only_waits_for_the_sec_calendar_is_not_downloaded_again(self):
+        # 2026-12-09..13: the same 800 companies were downloaded every night and none of the copies was accepted
+        cache = FakeCache(current={1}, waiting={2, 3})
+        report = cp.prefetch(cache, {n: f"T{n}" for n in range(1, 5)}, budget=10, fetch=lambda cik: {"cik": cik})
+        self.assertEqual(cache.stored, [4])
+        self.assertEqual(report["counts"]["waiting_calendar"], 2)
+        self.assertEqual(report["coverage_pct"], 50.0)  # a waiting copy is not counted as current
 
     def test_a_404_is_remembered_and_other_failures_are_counted(self):
         def fetch(cik):

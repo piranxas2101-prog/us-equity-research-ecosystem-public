@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -82,49 +82,83 @@ def evaluate(agent_id: str, decision: dict[str, Any]) -> tuple[str, float, list[
     return verdict, score, criteria
 
 
-def sync_matured_outcomes(conn: Any) -> dict[str, int]:
-    """Attach already observed market outcomes to matching immutable episodes."""
+def full_check_due(mode: str, today: date) -> bool:
+    """``auto``: Saturday, when no session follows."""
+    return mode == "always" or (mode == "auto" and today.weekday() == 5)
+
+
+def sync_matured_outcomes(conn: Any, *, full_check: bool = False) -> dict[str, int]:
+    """Attach already observed market outcomes to matching immutable episodes, all of them or none.
+
+    The stored return of every known outcome is compared each night: a changed one stops the sync. Hashing its whole
+    evidence again needs ``full_check`` (weekly); on 2026-12-15 that was 1,094,406 of 1,127,541 outcomes and most of
+    54 minutes (owner 2026-12-16). Setups are read once: their ``run_id`` is stored after a text of ~20 KB.
+    Everything is read and compared first and the new outcomes are written at the end, so the database is locked for
+    other writers only for that short moment (code review 2026-12-16).
+    """
     try:
-        rows = conn.execute(
-            "SELECT e.episode_id,e.agent_id,po.horizon_days,po.observed_at,po.return_pct,"
-            "po.target_session_date,po.price_session_date,po.price_source,po.price_adjustment "
-            "FROM agent_learning_episodes e "
-            "JOIN candidate_setups cs ON cs.run_id=e.run_id AND UPPER(cs.ticker)=UPPER(e.subject_id) "
-            "JOIN price_outcomes po ON po.setup_id=cs.id "
-            "WHERE e.agent_id IN ('babis','giannis','petros') AND po.return_pct IS NOT NULL "
-            "ORDER BY e.episode_id,po.horizon_days"
-        ).fetchall()
+        setups = {row["id"]: (row["run_id"], str(row["ticker"]).upper())
+                  for row in conn.execute("SELECT id,run_id,ticker FROM candidate_setups") if row["run_id"] is not None}
+        episodes: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        for row in conn.execute("SELECT episode_id,agent_id,run_id,subject_id FROM agent_learning_episodes "
+                                "WHERE agent_id IN ('babis','giannis','petros') ORDER BY agent_id"):
+            episodes.setdefault((row["run_id"], str(row["subject_id"]).upper()), []).append(
+                (str(row["episode_id"]), str(row["agent_id"])))
+        outcomes = conn.execute("SELECT setup_id,horizon_days,observed_at,return_pct,target_session_date,"
+                                "price_session_date,price_source,price_adjustment FROM price_outcomes "
+                                "WHERE return_pct IS NOT NULL ORDER BY setup_id,horizon_days")
     except sqlite3.OperationalError:
         return {"available": 0, "inserted": 0, "existing": 0}
-    inserted = existing = 0
-    for row in rows:
-        evidence = {
-            "schema": "ecosystem.market_outcome_evidence.v1",
-            "agent_id": row["agent_id"],
-            "return_pct": float(row["return_pct"]),
-            "target_session_date": row["target_session_date"],
-            "price_session_date": row["price_session_date"],
-            "price_source": row["price_source"],
-            "price_adjustment": row["price_adjustment"],
-            "point_in_time": True,
-        }
-        _, created = learning.record_outcome(
-            conn, episode_id=str(row["episode_id"]), objective_id="market_return_pct",
-            horizon_days=int(row["horizon_days"]), matured_at=str(row["observed_at"]),
-            label=float(row["return_pct"]), label_confidence=1.0, evidence=evidence,
-        )
-        inserted += int(created)
-        existing += int(not created)
-    return {"available": len(rows), "inserted": inserted, "existing": existing}
+    available = inserted = 0
+    known: dict[str, dict[int, float]] = {}
+    known_setup = None
+    new: list[dict[str, Any]] = []
+    try:
+        for row in outcomes:
+            matches = episodes.get(setups.get(row["setup_id"], (None, "")), [])
+            horizon, value = int(row["horizon_days"]), float(row["return_pct"])
+            if row["setup_id"] != known_setup:
+                known_setup = row["setup_id"]
+                known = {episode_id: {int(o["horizon_days"]): float(o["label"]) for o in conn.execute(
+                    "SELECT horizon_days,label FROM agent_learning_outcomes WHERE episode_id=? "
+                    "AND objective_id='market_return_pct'", (episode_id,))} for episode_id, _ in matches}
+            for episode_id, agent_id in matches:
+                available += 1
+                if not full_check and known[episode_id].get(horizon) == value:
+                    continue
+                evidence = {
+                    "schema": "ecosystem.market_outcome_evidence.v1",
+                    "agent_id": agent_id,
+                    "return_pct": value,
+                    "target_session_date": row["target_session_date"],
+                    "price_session_date": row["price_session_date"],
+                    "price_source": row["price_source"],
+                    "price_adjustment": row["price_adjustment"],
+                    "point_in_time": True,
+                }
+                outcome = {"episode_id": episode_id, "objective_id": "market_return_pct", "horizon_days": horizon,
+                           "matured_at": str(row["observed_at"]), "label": value, "label_confidence": 1.0,
+                           "evidence": evidence}
+                if horizon in known[episode_id]:
+                    learning.record_outcome(conn, **outcome, commit=False)  # compares; a changed one stops the sync
+                else:
+                    new.append(outcome)
+        for outcome in new:
+            inserted += int(learning.record_outcome(conn, **outcome, commit=False)[1])
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return {"available": available, "inserted": inserted, "existing": available - inserted}
 
 
 def run(*, run_id: str, db_path: Path, output_path: Path,
-        minimum_lesson_support: int = MIN_LESSON_SUPPORT) -> dict[str, Any]:
+        minimum_lesson_support: int = MIN_LESSON_SUPPORT, full_check: bool = False) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     failures: Counter[tuple[str, str]] = Counter()
     with closing(market_intel_db.connect(db_path)) as conn:
         learning.init_schema(conn)
-        outcome_sync = sync_matured_outcomes(conn)
+        outcome_sync = sync_matured_outcomes(conn, full_check=full_check)
         rows = conn.execute(
             "SELECT episode_id,agent_id,task_id,subject_id,decision_json,decision_sha256 "
             "FROM agent_learning_episodes WHERE run_id=? AND agent_id IN ('babis','giannis','petros') "
@@ -203,7 +237,7 @@ def run(*, run_id: str, db_path: Path, output_path: Path,
         "active_decisions_changed": False, "model_states_changed": False,
         "evaluation_count": len(results), "agent_counts": dict(agent_counts),
         "verdict_counts": dict(verdict_counts), "lesson_candidates": lessons,
-        "matured_outcomes": outcome_sync,
+        "matured_outcomes": outcome_sync, "full_evidence_check": full_check,
         "results": results,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,9 +252,12 @@ def main() -> int:
     parser.add_argument("--output", type=Path,
                         default=Path("output/fundamental_learning_evaluation_latest.json"))
     parser.add_argument("--minimum-lesson-support", type=int, default=MIN_LESSON_SUPPORT)
+    parser.add_argument("--full-check", choices=("auto", "always", "never"), default="auto",
+                        help="hash the evidence of every stored outcome again (auto: on Saturday)")
     args = parser.parse_args()
     payload = run(run_id=args.run_id, db_path=args.db, output_path=args.output,
-                  minimum_lesson_support=max(1, args.minimum_lesson_support))
+                  minimum_lesson_support=max(1, args.minimum_lesson_support),
+                  full_check=full_check_due(args.full_check, date.today()))
     print(json.dumps({key: payload[key] for key in (
         "run_id", "evaluation_count", "agent_counts", "verdict_counts",
         "active_decisions_changed", "sokratis_role_changed")}, ensure_ascii=False))

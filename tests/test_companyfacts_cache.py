@@ -68,6 +68,22 @@ class StoreTests(unittest.TestCase):
         self.add_filing("10-K", "2026-09-23")  # day before the fetch: may not be in the copy yet
         self.assertEqual(self.cache().decide(1)[1]["reason"], "new_financial_filing")
 
+    def test_copy_status_says_why_a_copy_is_not_current(self):
+        self.assertEqual(self.cache().copy_status(1), "current")
+        self.assertEqual(self.cache().copy_status(2), "missing")
+        self.assertEqual(self.cache(today=date(2026, 10, 1)).copy_status(1), "calendar_gap")
+        self.assertEqual(self.cache(fetched=date(2026, 8, 20)).copy_status(1), "expired")
+        self.add_filing("10-Q", "2026-09-26")
+        self.assertEqual(self.cache().copy_status(1), "new_filing")
+        self.assertFalse(self.cache().is_current(1))
+
+    def test_a_known_report_is_a_new_filing_even_when_another_day_is_missing(self):
+        # Babis's rules read the stored document itself, so a company known to have reported is still downloaded
+        self.add_filing("10-Q", "2026-09-28")
+        cache = self.cache(today=date(2026, 10, 1))  # 2026-09-29 and 30 are not in the calendar
+        self.assertEqual(cache.copy_status(1), "new_filing")
+        self.assertEqual(cache.decide(1)[1]["reason"], "filing_calendar_gap")
+
     def test_calendar_gap_old_copy_and_tampering_force_a_download(self):
         self.assertEqual(self.cache(today=date(2026, 10, 1)).decide(1)[1]["reason"], "filing_calendar_gap")
         self.assertEqual(self.cache(fetched=date(2026, 8, 20)).decide(1)[1]["reason"], "cached_copy_older_than_max_age")

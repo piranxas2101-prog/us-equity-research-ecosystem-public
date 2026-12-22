@@ -82,24 +82,32 @@ def factor_labels(decision: dict[str, Any]) -> dict[str, str | None]:
 
 
 def load_outcomes(conn: Any, agents: tuple[str, ...] = SOURCE_AGENTS) -> list[dict[str, Any]]:
+    """One row per outcome and label group. A decision (~17 KB) is read and parsed once, not once per horizon: the
+    joined text of every outcome did not fit in memory (owner 2026-12-16)."""
     marks = ",".join("?" for _ in agents)
-    rows = conn.execute(
-        "SELECT e.agent_id,e.subject_id,e.run_id,e.observed_at,e.decision_json,o.horizon_days,o.label,o.evidence_json "
-        "FROM agent_learning_outcomes o JOIN agent_learning_episodes e ON e.episode_id=o.episode_id "
-        f"WHERE o.objective_id='market_return_pct' AND e.agent_id IN ({marks})", agents).fetchall()
+    episodes = conn.execute(
+        "SELECT episode_id,agent_id,subject_id,run_id,observed_at FROM agent_learning_episodes "
+        f"WHERE agent_id IN ({marks}) ORDER BY agent_id,observed_at,episode_id", agents).fetchall()
     out = []
-    for row in rows:
-        field = LABEL_ORDER[str(row["agent_id"])][0]
-        decision = json.loads(packed_text.unpack(row["decision_json"]) or "{}")
-        evidence = json.loads(row["evidence_json"] or "{}")
-        base = {"subject_id": row["subject_id"], "run_id": row["run_id"], "observed_at": row["observed_at"],
-                "horizon_days": int(row["horizon_days"]), "return_pct": float(row["label"]),
-                "target_session_date": evidence.get("target_session_date")}
-        out.append({**base, "agent_id": str(row["agent_id"]), "label": decision.get(field)})
-        if row["agent_id"] == "giannis":
-            for group, label in factor_labels(decision).items():
-                if label is not None:
-                    out.append({**base, "agent_id": group, "label": label})
+    for episode in episodes:
+        outcomes = conn.execute(
+            "SELECT horizon_days,label,evidence_json FROM agent_learning_outcomes "
+            "WHERE episode_id=? AND objective_id='market_return_pct' ORDER BY horizon_days", (episode["episode_id"],)).fetchall()
+        if not outcomes:
+            continue
+        agent = str(episode["agent_id"])
+        text = conn.execute("SELECT decision_json FROM agent_learning_episodes WHERE episode_id=?",
+                            (episode["episode_id"],)).fetchone()[0]
+        decision = json.loads(packed_text.unpack(text) or "{}")
+        groups = [(agent, decision.get(LABEL_ORDER[agent][0]))]
+        if agent == "giannis":
+            groups += [(group, label) for group, label in factor_labels(decision).items() if label is not None]
+        for row in outcomes:
+            evidence = json.loads(row["evidence_json"] or "{}")
+            base = {"subject_id": episode["subject_id"], "run_id": episode["run_id"], "observed_at": episode["observed_at"],
+                    "horizon_days": int(row["horizon_days"]), "return_pct": float(row["label"]),
+                    "target_session_date": evidence.get("target_session_date")}
+            out.extend({**base, "agent_id": group, "label": label} for group, label in groups)
     return out
 
 

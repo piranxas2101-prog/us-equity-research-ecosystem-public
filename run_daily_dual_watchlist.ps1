@@ -306,6 +306,18 @@ if ($FullMarket) {
     if ($LASTEXITCODE -ne 0) {
         Add-PipelineWarning "SEC companyfacts prefetch failed with exit code $LASTEXITCODE. Log: $prefetchLog"
     }
+    # Price bars for the whole scan, many symbols per request (owner 2026-12-16); does nothing while its switch
+    # pipeline.stage1_bulk_bars is off. Without it Babis asks symbol by symbol, so a failure never stops the run.
+    Mark-PipelineStep -Key "bulk_prices" -Agent "babis"
+    Write-Host "Collecting price bars for the scan..."
+    $bulkPricesLog = Join-Path $logDir "stage1_bulk_bars_$timestamp.log"
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $pythonPath "stage1_bulk_bars.py" 2>&1 | Tee-Object -FilePath $bulkPricesLog
+    $ErrorActionPreference = $previousErrorAction
+    if ($LASTEXITCODE -ne 0) {
+        Add-PipelineWarning "Bulk price bars failed with exit code $LASTEXITCODE. Log: $bulkPricesLog"
+    }
 }
 
 Mark-PipelineStep -Key "babis_refresh" -Agent "babis"

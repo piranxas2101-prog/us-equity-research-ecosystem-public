@@ -7,6 +7,7 @@ Start with the pages under **Current system**. Files under `archive/` preserve h
 | Topic | Document |
 | --- | --- |
 | Ecosystem state | [ECOSYSTEM_STATUS.md](ECOSYSTEM_STATUS.md) |
+| Nightly run: what to do when... (Greek) | [NIGHTLY_RUNBOOK.md](NIGHTLY_RUNBOOK.md) |
 | Pipeline and agents | [../PIPELINE_OVERVIEW.md](../PIPELINE_OVERVIEW.md) |
 | Agent learning | [AGENT_LEARNING_ARCHITECTURE.md](AGENT_LEARNING_ARCHITECTURE.md) |
 | Agent personalities and observable reasoning | [PERSONALITY_SYSTEM.md](PERSONALITY_SYSTEM.md) |

@@ -3,7 +3,9 @@ from __future__ import annotations
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 import agent_learning_control_plane as learning
 import fundamental_learning_evaluator as evaluator
@@ -120,6 +122,113 @@ class FundamentalLearningEvaluatorTests(unittest.TestCase):
             self.assertEqual(synced["inserted"], 1)
             self.assertEqual(before, after)
             self.assertEqual((outcome[0], outcome[1]), (10.0, 5))
+
+
+class MaturedOutcomeSyncTests(unittest.TestCase):
+    """The nightly sync reads every matured outcome but hashes and writes only the new ones (owner 2026-12-16)."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.conn = market_intel_db.connect(Path(folder.name) / "memory.db")
+        self.addCleanup(self.conn.close)
+        learning.init_schema(self.conn)
+        outcome_tracker.init_schema(self.conn)
+        for agent_id, task_id in evaluator.AGENT_TASKS.items():
+            learning.record_episode(self.conn, agent_id=agent_id, task_id=task_id, run_id="run-1", subject_id="ABC",
+                                    observed_at="2026-09-23T00:00:00Z", context={}, decision={"ticker": "ABC"},
+                                    policy_version="v1")
+        self.conn.execute("INSERT INTO candidate_setups(source_file,source_run_timestamp,ticker,observed_at,"
+                          "baseline_price,payload_json,run_id) VALUES('t','2026-09-23T00:00:00Z','abc',"
+                          "'2026-09-23T00:00:00Z',10.0,'{}','run-1')")
+        self.add_outcome(1, 2.5)
+        self.add_outcome(5, 10.0)
+
+    def add_outcome(self, horizon: int, value: float | None) -> None:
+        self.conn.execute("INSERT INTO price_outcomes(setup_id,horizon_days,target_session_date,price_session_date,"
+                          "price_source,price_adjustment,observed_at,price,return_pct,payload_json) "
+                          "VALUES(1,?,'2026-09-30','2026-09-30','test','raw_close','2026-09-30T22:00:00Z',11.0,?,'{}')",
+                          (horizon, value))
+        self.conn.commit()
+
+    def stored(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM agent_learning_outcomes").fetchone()[0]
+
+    def test_all_three_agents_get_their_outcomes_and_an_unknown_return_gets_none(self) -> None:
+        self.add_outcome(10, None)
+        self.assertEqual(evaluator.sync_matured_outcomes(self.conn), {"available": 6, "inserted": 6, "existing": 0})
+
+    def test_a_second_night_handles_only_the_new_outcomes(self) -> None:
+        evaluator.sync_matured_outcomes(self.conn)
+        self.add_outcome(10, 4.0)
+        with patch.object(learning, "record_outcome", wraps=learning.record_outcome) as record:
+            result = evaluator.sync_matured_outcomes(self.conn)
+        self.assertEqual(result, {"available": 9, "inserted": 3, "existing": 6})
+        self.assertEqual(record.call_count, 3)
+
+    def test_a_changed_return_is_still_refused(self) -> None:
+        evaluator.sync_matured_outcomes(self.conn)
+        self.conn.execute("UPDATE price_outcomes SET return_pct=99.0 WHERE horizon_days=5")
+        with self.assertRaisesRegex(ValueError, "Immutable outcome changed"):
+            evaluator.sync_matured_outcomes(self.conn)
+
+    def test_the_full_check_also_compares_the_evidence(self) -> None:
+        evaluator.sync_matured_outcomes(self.conn)
+        self.conn.execute("UPDATE price_outcomes SET price_source='other' WHERE horizon_days=5")
+        self.assertEqual(evaluator.sync_matured_outcomes(self.conn)["existing"], 6)
+        with self.assertRaisesRegex(ValueError, "Immutable outcome changed"):
+            evaluator.sync_matured_outcomes(self.conn, full_check=True)
+
+    def test_a_failure_leaves_nothing_half_written(self) -> None:
+        evaluator.sync_matured_outcomes(self.conn)
+        self.add_outcome(10, 4.0)
+        self.conn.execute("UPDATE price_outcomes SET return_pct=99.0 WHERE horizon_days=5")
+        self.conn.commit()
+        with self.assertRaises(ValueError):
+            evaluator.sync_matured_outcomes(self.conn)
+        self.assertEqual(self.stored(), 6)
+
+    def test_the_database_is_not_locked_while_the_stored_outcomes_are_checked(self) -> None:
+        """Code review 2026-12-16: the Saturday check of a million outcomes held the write lock from the first new one."""
+        evaluator.sync_matured_outcomes(self.conn)
+        self.add_outcome(3, 4.0)  # new, and read before the stored outcome of five days
+        order = []
+
+        def watch(conn, **values):
+            order.append((values["horizon_days"], conn.in_transaction))
+            return real(conn, **values)
+
+        real = learning.record_outcome
+        with patch.object(learning, "record_outcome", side_effect=watch):
+            result = evaluator.sync_matured_outcomes(self.conn, full_check=True)
+        self.assertEqual(result, {"available": 9, "inserted": 3, "existing": 6})
+        self.assertEqual([locked for horizon, locked in order if horizon != 3], [False] * 6)
+        self.assertEqual([horizon for horizon, _ in order[-3:]], [3, 3, 3])  # the writes come last, together
+        self.assertEqual(self.stored(), 9)
+
+    def test_another_writer_during_the_check_does_not_fail_the_sync(self) -> None:
+        """Debug 2026-12-16: an open read and then a write gave "database is locked" at once, without any waiting."""
+        evaluator.sync_matured_outcomes(self.conn)
+        self.add_outcome(3, 4.0)
+        path = self.conn.execute("PRAGMA database_list").fetchone()["file"]
+        real, written = learning.record_outcome, []
+
+        def after_another_writer(conn, **values):
+            if not written:
+                written.append(1)
+                with closing(market_intel_db.connect(Path(path))) as other:
+                    other.execute("UPDATE candidate_setups SET company='changed meanwhile'")
+                    other.commit()
+            return real(conn, **values)
+
+        with patch.object(learning, "record_outcome", side_effect=after_another_writer):
+            self.assertEqual(evaluator.sync_matured_outcomes(self.conn)["inserted"], 3)
+
+    def test_the_full_check_runs_on_saturday_unless_asked(self) -> None:
+        self.assertTrue(evaluator.full_check_due("auto", date(2026, 12, 26)))
+        self.assertFalse(evaluator.full_check_due("auto", date(2026, 12, 28)))
+        self.assertTrue(evaluator.full_check_due("always", date(2026, 12, 28)))
+        self.assertFalse(evaluator.full_check_due("never", date(2026, 12, 26)))
 
 
 if __name__ == "__main__":

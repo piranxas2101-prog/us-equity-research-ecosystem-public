@@ -41,53 +41,85 @@ def directional_return(raw_return: float | None, direction: str) -> float | None
 
 
 def load_trade_rows(db_path: Path, horizons: list[int], verdicts: list[str]) -> list[dict[str, Any]]:
+    """One row per signal and horizon with an outcome, ordered by horizon, outcome, agent and playbook.
+
+    Each table is read once and joined here (owner 2026-12-16). The joined query gave the whole text of the signal and
+    of the setup on every row: 646,387 rows of about 25 KB on 2026-12-15, ~16 GB on a 16 GB computer, twice a night.
+    A setup's text is read only when one of the columns it stands in for is empty.
+    """
     hs = ",".join("?" for _ in horizons)
     vs = ",".join("?" for _ in verdicts)
-    query = f"""
-        SELECT ss.agent_name, ss.playbook_name, ss.signal_verdict, ss.signal_score,
-               ss.confidence, ss.source_run_timestamp, ss.ticker, ss.payload_json AS signal_payload,
-               ss.trade_direction, ss.sector_id AS signal_sector_id,
-               ss.industry_id AS signal_industry_id, ss.catalyst_category_id AS signal_catalyst_id,
-               cs.company, cs.baseline_price, cs.giannis_score, cs.giannis_tier, cs.risk_level,
-               cs.sector, cs.industry, cs.sector_id, cs.industry_id, cs.classification_status,
-               cs.catalyst_category_id, cs.payload_json AS setup_payload,
-               po.horizon_days, po.price, po.return_pct, po.target_session_date
-        FROM strategy_signals ss
-        INNER JOIN candidate_setups cs
-          ON cs.source_run_timestamp = ss.source_run_timestamp AND cs.ticker = ss.ticker
-        INNER JOIN price_outcomes po ON po.setup_id = cs.id
-        WHERE ss.signal_verdict IN ({vs}) AND po.horizon_days IN ({hs})
-    """
+    signals: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    setups: dict[int, dict[str, Any]] = {}
+    result: list[dict[str, Any]] = []
     with closing(market_intel_db.connect(db_path)) as conn:
         market_intel_db.init_db(conn)
-        rows = conn.execute(query, (*verdicts, *horizons)).fetchall()
-    result: list[dict[str, Any]] = []
-    for row in rows:
-        signal = safe_payload(row["signal_payload"])
-        setup = safe_payload(row["setup_payload"])
-        direction = str(row["trade_direction"] or signal.get("trade_direction") or "flat").lower()
-        raw_return = to_float(row["return_pct"])
-        result.append({
-            "agent_name": row["agent_name"], "playbook_name": row["playbook_name"],
-            "signal_verdict": row["signal_verdict"], "signal_score": to_float(row["signal_score"]),
-            "confidence": row["confidence"], "confidence_probability": to_float(signal.get("confidence_probability")),
-            # older signals carried the risk tier under "confidence"; newer ones name it risk_tier
-            "risk_tier": signal.get("risk_tier") or (row["confidence"] if row["confidence"] in ("High", "Medium", "Low") else None),
-            "source_run_timestamp": row["source_run_timestamp"], "ticker": row["ticker"],
-            "company": row["company"], "baseline_price": to_float(row["baseline_price"]),
-            "giannis_score": to_float(row["giannis_score"]), "giannis_tier": row["giannis_tier"],
-            "risk_level": row["risk_level"], "trade_direction": direction,
-            "sector": row["sector"] or setup.get("sector") or "Unknown",
-            "industry": row["industry"] or setup.get("industry") or "Unknown",
-            "sector_id": row["signal_sector_id"] or row["sector_id"] or setup.get("sector_id") or "unknown",
-            "industry_id": row["signal_industry_id"] or row["industry_id"] or setup.get("industry_id") or "unknown.unknown",
-            "classification_status": row["classification_status"] or setup.get("classification_status") or "unknown",
-            "catalyst_category_id": row["signal_catalyst_id"] or row["catalyst_category_id"] or setup.get("catalyst_category_id") or "unknown",
-            "horizon_days": int(row["horizon_days"]), "price": to_float(row["price"]),
-            "target_session_date": row["target_session_date"],
-            "raw_symbol_return_pct": raw_return,
-            "directional_return_pct": directional_return(raw_return, direction),
-        })
+        conn.execute("BEGIN")  # the three reads see the same database
+        for row in conn.execute(
+                "SELECT agent_name,playbook_name,signal_verdict,signal_score,confidence,source_run_timestamp,ticker,"
+                "payload_json,trade_direction,sector_id,industry_id,catalyst_category_id FROM strategy_signals "
+                f"WHERE signal_verdict IN ({vs}) ORDER BY source_run_timestamp,ticker,agent_name,playbook_name",
+                verdicts):
+            payload = safe_payload(row["payload_json"])
+            signals.setdefault((row["source_run_timestamp"], row["ticker"]), []).append({
+                "agent_name": row["agent_name"], "playbook_name": row["playbook_name"],
+                "signal_verdict": row["signal_verdict"], "signal_score": to_float(row["signal_score"]),
+                "confidence": row["confidence"], "confidence_probability": to_float(payload.get("confidence_probability")),
+                # older signals carried the risk tier under "confidence"; newer ones name it risk_tier
+                "risk_tier": payload.get("risk_tier") or (row["confidence"] if row["confidence"] in ("High", "Medium", "Low") else None),
+                "trade_direction": str(row["trade_direction"] or payload.get("trade_direction") or "flat").lower(),
+                "sector_id": row["sector_id"], "industry_id": row["industry_id"],
+                "catalyst_category_id": row["catalyst_category_id"],
+            })
+        for row in conn.execute(
+                "SELECT id,source_run_timestamp,ticker,company,baseline_price,giannis_score,giannis_tier,risk_level,"
+                "sector,industry,sector_id,industry_id,classification_status,catalyst_category_id,"
+                "CASE WHEN COALESCE(sector,'')='' OR COALESCE(industry,'')='' OR COALESCE(sector_id,'')='' "
+                "OR COALESCE(industry_id,'')='' OR COALESCE(classification_status,'')='' "
+                "OR COALESCE(catalyst_category_id,'')='' THEN payload_json END AS payload FROM candidate_setups"):
+            if (row["source_run_timestamp"], row["ticker"]) not in signals:
+                continue
+            payload = safe_payload(row["payload"]) if row["payload"] else {}
+            setups[row["id"]] = {
+                "source_run_timestamp": row["source_run_timestamp"], "ticker": row["ticker"],
+                "company": row["company"], "baseline_price": to_float(row["baseline_price"]),
+                "giannis_score": to_float(row["giannis_score"]), "giannis_tier": row["giannis_tier"],
+                "risk_level": row["risk_level"],
+                "sector": row["sector"] or payload.get("sector") or "Unknown",
+                "industry": row["industry"] or payload.get("industry") or "Unknown",
+                "sector_id": row["sector_id"] or payload.get("sector_id") or "unknown",
+                "industry_id": row["industry_id"] or payload.get("industry_id") or "unknown.unknown",
+                "classification_status": row["classification_status"] or payload.get("classification_status") or "unknown",
+                "catalyst_category_id": row["catalyst_category_id"] or payload.get("catalyst_category_id") or "unknown",
+            }
+        for row in conn.execute(
+                "SELECT setup_id,horizon_days,price,return_pct,target_session_date FROM price_outcomes "
+                f"WHERE horizon_days IN ({hs}) ORDER BY horizon_days,id", horizons):
+            setup = setups.get(row["setup_id"])
+            if setup is None:
+                continue
+            raw_return = to_float(row["return_pct"])
+            for signal in signals[(setup["source_run_timestamp"], setup["ticker"])]:
+                direction = signal["trade_direction"]
+                result.append({
+                    "agent_name": signal["agent_name"], "playbook_name": signal["playbook_name"],
+                    "signal_verdict": signal["signal_verdict"], "signal_score": signal["signal_score"],
+                    "confidence": signal["confidence"], "confidence_probability": signal["confidence_probability"],
+                    "risk_tier": signal["risk_tier"],
+                    "source_run_timestamp": setup["source_run_timestamp"], "ticker": setup["ticker"],
+                    "company": setup["company"], "baseline_price": setup["baseline_price"],
+                    "giannis_score": setup["giannis_score"], "giannis_tier": setup["giannis_tier"],
+                    "risk_level": setup["risk_level"], "trade_direction": direction,
+                    "sector": setup["sector"], "industry": setup["industry"],
+                    "sector_id": signal["sector_id"] or setup["sector_id"],
+                    "industry_id": signal["industry_id"] or setup["industry_id"],
+                    "classification_status": setup["classification_status"],
+                    "catalyst_category_id": signal["catalyst_category_id"] or setup["catalyst_category_id"],
+                    "horizon_days": int(row["horizon_days"]), "price": to_float(row["price"]),
+                    "target_session_date": row["target_session_date"],
+                    "raw_symbol_return_pct": raw_return,
+                    "directional_return_pct": directional_return(raw_return, direction),
+                })
     return result
 
 

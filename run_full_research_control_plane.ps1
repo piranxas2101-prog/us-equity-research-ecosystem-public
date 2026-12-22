@@ -167,47 +167,32 @@ try {
     $agentAudit = Get-Content "output/research_only_audit_latest.json" -Raw | ConvertFrom-Json
     $state.agent_audit_status = if ($agentAudit.run_id -eq $runId) { [string]$agentAudit.status } else { "run_id_mismatch" }
 
+    # AFTER THE RESEARCH: a step below may fail without failing the run (after_run_steps.ps1, owner 2026-12-16): the
+    # research is complete and checked, and a "failed" run starts the fallback research in its place. The seconds of
+    # each step are read by run_performance_log.py. Only a learning step that changed a decision still fails the run.
+    . (Join-Path $projectRoot "after_run_steps.ps1")
     $state.status = "recording_learning_episodes"
     $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pointer -Encoding UTF8
-    # How long each step after the pipeline takes (run_performance_log.py reads it; 2026-12-05: these steps grew
-    # to about 2.5 hours and nothing recorded which one). Timing only: no step or its order changes.
-    $state.after_run_seconds = [ordered]@{}
-    $afterMark = Get-Date
-    & $pythonPath "record_agent_learning_run.py" "--run-id" $runId
-    if ($LASTEXITCODE -ne 0) { throw "Agent learning episode recording failed" }
-    $state.after_run_seconds["learning_record"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
-    & $pythonPath "fundamental_learning_evaluator.py" `
-        "--run-id" $runId `
-        "--output" "output/fundamental_learning_evaluation_latest.json"
-    if ($LASTEXITCODE -ne 0) { throw "Independent fundamental learning evaluation failed" }
-    $learningEvaluation = Get-Content "output/fundamental_learning_evaluation_latest.json" -Raw | ConvertFrom-Json
-    if ($learningEvaluation.run_id -ne $runId -or $learningEvaluation.sokratis_role_changed -or $learningEvaluation.active_decisions_changed) {
-        throw "Independent learning evaluation contract failed"
+    $recorded = Invoke-AfterRunStep $state "learning_record" { & $pythonPath "record_agent_learning_run.py" "--run-id" $runId }
+    $evaluated = Invoke-AfterRunStep $state "learning_evaluation" {
+        & $pythonPath "fundamental_learning_evaluator.py" "--run-id" $runId "--output" "output/fundamental_learning_evaluation_latest.json"
     }
-    $state["learning_evaluation_status"] = "completed"
-    $state["learning_evaluation_count"] = [int]$learningEvaluation.evaluation_count
-    $state.after_run_seconds["learning_evaluation"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
+    $state["learning_evaluation_status"] = if (-not $evaluated) { "failed" } elseif (-not $recorded) { "no_episodes" } else { "completed" }
+    if ($evaluated) {
+        $learningEvaluation = Get-Content "output/fundamental_learning_evaluation_latest.json" -Raw | ConvertFrom-Json
+        if ($learningEvaluation.run_id -ne $runId -or $learningEvaluation.sokratis_role_changed -or $learningEvaluation.active_decisions_changed) {
+            throw "Independent learning evaluation contract failed"
+        }
+        $state["learning_evaluation_count"] = [int]$learningEvaluation.evaluation_count
+    }
     # Read-only checks of realised outcomes: Giannis tiers and Petros verdicts against SPY, trader confidence
-    # labels against their results. Reports and lesson candidates only; a failure here never fails the run.
-    try {
-        & $pythonPath "outcome_evaluator.py" "--out-prefix" "output/outcome_evaluation"
-        if ($LASTEXITCODE -ne 0) { Write-Warning "Outcome evaluation failed with exit code $LASTEXITCODE" }
-        $state.after_run_seconds["outcome_evaluator"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
-        & $pythonPath "trader_calibration.py" "--out-prefix" "output/trader_calibration"
-        if ($LASTEXITCODE -ne 0) { Write-Warning "Trader calibration failed with exit code $LASTEXITCODE" }
-        $state.after_run_seconds["trader_calibration"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
-    } catch {
-        Write-Warning "Outcome checks could not run: $($_.Exception.Message)"
-    }
-    & $pythonPath "agent_learning_control_plane.py" "dashboard"
-    if ($LASTEXITCODE -ne 0) { throw "Agent learning dashboard generation failed" }
-    & $pythonPath "analyst_report.py"
-    if ($LASTEXITCODE -ne 0) { throw "Analyst report generation failed" }
-    & $pythonPath "research_portal.py"
-    if ($LASTEXITCODE -ne 0) { throw "Research portal generation failed" }
-    $state.after_run_seconds["reports"] = [math]::Round(((Get-Date) - $afterMark).TotalSeconds, 1); $afterMark = Get-Date
-    $state.learning_status = "episodes_recorded"
-    $state.status = if ($receipt.status -eq "ready" -and $state.technical_errors -eq 0 -and $state.agent_audit_status -eq "pass") { "completed" } else { "completed_review_required" }
+    # labels against their results. Reports and lesson candidates only.
+    [void](Invoke-AfterRunStep $state "outcome_evaluator" { & $pythonPath "outcome_evaluator.py" "--out-prefix" "output/outcome_evaluation" })
+    [void](Invoke-AfterRunStep $state "trader_calibration" { & $pythonPath "trader_calibration.py" "--out-prefix" "output/trader_calibration" })
+    [void](Invoke-AfterRunStep $state "reports" { & $pythonPath "agent_learning_control_plane.py" "dashboard" } `
+        { & $pythonPath "analyst_report.py" } { & $pythonPath "research_portal.py" })
+    $state.learning_status = if ($recorded) { "episodes_recorded" } else { "failed" }
+    $state.status = if ($receipt.status -eq "ready" -and $state.technical_errors -eq 0 -and $state.agent_audit_status -eq "pass" -and -not $state["after_run_warnings"]) { "completed" } else { "completed_review_required" }
 } catch {
     $state.status = "failed"
     $state.error = $_.Exception.Message

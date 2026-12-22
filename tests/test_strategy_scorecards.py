@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+from contextlib import closing
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
+import market_intel_db
+import outcome_tracker
 import strategy_scorecards
 
 
@@ -101,6 +108,73 @@ class StrategyScorecardTests(unittest.TestCase):
             self._row("periklis", "early_accumulation_swing", "AAA", -5.0, direction="short"),
         ]
         self.assertEqual(len(strategy_scorecards.unique_decisions(rows)), 2)
+
+
+class TradeRowLoadingTests(unittest.TestCase):
+    """Every signal and setup is read once, whatever the number of horizons (owner 2026-12-16)."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db = Path(folder.name) / "m.db"
+        with closing(market_intel_db.connect(self.db)) as conn:
+            outcome_tracker.init_schema(conn)
+            self.setup(conn, 1, "AAA", sector="Technology", industry="Software", sector_id="tech",
+                       industry_id="tech.software", classification_status="classified", catalyst_category_id="none",
+                       payload={"sector": "NOT READ"})
+            self.setup(conn, 2, "BBB", sector="", industry=None, sector_id=None, industry_id=None,
+                       classification_status=None, catalyst_category_id=None,
+                       payload={"sector": "Energy", "industry": "Oil", "sector_id": "energy",
+                                "industry_id": "energy.oil", "classification_status": "pending"})
+            # written out of order: the rows must come back by agent and playbook, as the unique index gives them
+            self.signal(conn, "yankos", "AAA", "p2", "candidate", direction="short", payload={"risk_tier": "High"})
+            self.signal(conn, "periklis", "AAA", "p1", "watch", direction=None, confidence="Low",
+                        payload={"trade_direction": "LONG", "confidence_probability": 0.4})
+            self.signal(conn, "yankos", "BBB", "p1", "candidate", direction="long", sector_id="signal_sector", payload={})
+            self.signal(conn, "yankos", "BBB", "p9", "reject", direction="long", payload={})
+            for setup_id in (2, 1):
+                for horizon, value in ((5, 4.0), (1, -2.0), (60, 9.0)):
+                    conn.execute("INSERT INTO price_outcomes(setup_id,horizon_days,target_session_date,observed_at,"
+                                 "price,return_pct,payload_json) VALUES(?,?,'2026-09-30','x',11.0,?,'{}')",
+                                 (setup_id, horizon, value))
+            conn.commit()
+
+    @staticmethod
+    def setup(conn, setup_id, ticker, payload, **columns) -> None:
+        conn.execute(f"INSERT INTO candidate_setups(id,source_file,source_run_timestamp,ticker,observed_at,baseline_price,"
+                     f"payload_json,{','.join(columns)}) VALUES(?,'f','2026-09-01T10:00',?,'x',10.0,?"
+                     f"{',?' * len(columns)})", (setup_id, ticker, json.dumps(payload), *columns.values()))
+
+    @staticmethod
+    def signal(conn, agent, ticker, playbook, verdict, payload, direction=None, confidence=None, sector_id=None) -> None:
+        conn.execute("INSERT INTO strategy_signals(agent_name,source_run_timestamp,ticker,playbook_name,created_at,"
+                     "signal_verdict,confidence,rationale_json,payload_json,trade_direction,sector_id) "
+                     "VALUES(?,'2026-09-01T10:00',?,?,'x',?,?,'[]',?,?,?)",
+                     (agent, ticker, playbook, verdict, confidence, json.dumps(payload), direction, sector_id))
+
+    def load(self):
+        return strategy_scorecards.load_trade_rows(self.db, [1, 5], ["candidate", "watch"])
+
+    def test_rows_keep_their_order_and_values(self) -> None:
+        rows = self.load()
+        self.assertEqual([(r["horizon_days"], r["ticker"], r["agent_name"], r["playbook_name"]) for r in rows],
+                         [(h, *rest) for h in (1, 5) for rest in (("BBB", "yankos", "p1"), ("AAA", "periklis", "p1"),
+                                                                  ("AAA", "yankos", "p2"))])
+        bbb, periklis, yankos = rows[:3]
+        self.assertEqual((bbb["sector"], bbb["industry"], bbb["sector_id"], bbb["industry_id"],
+                          bbb["classification_status"], bbb["catalyst_category_id"]),
+                         ("Energy", "Oil", "signal_sector", "energy.oil", "pending", "unknown"))
+        self.assertEqual((periklis["trade_direction"], periklis["confidence_probability"], periklis["risk_tier"],
+                          periklis["directional_return_pct"]), ("long", 0.4, "Low", -2.0))
+        self.assertEqual((yankos["trade_direction"], yankos["risk_tier"], yankos["sector"],
+                          yankos["directional_return_pct"]), ("short", "High", "Technology", 2.0))
+
+    def test_each_text_is_parsed_once_and_a_complete_setup_not_at_all(self) -> None:
+        with patch.object(strategy_scorecards, "safe_payload", wraps=strategy_scorecards.safe_payload) as parse:
+            self.load()
+        texts = [call.args[0] for call in parse.call_args_list if call.args[0]]
+        self.assertEqual(len(texts), 4)  # three signals with an asked verdict, and the setup with empty columns
+        self.assertFalse(any("NOT READ" in text for text in texts))
 
 
 if __name__ == "__main__":

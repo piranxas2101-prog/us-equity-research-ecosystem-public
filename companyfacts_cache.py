@@ -196,7 +196,12 @@ class CompanyFactsCache:
         return json.loads(body), provenance
 
     def is_current(self, cik: int) -> bool:
-        """A stored copy exists, is within max age and no financial form was filed since (no document read).
+        """A stored copy exists, is within max age and no financial form was filed since (no document read)."""
+        return self.copy_status(cik) == "current"
+
+    def copy_status(self, cik: int) -> str:
+        """``current``, ``missing``, ``expired``, ``new_filing`` or ``calendar_gap`` (a day of the SEC calendar is not
+        known and no report is recorded on the known ones: nobody can say whether the copy is current).
 
         The cheap check the nightly prefetch uses to decide whether a company needs a new download; ``decide``
         stays the authority on reuse (it also verifies the document hash)."""
@@ -204,14 +209,19 @@ class CompanyFactsCache:
         try:
             fetched = date.fromisoformat(json.loads(meta_path.read_text(encoding="utf-8"))["fetched_date_et"])
         except (OSError, ValueError, KeyError):
-            return False
+            return "missing"
         if (self.today - fetched).days > self.max_age_days:
-            return False
+            return "expired"
         filings = self._financial_filings(cik, since=fetched - timedelta(days=2), until=previous_business_day(self.today))
-        return filings == []
+        if filings is None:  # unknown as a whole; a report already seen on a covered day is still a reason to download
+            filings = self._financial_filings(cik, since=fetched - timedelta(days=2),
+                                              until=previous_business_day(self.today), recorded_only=True)
+            return "new_filing" if filings else "calendar_gap"
+        return "new_filing" if filings else "current"
 
-    def _financial_filings(self, cik: int, *, since: date, until: date) -> list[dict[str, Any]] | None:
-        from research_registry.sec_filing_index import filed_since
+    def _financial_filings(self, cik: int, *, since: date, until: date,
+                           recorded_only: bool = False) -> list[dict[str, Any]] | None:
+        from research_registry.sec_filing_index import filed_since, recorded_filings
 
         if not self.filing_db.is_file():
             return None
@@ -220,7 +230,8 @@ class CompanyFactsCache:
         except sqlite3.Error:
             return None
         try:
-            found = filed_since(db, cik, since, until=until, category="financial")
+            found = (recorded_filings if recorded_only else filed_since)(db, cik, since, until=until,
+                                                                         category="financial")
         except sqlite3.Error:
             return None  # calendar tables missing: nothing is known
         finally:

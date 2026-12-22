@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from common import load_json
+from run_manifest import git_state
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "output"
@@ -268,6 +269,102 @@ def _check_audit(ctx: Context) -> None:
             ctx.warnings.append("Research-only agent audit requires review.")
 
 
+# The night in blocks (owner 2026-12-16). The afternoon session needs "research" and "market"; the night goes on when a
+# step of the other blocks fails, except the first check.
+BLOCKS = {
+    "checks": "Έλεγχοι πριν ξεκινήσει",
+    "collection": "Συλλογή δεδομένων για τον Babis",
+    "research": "Έρευνα: Babis, Giannis, Petros, traders",
+    "market": "Αγορά και ημερολόγιο αποτελεσμάτων",
+    "learning": "Μάθηση",
+    "reports": "Αναφορές και αρχείο",
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    block: str
+    does: str  # for the owner and the runbook
+    after: tuple[str, ...] = ()  # the steps whose result it reads tonight
+    afternoon: tuple[str, ...] = ()  # who reads its result in the afternoon session (besides the traders' files)
+
+
+# In the order of build_stages; tests/test_daily_pipeline.py checks the order and the files named in the code.
+STEPS = {
+    "gate_unknown_data": Step("checks", "Ελέγχει το συμβόλαιο για τα άγνωστα δεδομένα"),
+    "gate_personality": Step("checks", "Ελέγχει το μητρώο προσωπικοτήτων"),
+    "gate_methodology": Step("checks", "Ελέγχει το μητρώο μεθοδολογίας"),
+    "gate_assimilation": Step("checks", "Ελέγχει τις αναφορές αφομοίωσης"),
+    "gate_personality_behavior": Step("checks", "Πρόβα συμπεριφοράς των agents"),
+    "gate_playbook_assimilation": Step("checks", "Εξέταση των playbooks"),
+    "baseline_backup": Step("checks", "Κρατά τα χθεσινά αποτελέσματα για σύγκριση"),
+    "sec_prefetch": Step("collection", "Κατεβάζει στοιχεία SEC που λείπουν ή άλλαξαν"),
+    "bulk_prices": Step("collection", "Φέρνει μαζικά τις τιμές (αν ο διακόπτης είναι ανοιχτός)"),
+    "babis": Step("research", "Babis: ανακάλυψη, ταξινόμηση, δρομολόγηση", ("sec_prefetch", "bulk_prices")),
+    "giannis": Step("research", "Giannis: βαθμολογία", ("babis",)),
+    "information_ledger": Step("research", "Καταγράφει ποια στοιχεία είχε κάθε απόφαση", ("babis", "giannis")),
+    "control_plane_batch": Step("research", "Φτιάχνει φάκελο στοιχείων για κάθε εταιρεία", ("babis",)),
+    "petros": Step("research", "Petros: σύνθεση και αποτίμηση", ("babis", "giannis")),
+    "deep_research": Step("research", "Βαθύτερη έρευνα στους υποψήφιους του Petros", ("petros",)),
+    "fundamental_packet": Step("research", "Παγώνει το πακέτο που διαβάζουν οι traders",
+                               ("babis", "giannis", "petros", "deep_research")),
+    "price_history": Step("research", "Ενημερώνει την τοπική αποθήκη τιμών για τη λίστα", ("babis",)),
+    "yankos": Step("research", "Yankos: σήματα μικρής διάρκειας", ("babis", "giannis", "fundamental_packet", "price_history")),
+    "periklis": Step("research", "Periklis: σήματα swing", ("babis", "giannis", "fundamental_packet", "price_history")),
+    "experiment_registry": Step("research", "Κλειδώνει τις προβλέψεις της ημέρας", ("giannis", "yankos", "periklis")),
+    "outcome_record": Step("learning", "Καταγράφει τις σημερινές αποφάσεις για μέτρηση", ("giannis",)),
+    "outcome_refresh": Step("learning", "Μετρά τι έκαναν οι παλιότερες αποφάσεις", ("outcome_record",)),
+    "strategy_backtest": Step("learning", "Βαθμολογεί τις στρατηγικές", ("yankos", "periklis", "outcome_refresh")),
+    "macro_environment": Step("market", "Οικονομία, αγορά και τιμές όλων των εταιρειών", afternoon=("the paper ledger", "thesis exits")),
+    "market_state": Step("market", "Κατάσταση της αγοράς", ("macro_environment",), afternoon=("Koulis", "the paper ledger", "the session report", "the debate")),
+    "news_watch": Step("market", "Τίτλοι για θέσεις και υποψήφιους", ("yankos", "periklis"), afternoon=("the pre-open check", "the session report", "the debate")),
+    "periodic_results": Step("market", "Ποιες εταιρείες δημοσίευσαν αποτελέσματα", ("babis",)),
+    "press_release_reader": Step("market", "Διαβάζει δελτία αποτελεσμάτων", ("babis", "periodic_results")),
+    "earnings_journal": Step("market", "Ημερολόγιο αντιδράσεων στα αποτελέσματα", ("babis", "periodic_results", "macro_environment")),
+    "sec_results_releases": Step("market", "Ανακοινώσεις αποτελεσμάτων από τη SEC", ("earnings_journal",)),
+    "results_calendar": Step("market", "Πότε ανακοινώνει ποιος", ("earnings_journal", "sec_results_releases"), afternoon=("Koulis", "the multi-day monitor", "the short-gate data")),
+    "sokratis": Step("learning", "Sokratis: μαθήματα για τους traders",
+                     ("yankos", "periklis", "strategy_backtest", "macro_environment", "market_state", "earnings_journal")),
+    "petros_train": Step("learning", "Εκπαιδεύει το μοντέλο του Petros, σε σκιά", ("petros", "outcome_refresh")),
+    "compare": Step("reports", "Συγκρίνει με την προηγούμενη νύχτα",
+                    ("baseline_backup", "babis", "giannis", "petros", "yankos", "periklis")),
+    "meeting": Step("reports", "Κοινή αναφορά των agents", ("babis", "giannis", "petros", "yankos", "periklis", "compare")),
+    "action_report": Step("reports", "Αναφορά ενεργειών της ημέρας",
+                          ("babis", "giannis", "yankos", "periklis", "strategy_backtest", "meeting")),
+    "summary": Step("reports", "Σύνοψη του ραν", ("babis",)),
+    "coordination": Step("reports", "Κατάσταση συντονισμού", ("babis", "giannis", "petros", "yankos", "periklis", "summary")),
+    "research_audit": Step("reports", "Ελέγχει ότι η έρευνα έμεινε μόνο έρευνα",
+                           ("babis", "giannis", "petros", "fundamental_packet", "yankos", "periklis", "sokratis")),
+    "research_audit_check": Step("reports", "Διαβάζει το αποτέλεσμα του ελέγχου", ("research_audit",)),
+    "manifest": Step("reports", "Αρχειοθετεί το ραν με αποτυπώματα",
+                     ("information_ledger", "control_plane_batch", "fundamental_packet", "experiment_registry", "market_state",
+                      "results_calendar", "sokratis", "petros_train", "action_report", "summary", "coordination",
+                      "research_audit")),
+}
+
+
+def readers_of(name: str) -> list[str]:
+    """The steps that read, directly or through others, what ``name`` writes."""
+    found = {name}
+    for other, step in STEPS.items():  # in running order, so one pass is enough
+        if found & set(step.after):
+            found.add(other)
+    return [other for other in STEPS if other in found and other != name]
+
+
+def step_table() -> list[str]:
+    """The table of the runbook (docs/NIGHTLY_RUNBOOK.md)."""
+    critical = {stage.name for stage in build_stages() if stage.critical}
+    lines = ["| Βήμα | Τι κάνει | Αν αποτύχει |", "|---|---|---|"]
+    block = ""
+    for name, step in STEPS.items():
+        if step.block != block:
+            block = step.block
+            lines.append(f"| **{BLOCKS[block]}** | | |")
+        lines.append(f"| `{name}` | {step.does} | {'**σταματά η νύχτα**' if name in critical else 'προειδοποίηση'} |")
+    return lines
+
+
 def build_stages() -> list[Stage]:
     theory = "ecosystem_theory_contract.json"
     # owner 2026-11-18 (ADR-002): only the gate that protects data and contracts stops the night; the documentation
@@ -289,6 +386,10 @@ def build_stages() -> list[Stage]:
         # SEC companyfacts for every scanned company (owner decision 2026-10-12); never stops the run
         Stage("sec_prefetch", False, lambda c: _py(c, "companyfacts_prefetch.py"),
               skip_reason=lambda c: None if c.options.full_market else "Prefetch runs only for full-market runs."),
+        # price bars for the whole scan, many symbols per request (owner 2026-12-16); does nothing while its switch
+        # pipeline.stage1_bulk_bars is off, and without it Babis asks symbol by symbol as before
+        Stage("bulk_prices", False, lambda c: _py(c, "stage1_bulk_bars.py"),
+              skip_reason=lambda c: None if c.options.full_market else "Bulk prices run only for full-market runs."),
         Stage("babis", True, _babis, outputs=(BABIS,)),
         Stage("giannis", True, lambda c: _py(c, "giannis_rule_based_from_shortlist.py", "--shortlist", BABIS,
                                              "--out-prefix", "output/giannis_rule_based"), outputs=(GIANNIS,)),
@@ -394,10 +495,19 @@ def _save_state(path: Path, state: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
+def code_commit(root: Path) -> str | None:
+    """The commit of the folder the steps load their code from (None when git does not answer)."""
+    return git_state(root)["commit"]
+
+
 def run_pipeline(stages: list[Stage], ctx: Context, *, state_path: Path,
                  executor: Callable[[list[str], Path, dict[str, str]], int] = execute,
-                 previous: dict[str, Any] | None = None, root: Path = ROOT) -> dict[str, Any]:
+                 previous: dict[str, Any] | None = None, root: Path = ROOT,
+                 code_version: Callable[[Path], str | None] = code_commit) -> dict[str, Any]:
     """Run stages in order, saving state after each one.
+
+    Every step loads its code when it starts, so a change of the folder during the run mixes two versions: the commit
+    is recorded at the start and at the end, and a difference is a warning (owner 2026-12-16).
 
     With ``previous`` (resume), stages that finished in that run are reused as
     long as their outputs still hash the same; otherwise the resume is refused.
@@ -424,6 +534,10 @@ def run_pipeline(stages: list[Stage], ctx: Context, *, state_path: Path,
                              "started_at": (previous or {}).get("started_at") or _now(), "stages": [],
                              "options": saved_options(ctx.options),
                              "warnings": ctx.warnings, "baseline": ctx.baseline}
+    versions: dict[str, Any] = {"start": code_version(root), "end": None}
+    if previous and (earlier := previous.get("code_version")):
+        versions["earlier_starts"] = [*(earlier.get("earlier_starts") or []), earlier.get("start")]
+    state["code_version"] = versions
     if previous:
         state["resumed_at"] = [*(previous.get("resumed_at") or []), _now()]
     _save_state(state_path, state)
@@ -443,6 +557,10 @@ def run_pipeline(stages: list[Stage], ctx: Context, *, state_path: Path,
                      failed_stage=current, error=f"{type(exc).__name__}: {str(exc)[:300]}", finished_at=_now())
         _save_state(state_path, state)
         raise
+    versions["end"] = code_version(root)
+    if None not in (versions["start"], versions["end"]) and versions["start"] != versions["end"]:
+        ctx.warnings.append(f"The code changed during the run: it started with {versions['start'][:7]} and ended with "
+                            f"{versions['end'][:7]}. Steps of one night used different versions.")
     state.update(status="completed_with_warnings" if ctx.warnings else "completed", finished_at=_now())
     _save_state(state_path, state)
     return state
@@ -476,7 +594,11 @@ def _run_stage(stage: Stage, ctx: Context, state: dict[str, Any], state_path: Pa
             entry["status"] = "failed"
         else:
             entry["status"] = "warning"
-            ctx.warnings.append(f"Stage {stage.name} failed with exit code {code}. Log: {entry.get('log', '-')}")
+            readers = [name for name in readers_of(stage.name) if STEPS[name].block != "reports"] if stage.name in STEPS else []
+            ctx.warnings.append(f"Stage {stage.name} failed with exit code {code}. Log: {entry.get('log', '-')}"
+                                + (f" It is read by: {', '.join(readers)}." if readers else "")
+                                + (f" In the afternoon: {', '.join(STEPS[stage.name].afternoon)}."
+                                   if stage.name in STEPS and STEPS[stage.name].afternoon else ""))
     entry["seconds"] = round(time.monotonic() - started, 1)
     entry["finished_at"] = _now()
     entry["warnings"] = ctx.warnings[warnings_before:]
@@ -571,7 +693,11 @@ def _options(args: argparse.Namespace, run_id: str) -> Options:
 
 def describe(stages: list[Stage], ctx: Context) -> list[str]:
     lines = []
+    block = ""
     for number, stage in enumerate(stages, start=1):
+        if stage.name in STEPS and STEPS[stage.name].block != block:
+            block = STEPS[stage.name].block
+            lines.append(f"-- {BLOCKS[block]}")
         kind = "critical" if stage.critical else "warn-only"
         if stage.action:
             detail = "(internal step)"
@@ -600,11 +726,17 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--run-id", default="")
         if name == "run":
             cmd.add_argument("--resume", default="", help="Continue a failed run by its run id.")
+    sub.add_parser("steps", help="the table of the steps, for the runbook")
     status_cmd = sub.add_parser("status")
     status_cmd.add_argument("run_id")
     args = parser.parse_args(argv)
     os.chdir(ROOT)
 
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if args.command == "steps":
+        print("\n".join(step_table()))
+        return 0
     if args.command == "status":
         state = load_json(STATE_DIR / args.run_id / "pipeline_state.json")
         print(f"{state['run_id']}: {state['status']}")

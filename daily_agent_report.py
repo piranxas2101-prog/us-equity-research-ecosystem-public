@@ -33,6 +33,7 @@ MEMBERSHIP_REASON_GR = {
 }
 LANE_GR = {"etf_lane": "ETF/funds", "spac_lane": "SPAC", "issuer_card": "τίτλοι εκδότη"}
 STEP_GR = {
+    "bulk_prices": "Μαζικές τιμές για τον Babis",
     "sec_prefetch": "SEC companyfacts για όλες τις εταιρείες", "price_history": "Τιμές shortlist στην αποθήκη", "macro_environment": "Περιβάλλον οικονομίας και αγοράς", "market_state": "Κατάσταση της αγοράς", "babis_refresh": "Babis · σάρωση συμβόλων", "giannis_triage": "Giannis · πρώτη διαλογή",
     "information_ledger": "Καταγραφή πληροφοριών",
     "control_plane_batch": "Προφίλ, τομεακοί agents, οικονομικά SEC, ανάλυση",
@@ -231,6 +232,9 @@ def _attention_section(run_dir: Path, previous: Path | None, state: dict[str, An
         items.append(f"Το run δεν ολοκληρώθηκε κανονικά (κατάσταση {status}).")
     if state.get("technical_errors"):
         items.append(f"Τεχνικά σφάλματα: {state['technical_errors']}.")
+    if state.get("after_run_warnings"):
+        items.append("Απέτυχαν βήματα μετά την έρευνα (η έρευνα ολοκληρώθηκε κανονικά): "
+                     + " · ".join(str(w) for w in state["after_run_warnings"]) + ".")
     art = run_dir / "artifacts"
     counts = _load(art / "fundamental_control_plane_batch_latest.json").get("counts") or {}
     old_counts = _load(previous / "artifacts" / "fundamental_control_plane_batch_latest.json").get("counts") or {} if previous else {}
@@ -410,7 +414,9 @@ def build_report(run_dir: Path, timings: dict[str, Any] | None = None, state: di
             c = prefetch["counts"]
             lines.append(f"- SEC companyfacts για όλες τις εταιρείες: κάλυψη {_v(prefetch.get('coverage_pct'), 1)}% "
                          f"({_v(c.get('current'), 0)} τρέχουσες, {_v(c.get('downloaded'), 0)} νέες λήψεις απόψε, "
-                         f"{_v(c.get('deferred'), 0)} για επόμενα βράδια, {_v(c.get('failed'), 0)} αποτυχίες).")
+                         f"{_v(c.get('deferred'), 0)} για επόμενα βράδια, {_v(c.get('failed'), 0)} αποτυχίες)."
+                         + (f" {c['waiting_calendar']} περιμένουν ημέρα που λείπει από το ημερολόγιο της SEC."
+                            if c.get("waiting_calendar") else ""))
         for key, label in (("companyfacts", "SEC companyfacts (Β)"), ("stage1_info", "yfinance Babis (Γ)")):
             decision = gate.get(key) or {}
             lines.append(f"- {label}: κατάσταση {_v((modes.get(key) or {}).get('mode'), 0) if modes.get(key) else 'όπως στη ρύθμιση'}"

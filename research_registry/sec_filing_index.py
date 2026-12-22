@@ -199,6 +199,13 @@ def filed_since(db: sqlite3.Connection, cik: str | int, since: date, *, until: d
         "SELECT day FROM sec_filing_index_day WHERE day>? AND day<=?", (since.isoformat(), until.isoformat()))}
     if days - covered:
         return None
+    return recorded_filings(db, cik, since, until=until, category=category)
+
+
+def recorded_filings(db: sqlite3.Connection, cik: str | int, since: date, *, until: date,
+                     category: str | None = "financial") -> list[dict[str, Any]]:
+    """The filings read so far with since < filed_date <= until. Says nothing about days that were not read: an empty
+    list is not "nothing filed" (``filed_since`` answers that)."""
     sql = ("SELECT accession, form, filed_date, category FROM sec_filing_event "
            "WHERE cik=? AND filed_date>? AND filed_date<=?")
     params: list[Any] = [str(int(cik)), since.isoformat(), until.isoformat()]

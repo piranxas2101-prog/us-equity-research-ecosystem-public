@@ -218,6 +218,7 @@ class FallbackSessionTests(unittest.TestCase):
                 '$pointerPath = Join-Path $projectRoot "output/nightly.json"\n'
                 'function Write-Log([string]$Text) { $Text | Add-Content -LiteralPath $log }\n'
                 'function Show-Notice($a, $b) { }\n'
+                '$waitUntil = 14; $waitLabel = "14:00"\n'
                 f'. "{ROOT / "run_pointer.ps1"}"\n'
                 'function Start-HeldWatch { }\n'
                 '$script:sleeps = 0\n'

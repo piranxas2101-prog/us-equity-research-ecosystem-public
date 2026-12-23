@@ -2,7 +2,10 @@ param(
     [string]$PythonExe = "python",
     [double]$StopLossPct = 0.03,
     [double]$TakeProfitPct = 0.06,
-    [string]$HoldingPeriodRule = "same_day_flat"
+    [string]$HoldingPeriodRule = "same_day_flat",
+    # after a failed launcher or a restart only the traders with openings of today are watched: an older report must
+    # never be taken for today's (start_trader_afternoon_session.ps1, Start-Watch)
+    [string[]]$Agents = @("yankos", "periklis")
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +31,8 @@ $monitors = @(
         OutPrefix = "output\periklis_position_monitor"
     }
 )
+
+$monitors = @($monitors | Where-Object { $Agents -contains $_.Name })
 
 $started = @()
 

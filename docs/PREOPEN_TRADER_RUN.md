@@ -50,6 +50,10 @@ SEC submissions (`data.sec.gov/submissions`) through the shared SEC rate limiter
 When Europe and the US change clocks on different weeks, the Athens times move by one hour; the scheduled script
 works in New York time.
 
+On a New York exchange holiday the afternoon task writes one log line, shows a notice and rests: no check, no broker
+call, no report, no learning records (`market_day.py`, owner 2026-12-16). On an early close the report is written 10
+minutes after it, and no orders start once the market has closed. If the exchange calendar cannot be read, the session runs as on a normal weekday.
+
 ## Status (2026-10-13)
 
 - `start_trader_afternoon_session.ps1` runs the whole afternoon from the Mon-Fri 16:00 task (owner registered it):

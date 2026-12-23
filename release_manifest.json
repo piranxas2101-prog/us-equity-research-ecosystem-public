@@ -34,6 +34,7 @@
     "alpaca_paper_position_monitor.py",
     "alpaca_short_gate_data.py",
     "trading_clock.py",
+    "market_day.py",
     "trading_window_config.json",
     "primary_data_freshness.py",
     "catalyst_trade_lens.py",

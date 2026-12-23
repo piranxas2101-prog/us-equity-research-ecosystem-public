@@ -2,8 +2,8 @@
 
 They describe what ``thymios_order_intent.validate_intent_payload`` does today, branch by branch
 (docs/agent_reviews/2026-12-12/thymios.md, "Tests που λείπουν" A1-A22 and C32-C34). Nothing here changes the
-validator, which is a release-manifest file inside period P1. Where today's behaviour is a known gap (F1, F4, F6,
-F9, F10, F11, F13 of that report), the test pins today's behaviour and says so ("known gap, list C, owner's decision"),
+validator, which is a release-manifest file inside period P1. Where today's behaviour is a known gap (F1, F6,
+F9, F10, F11, F13 of that report; F4 fixed 2026-12-22), the test pins today's behaviour and says so ("known gap, list C, owner's decision"),
 so a later fix has to change the test on purpose. Pure unit tests: nothing talks to Alpaca or reads ``.env``.
 """
 from __future__ import annotations
@@ -267,12 +267,22 @@ class ThymiosContractTests(unittest.TestCase):
         p["portfolio_limits"]["max_total_notional_usd"] = -1
         self.rejects(p, "exceed the portfolio notional limit")
 
-    def test_a20_a_nan_or_infinite_notional_limit_passes(self) -> None:
-        # known gap, list C, owner's decision (F4): NaN and inf limits are accepted, nothing is capped
-        for limit in (float("nan"), float("inf"), "nan"):
-            p = self.payload(self.intent(), self.intent(ticker="OTHR"))
-            p["portfolio_limits"]["max_total_notional_usd"] = limit
-            self.passes(p)
+    def test_a20_an_invalid_portfolio_limit_is_refused(self) -> None:
+        # F4 (owner 2026-12-22): "total > NaN" is False, so a NaN or infinite limit used to cap nothing
+        for name, message in (("max_total_notional_usd", "notional limit is not a valid number"),
+                              ("max_total_orders", "order limit is not a valid number")):
+            for limit in (float("nan"), float("inf"), float("-inf"), "nan", "inf", "x", [1]):
+                with self.subTest(limit=name, value=limit):
+                    p = self.payload(self.intent(), self.intent(ticker="OTHR"))
+                    p["portfolio_limits"][name] = limit
+                    self.rejects(p, message)
+                    self.assertEqual(build_validation_report(p, today=TODAY)["status"], "validation_failed")
+
+    def test_a20_a_missing_limit_allows_no_intent(self) -> None:
+        for name in ("max_total_notional_usd", "max_total_orders"):
+            p = self.payload()
+            del p["portfolio_limits"][name]
+            self.rejects(p, "exceed the portfolio")
 
     # --- A21: the frozen trade plan, agent_suggestion only ---------------------------------------------------
     def test_a21_trade_plan_missing_or_claiming_authority(self) -> None:
@@ -296,6 +306,11 @@ class ThymiosContractTests(unittest.TestCase):
         p = self.payload(source="agent_suggestion")
         self.first(p)["notional_usd"] += 0.01
         self.rejects(p, "differs from the agent plan")
+        for bad in (float("nan"), float("inf"), "x", None):  # a NaN difference is never above the tolerance
+            p = self.payload(source="agent_suggestion")
+            self.first(p)["trade_plan"]["suggested_notional_usd"] = bad
+            reseal(self.first(p)["trade_plan"])
+            self.rejects(p, "differs from the agent plan")
 
     def test_a21_tampered_plan(self) -> None:
         p = self.payload(source="agent_suggestion")
@@ -381,10 +396,6 @@ class ThymiosContractTests(unittest.TestCase):
         p = self.payload()
         p["approved_intents"] = None
         with self.assertRaises(TypeError):
-            validate_intent_payload(p, today=TODAY)
-        p = self.payload()
-        p["portfolio_limits"]["max_total_orders"] = "x"
-        with self.assertRaises(ValueError):
             validate_intent_payload(p, today=TODAY)
         with self.assertRaises(AttributeError):
             validate_intent_payload([], today=TODAY)  # type: ignore[arg-type]

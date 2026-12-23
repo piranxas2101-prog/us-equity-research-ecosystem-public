@@ -246,6 +246,9 @@ def render_markdown(payload: dict[str, Any]) -> str:
         "## Account",
         "",
     ]
+    if payload.get("registry_error"):
+        lines.insert(2, f"**REGISTRY OF HELD POSITIONS NOT READ: {payload['registry_error']}. No position was closed and no "
+                        "new order is sent until data/paper_positions.json is repaired.**\n")
     account = payload.get("snapshot_before", {}).get("account", {})
     lines.extend(
         [
@@ -301,16 +304,23 @@ def run(args: argparse.Namespace) -> int:
     has_existing_exposure = positions_before_count > 0 or open_orders_before_count > 0
 
     keep: set[str] = set()
+    registry_error = None
     if args.keep_registered:
         import positions_registry
 
-        keep = set(positions_registry.load(Path(args.keep_registered)))
+        try:
+            keep = set(positions_registry.read(Path(args.keep_registered)))
+        except positions_registry.RegistryUnreadable as exc:
+            # owner 2026-12-16: which positions are held is unknown, so none is a leftover - nothing is closed
+            registry_error = str(exc)
     held = {str(item.get("symbol") or "").upper() for item in snapshot_before.get("positions", [])}
     kept = sorted(keep & held)
 
     mode = "report_only"
     actions: list[dict[str, Any]] = []
-    if args.auto_flatten:
+    if registry_error:
+        mode = "registry_unreadable"
+    elif args.auto_flatten:
         mode = "auto_flatten_dry_run" if args.dry_run else "auto_flatten_submit"
         if args.keep_registered:
             mode += "_keep_registered"
@@ -320,7 +330,7 @@ def run(args: argparse.Namespace) -> int:
 
     action_failures = [item for item in actions if str(item.get("status_after") or "").endswith("_failed")]
     block_trader_run = bool(args.block_on_existing and has_existing_exposure and not args.auto_flatten)
-    if args.auto_flatten and action_failures:
+    if registry_error or (args.auto_flatten and action_failures):
         block_trader_run = True
 
     payload = {
@@ -330,6 +340,7 @@ def run(args: argparse.Namespace) -> int:
         "positions_before_count": positions_before_count,
         "open_orders_before_count": open_orders_before_count,
         "has_existing_exposure": has_existing_exposure,
+        "registry_error": registry_error,
         "kept_registered": kept,
         "kept_positions": [item for item in snapshot_before.get("positions", [])
                            if str(item.get("symbol") or "").upper() in kept],
@@ -347,6 +358,8 @@ def run(args: argparse.Namespace) -> int:
     out_md.write_text(render_markdown(payload), encoding="utf-8")
     print(f"[OUTPUT] JSON: {out_json}")
     print(f"[OUTPUT] MD: {out_md}")
+    if registry_error:
+        print(f"[PREFLIGHT] nothing closed: {registry_error}")
     if block_trader_run:
         print("[PREFLIGHT] blocking trader run")
         return 2

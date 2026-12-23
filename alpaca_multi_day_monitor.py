@@ -163,7 +163,7 @@ def decide(entry: dict[str, Any], position: dict[str, Any], *, now: datetime, sh
 def monitor_once(args: argparse.Namespace, spy_cache: dict[str, Any]) -> dict[str, Any]:
     eastern = now_eastern()
     today = eastern.date()
-    entries = positions_registry.load(Path(args.registry))
+    entries = positions_registry.read(Path(args.registry))  # unreadable: the cycle fails and is tried again
     shock = None
     left = trading_clock.minutes_to_close(eastern)
     if entries and left is not None and left <= SHOCK_WINDOW:
@@ -223,7 +223,10 @@ def monitor_once(args: argparse.Namespace, spy_cache: dict[str, Any]) -> dict[st
             positions_registry.close(current, symbol, reason, detail=detail, path=Path(args.closed_log))
 
     if states or closes:
-        positions_registry.update(apply, Path(args.registry))
+        try:
+            positions_registry.update(apply, Path(args.registry))
+        except positions_registry.RegistryUnreadable as exc:  # the closes stand; the next cycle records them
+            print(f"[MULTI-DAY] {exc}", flush=True)
     return {"run_timestamp": now_athens().isoformat(), "agent_name": "multi_day_monitor",
             "session": current_session_label(), "submit": bool(args.submit), "market_shock_today": shock,
             "positions": len(entries), "actions_count": len(actions), "holds_count": len(holds),
@@ -251,6 +254,8 @@ def run(args: argparse.Namespace) -> int:
             payload = monitor_once(args, spy_cache)
         except Exception as exc:  # a broker or network error must not leave the positions unwatched
             print(f"[MULTI-DAY] cycle failed, retrying next cycle: {exc}", flush=True)
+            if (trading_clock.minutes_to_close(now_eastern()) or 0) == 0:
+                return 1  # the market is closed: the session's end must not wait on this monitor (2026-12-16)
             time.sleep(max(15, int(args.poll_seconds)))
             continue
         out = Path(args.out_prefix)

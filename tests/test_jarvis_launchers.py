@@ -19,11 +19,21 @@ class LauncherTests(unittest.TestCase):
     def test_each_rest_call_is_preceded_by_jarvis(self):
         text = lines("start_trader_afternoon_session.ps1")
         rests = [n for n, line in enumerate(text) if line.strip().startswith("Invoke-Rest ")]
-        self.assertEqual(len(rests), 3)
-        for index in rests:
+        self.assertEqual(len(rests), 5)
+        holiday = [n for n in rests if "exchange is closed" in text[n]]  # owner 2026-12-16: nothing runs on a holiday
+        self.assertEqual(len(holiday), 1)
+        for index in set(rests) - set(holiday):
             window = text[max(0, index - 8):index]
             with self.subTest(line=index + 1):
-                self.assertTrue(any('"jarvis.py" "after-session"' in line for line in window))
+                # the two normal ends go through Invoke-AfterClose, whose last step is Jarvis
+                self.assertTrue(any('"jarvis.py" "after-session"' in line or "Invoke-AfterClose" in line for line in window))
+
+    def test_the_after_close_part_ends_with_jarvis(self):
+        text = "\n".join(lines("start_trader_afternoon_session.ps1"))
+        part = text[text.index("function Invoke-AfterClose"):]
+        part = part[:part.index("\n}\n")]
+        steps = [part.index(x) for x in ("paper_session_report.py", "paper_trade_ledger.py", "paper_learning.py", "jarvis.py")]
+        self.assertEqual(steps, sorted(steps))
 
     def test_nightly_paths_call_jarvis_before_hibernate(self):
         for name in ("hibernate_after_run.ps1", "nightly_research.ps1"):

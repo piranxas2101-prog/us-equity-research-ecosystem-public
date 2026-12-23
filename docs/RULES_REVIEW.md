@@ -1828,3 +1828,26 @@ Tests: `tests/test_jarvis_learning.py`, `tests/test_sector_evidence_sec.py`, `te
 - In-sample reading again (not judged; 2026-10-15..12-11, 102 blocked on 13 sessions): the means are unchanged, because `filter_shadow` already paired each session's cells. With blocks of 5 the intervals are +1.59 [+0.01, +3.55] over SPY and +1.73 [+0.05, +3.76] beta-adjusted. With 13 sessions there are only about three blocks, so the block interval is not wider here; it matters once the judged sessions are many.
 
 Tests: `tests/test_paper_learning.py`, `tests/test_filter_shadow.py`, `tests/test_run_contracts.py`, `tests/test_trader_trade_plan.py`.
+
+## 43. Owner's decision, 2026-12-22: an invalid number is refused by Koulis and Thymios
+
+("ξεκίνα και τους άκυρους αριθμούς σε Thymios και Koulis"; findings K2 and F4 of `docs/agent_reviews/2026-12-12/`,
+accepted in section 41.) A bug fix inside period P2 that can only refuse more: every comparison with NaN is False, so an
+invalid number passed the check it was meant to fail.
+
+- **Koulis, the score.** A missing, unreadable, NaN or infinite `signal_score` blocks the candidate as
+  `unknown_signal_score` and is recorded as unknown (null). Before, NaN and infinity were approved; a missing score was
+  blocked, but as `score_below_threshold` with a recorded 0.0.
+- **Koulis, the limits.** A NaN or infinite `min_score`, `notional_per_trade` or `max_total_notional` stops the gate with
+  an error, and the launcher sends nothing. An infinite value of a held position is unknown, as NaN already was.
+- **Thymios, the limits.** A NaN, infinite or unreadable order or notional limit is an `IntentValidationError`, so the
+  report reads `validation_failed`. A missing limit still allows no intent.
+- **Thymios, the plan's amount.** A NaN `suggested_notional_usd` no longer matches every approved amount
+  (`agent_suggestion` only, not the live flow).
+
+No threshold or limit changes. "No limit" stays the finite 1,000,000 orders and 1e12 USD.
+
+**Still open:** the trade plan checked in every flow (F1), first for one session as a log only. The Jarvis reminder
+`thymios_koulis_after_p1` stays for it.
+
+Tests: `tests/test_risk_gate.py`, `tests/test_thymios_order_intent.py`.

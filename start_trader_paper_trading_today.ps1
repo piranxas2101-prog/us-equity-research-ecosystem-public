@@ -147,6 +147,49 @@ $traders = @(
 
 $tradeRuns = @()
 $submittedTotal = 0
+$monitorsStarted = $false
+$miltosStarted = $false
+
+# The day's record. It is written before the first order too (owner 2026-12-16): if this launcher or the computer
+# stops halfway, a second start finds "already started today", watches the positions and never takes them for
+# leftovers or sends orders again.
+$latest = Join-Path $outputDir "trader_paper_trading_run_latest.json"
+function Save-Run([string]$Status) {
+    $payload = [pscustomobject]@{
+        run_id = $env:ECOSYSTEM_RUN_ID
+        status = $Status
+        started_at = (Get-Date).ToString("o")
+        auto_flatten_existing = [bool]$AutoFlattenExisting
+        block_on_leftovers = [bool]$BlockOnLeftovers
+        max_orders = $MaxOrders
+        min_score = $MinScore
+        notional_per_trade = $NotionalPerTrade
+        max_total_notional = $effectiveMaxTotalNotional
+        risk_settings = [pscustomobject]@{
+            notional_per_trade_usd = $NotionalPerTrade
+            notional_source = $NotionalSource
+            take_profit_pct = $TakeProfitPct
+            take_profit_source = $TakeProfitSource
+            stop_loss_pct = $StopLossPct
+            stop_loss_source = $StopLossSource
+            holding_period_rule = $HoldingPeriodRule
+            holding_period_source = $HoldingPeriodSource
+        }
+        entry_timeframe = $EntryTimeframe
+        trading_window = $tradingWindow
+        preflight_report = "output\alpaca_preflight_latest.json"
+        approved_intents = "output\koulis_order_intents_latest.json"
+        approved_intent_count = $approvedIntentCount
+        submitted_total = $submittedTotal
+        monitors_started = $monitorsStarted
+        miltos_started = $miltosStarted
+        traders = $tradeRuns
+    }
+
+    $payload | ConvertTo-Json -Depth 6 | Set-Content -Path $latest -Encoding UTF8
+}
+
+Save-Run "orders_starting"
 
 foreach ($trader in $traders) {
     $stdoutLog = Join-Path $logsDir ("{0}_paper_trader_{1}.out.log" -f $trader.Name, $timestamp)
@@ -255,36 +298,5 @@ else {
     }
 }
 
-$payload = [pscustomobject]@{
-    run_id = $env:ECOSYSTEM_RUN_ID
-    started_at = (Get-Date).ToString("o")
-    auto_flatten_existing = [bool]$AutoFlattenExisting
-    block_on_leftovers = [bool]$BlockOnLeftovers
-    max_orders = $MaxOrders
-    min_score = $MinScore
-    notional_per_trade = $NotionalPerTrade
-    max_total_notional = $effectiveMaxTotalNotional
-    risk_settings = [pscustomobject]@{
-        notional_per_trade_usd = $NotionalPerTrade
-        notional_source = $NotionalSource
-        take_profit_pct = $TakeProfitPct
-        take_profit_source = $TakeProfitSource
-        stop_loss_pct = $StopLossPct
-        stop_loss_source = $StopLossSource
-        holding_period_rule = $HoldingPeriodRule
-        holding_period_source = $HoldingPeriodSource
-    }
-    entry_timeframe = $EntryTimeframe
-    trading_window = $tradingWindow
-    preflight_report = "output\alpaca_preflight_latest.json"
-    approved_intents = "output\koulis_order_intents_latest.json"
-    approved_intent_count = $approvedIntentCount
-    submitted_total = $submittedTotal
-    monitors_started = $monitorsStarted
-    miltos_started = $miltosStarted
-    traders = $tradeRuns
-}
-
-$latest = Join-Path $outputDir "trader_paper_trading_run_latest.json"
-$payload | ConvertTo-Json -Depth 6 | Set-Content -Path $latest -Encoding UTF8
+Save-Run "started"
 Write-Host "[OUTPUT] $latest"

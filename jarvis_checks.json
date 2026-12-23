@@ -485,7 +485,7 @@
     },
     {
       "id": "thymios_koulis_after_p1",
-      "title": "Thymios και Koulis μετά την P1: έλεγχος του trade plan σε κάθε ροή (πρώτα μία συνεδρία μόνο με καταγραφή) και απόρριψη άκυρων αριθμών (NaN, inf) σε σκορ και όρια, με tests, μαζί με το Claude, στο κλαδί claude/thymios-koulis-after-p1",
+      "title": "Thymios μετά την P1: έλεγχος του trade plan σε κάθε ροή (πρώτα μία συνεδρία μόνο με καταγραφή), με tests, μαζί με το Claude, στο κλαδί claude/thymios-koulis-after-p1· η απόρριψη άκυρων αριθμών (NaN, inf) γράφτηκε στις 22/12",
       "rules_review": "section 41 (owner 2026-12-14); docs/agent_reviews/2026-12-12/thymios.md F1, F4, koulis.md K2",
       "due": {
         "kind": "after_date",

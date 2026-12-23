@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 import catalyst_taxonomy
 import price_history_store as phs
+import trading_clock
 
 ROOT = Path(__file__).resolve().parent
 NEW_YORK = ZoneInfo("America/New_York")
@@ -67,7 +68,14 @@ def last_close(ticker: str, directory: Path = phs.DEFAULT_DIR) -> tuple[float | 
 
 
 def close_moment(session: date) -> datetime:
-    """16:00 New York on the given session day, in UTC."""
+    """The close of the given New York session, in UTC: 13:00 on an early close, so a filing of that afternoon is new.
+    16:00 when the calendar has no answer."""
+    try:
+        hours = trading_clock.session(session)
+        if hours is not None:
+            return hours[1].to_pydatetime().astimezone(timezone.utc)
+    except Exception:  # noqa: BLE001 - e.g. outside the calendar's range
+        pass
     return datetime.combine(session, dtime(16, 0), tzinfo=NEW_YORK).astimezone(timezone.utc)
 
 

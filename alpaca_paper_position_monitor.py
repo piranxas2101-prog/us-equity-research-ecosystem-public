@@ -97,6 +97,11 @@ def working_close_order(open_orders: list[dict[str, Any]], symbol: str, trade_di
     return None
 
 
+# Positions this process handed to the multi-day monitor. The mark in the opening report survives a restart; this set
+# survives Miltos writing the report back without the mark (both write it, without a lock; code review 2026-12-21).
+_HANDED_OVER: set[str] = set()  # order ids of the openings, so a second opening of the same stock is not the first
+
+
 def qty_held_by_other_order(error: Exception) -> bool:
     """Alpaca's refusal when the shares are held by an order already working (code 40310000, held_for_orders)."""
     text = str(error)
@@ -362,7 +367,25 @@ def monitor_once(args: argparse.Namespace) -> dict[str, Any]:
             def hand_over(entries, symbol=symbol, opening=opening, row=current_row):
                 return symbol in entries or positions_registry.register(entries, opening, agent=agent_name, row=row)
 
-            if positions_registry.update(hand_over):
+            try:
+                handed = positions_registry.update(hand_over)
+            except positions_registry.RegistryUnreadable as exc:
+                handed = None  # unknown: owner 2026-12-16, never taken for "not registered"
+                print(f"[MONITOR] {exc}", flush=True)
+            if handed is None and (opening.get("handed_to_multi_day") or order_id in _HANDED_OVER):
+                # already the multi-day monitor's: no same-day stop, take-profit or flat, whatever the hour; looked
+                # at again next cycle (not counted as work left once the market is closed, so the monitor still ends)
+                if not market_closed_now():
+                    remaining_active_count += 1
+                holds.append({"ticker": symbol, "trade_direction": trade_direction, "live_order_status": order_status,
+                              "decision_reason": f"{agent_name} leaves {symbol} to the multi-day monitor: the registry "
+                                                 "of held positions cannot be read now, so no same-day rule applies."})
+                continue
+            if handed:
+                _HANDED_OVER.add(order_id)
+                if not opening.get("handed_to_multi_day"):
+                    opening["handed_to_multi_day"] = True
+                    open_report_changed = True
                 horizon = plan.get("holding_horizon") or {}
                 holds.append({"ticker": symbol, "trade_direction": trade_direction, "live_order_status": order_status,
                               "holding_horizon_sessions": horizon.get("sessions"),

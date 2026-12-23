@@ -25,7 +25,7 @@ GONE_PID = 2 ** 31 - 4  # no Windows process has it
 @unittest.skipUnless(POWERSHELL and sys.platform == "win32", "needs Windows PowerShell")
 class SessionWaitTests(unittest.TestCase):
     def wait(self, *, pid: int | None, hour: float = 9.0, state: str | None = "running", ends_after: int | None = None,
-             late_run: bool = False, monitor_fails: bool = False) -> dict:
+             late_run: bool = False, monitor_fails: bool = False, registry_fails: bool = False) -> dict:
         """The script's own wait steps (0 and 0b) and its order decision, on a clock that each sleep moves forward."""
         steps = SESSION[SESSION.index("    # 0. One-off"):SESSION.index("    # 1. Pre-open check")]
         start = SESSION.index("\n    if ($null -ne $fallbackState -and [string]") + 1
@@ -63,8 +63,12 @@ class SessionWaitTests(unittest.TestCase):
                 f'$projectRoot = "{root}"\n$python = "py"\n$log = Join-Path $projectRoot "run.log"\n'
                 '. (Join-Path $projectRoot "run_pointer.ps1")\n'
                 '$script:sleeps = 0; $script:seconds = 0\n'
+                # the session's limits on a normal day (market_day.py): the waits end at 14:00 New York
+                '$waitUntil = 14.0; $waitLabel = "14:00"; $marketClose = 16.0\n'
                 'function Write-Log([string]$Text) { $Text | Add-Content -LiteralPath $log }\n'
                 'function Show-Notice($a, $b) { }\n'
+                + ('function Test-Registry([string]$When) { throw "no python" }\n' if registry_fails else
+                   'function Test-Registry([string]$When) { $When | Add-Content (Join-Path $projectRoot "registry.txt") }\n') +
                 'function Invoke-Logged([scriptblock]$Block) { & $Block | Out-Null; return 0 }\n'
                 f'function Get-Eastern {{ (Get-Date).Date.AddHours({hour}).AddSeconds($script:seconds) }}\n'
                 'function Start-Sleep([int]$Seconds) { $script:sleeps++; $script:seconds += $Seconds\n'
@@ -79,6 +83,8 @@ class SessionWaitTests(unittest.TestCase):
             result = json.loads(done.stdout.strip().splitlines()[-1])
             watched = root / "monitor.txt"
             result["monitor"] = watched.read_text(encoding="utf-8-sig").splitlines() if watched.is_file() else []
+            checked = root / "registry.txt"
+            result["registry"] = checked.read_text(encoding="utf-8-sig").splitlines() if checked.is_file() else []
             result["log"] = (root / "run.log").read_text(encoding="utf-8-sig", errors="replace")
             return result
 
@@ -107,14 +113,21 @@ class SessionWaitTests(unittest.TestCase):
         self.assertEqual(got["status"], "running")
         self.assertGreaterEqual(got["minutes"], 299)  # 09:00 -> 14:00 New York, as the owner chose
         self.assertEqual(got["monitor"], ["until close: True"])  # once
+        # an unreadable registry is told at 09:35, not only after the wait (code review 2026-12-22)
+        self.assertEqual(got["registry"], ["during the research wait"])  # once
 
     def test_a_live_fallback_before_0935_starts_no_monitor(self):
         got = self.wait(pid=os.getpid(), ends_after=20)
-        self.assertEqual((got["status"], got["monitor"]), ("completed", []))
+        self.assertEqual((got["status"], got["monitor"], got["registry"]), ("completed", [], []))
 
     def test_the_monitor_failing_to_start_does_not_end_the_session(self):
         got = self.wait(pid=os.getpid(), monitor_fails=True)
         self.assertEqual(got["status"], "running")
+        self.assertIn("could not start", got["log"])
+
+    def test_a_registry_check_that_fails_does_not_end_the_session(self):
+        got = self.wait(pid=os.getpid(), registry_fails=True)
+        self.assertEqual((got["status"], got["monitor"]), ("running", ["until close: True"]))
         self.assertIn("could not start", got["log"])
 
     def test_the_wait_for_a_late_nightly_watches_them_too(self):

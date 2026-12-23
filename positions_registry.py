@@ -10,10 +10,13 @@ positions open and for how long, and the monitors close them whenever their rule
   2026-10-23, after four Miltos entries of 10/22 were left open with no monitor).
 * Unknown stays unknown: without an ATR(14) no stop can be set and without a fill time no horizon can be counted;
   such a position is not registered and stays same-day (``register`` returns False, flat 5 minutes before close).
+* An unreadable registry is unknown, never "no positions" (owner 2026-12-16): ``read`` raises, ``update`` changes and
+  saves nothing and raises too (unknown is not "no"), and the preflight closes nothing. Before, one failed read saved the registry without its positions.
 * Closed positions leave the registry and are appended to ``data/paper_positions_closed.jsonl`` with the reason.
 """
 from __future__ import annotations
 
+import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -30,19 +33,57 @@ REGISTRY = ROOT / "data" / "paper_positions.json"
 CLOSED = ROOT / "data" / "paper_positions_closed.jsonl"
 
 
+TRIES, PAUSE_SECONDS = 5, 0.2  # another program may hold the file for a moment
+
+
+class RegistryUnreadable(RuntimeError):
+    """The registry exists, or existed, and could not be read: which positions are held is unknown."""
+
+
+def read(path: Path = REGISTRY) -> dict[str, dict[str, Any]]:
+    """The registered positions; ``RegistryUnreadable`` after a few tries. A missing file means no positions only when
+    none was ever closed (``paper_positions_closed.jsonl`` beside it): ``save`` writes the file even when it is empty."""
+    problem = ""
+    for attempt in range(TRIES):
+        if attempt:
+            time.sleep(PAUSE_SECONDS)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if not path.with_name(CLOSED.name).exists():
+                return {}
+            problem = "the file is missing"
+        except (OSError, ValueError) as exc:
+            problem = f"{type(exc).__name__}: {exc}"
+        else:
+            if isinstance(data, dict):
+                return data
+            problem = "it does not hold positions by symbol"
+    raise RegistryUnreadable(f"{path} could not be read ({problem})")
+
+
 def load(path: Path = REGISTRY) -> dict[str, dict[str, Any]]:
+    """For reading only (reports, tests): an unreadable registry gives {}. No monitor uses it any more (2026-12-21).
+    Never save what this returns, and never close or keep a position because of it: use ``read`` and ``update``."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return read(path)
+    except RegistryUnreadable as exc:
+        print(f"[REGISTRY] {exc}; looking again at the next cycle", flush=True)
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def save(entries: dict[str, dict[str, Any]], path: Path = REGISTRY) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(entries, indent=2, sort_keys=True), encoding="utf-8")
-    temporary.replace(path)
+    for attempt in range(TRIES):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:  # Windows refuses to replace a file that a reader has open
+            if attempt == TRIES - 1:
+                raise
+            time.sleep(PAUSE_SECONDS)
 
 
 @contextmanager
@@ -72,9 +113,11 @@ def locked(path: Path = REGISTRY, timeout: float = 30.0) -> Iterator[None]:
 
 
 def update(change: Callable[[dict[str, dict[str, Any]]], Any], path: Path = REGISTRY) -> Any:
-    """Load, change and save the registry under the lock; returns what ``change`` returns."""
+    """Read, change and save the registry under the lock; returns what ``change`` returns. An unreadable registry is
+    left as it is and ``RegistryUnreadable`` is raised: the caller must tell "unknown" from "not registered" (code
+    review 2026-12-16: a False had sent a position already handed over back to the same-day rules)."""
     with locked(path):
-        entries = load(path)
+        entries = read(path)
         result = change(entries)
         save(entries, path)
     return result
@@ -122,9 +165,29 @@ def close(entries: dict[str, dict[str, Any]], symbol: str, reason: str, *, detai
         handle.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+def main(argv: list[str] | None = None) -> int:
+    """``check``: exit code 0 when the registry can be read, 3 when it cannot (the afternoon session then tells the
+    owner: held positions are watched by no monitor while it stays so; owner 2026-12-21)."""
+    parser = argparse.ArgumentParser(description="The registry of held positions.")
+    parser.add_argument("command", choices=["check"])
+    parser.add_argument("--path", type=Path, default=REGISTRY)
+    args = parser.parse_args(argv)
+    try:
+        entries = read(args.path)
+    except RegistryUnreadable as exc:
+        print(f"[REGISTRY] UNREADABLE: {exc}. Held positions are not watched until it is repaired.")
+        return 3
+    print(f"[REGISTRY] readable: {len(entries)} held position(s)")
+    return 0
+
+
 def _float(value: Any) -> float | None:
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
     return number if number == number else None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

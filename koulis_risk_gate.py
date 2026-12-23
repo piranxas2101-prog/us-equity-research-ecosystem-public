@@ -50,11 +50,16 @@ def existing_exposure_symbols(preflight: dict[str, Any]) -> set[str]:
 
 
 def _float(value: Any) -> float | None:
+    """A finite number, or None when missing, unreadable, NaN or infinite: unknown stays unknown."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return number if number == number else None
+    return number if math.isfinite(number) else None
+
+
+def _rounded_score(score: float | None) -> float | None:
+    return None if score is None else round(score, 4)
 
 
 HELD_LIMIT_MODES = ("none", "count")
@@ -163,7 +168,7 @@ def prefilter_strategy_rows(payload: dict[str, Any], agent: str) -> tuple[list[d
                 "signal_verdict": verdict,
                 "pre_gate_verdict": pre_gate_verdict,
                 "post_gate_verdict": str(raw.get("post_gate_verdict") or verdict).strip().lower(),
-                "signal_score": round(as_float(raw.get("signal_score")), 4),
+                "signal_score": _rounded_score(_float(raw.get("signal_score"))),
                 "execution_eligible": raw.get("execution_eligible"),
                 "fundamental_gate_status": raw.get("fundamental_gate_status"),
                 "status": "filtered_observation",
@@ -198,7 +203,7 @@ def candidate_rows(
         ticker = str(raw.get("ticker") or "").strip().upper()
         direction = str(raw.get("trade_direction") or "").strip().lower()
         playbook = str(raw.get("playbook_name") or "").strip()
-        score = as_float(raw.get("signal_score"))
+        score = _float(raw.get("signal_score"))
         trade_plan = raw.get("paper_trade_plan") if isinstance(raw.get("paper_trade_plan"), dict) else None
         selected_notional = notional_usd
         short_resolution: dict[str, Any] | None = None
@@ -235,6 +240,9 @@ def candidate_rows(
             reason = "unknown_risk_level"
         elif not primary_data_fresh(raw):
             reason = "stale_primary_data"
+        elif score is None:
+            # owner 2026-12-22 (K2 of the 2026-12-12 review): NaN < min_score is False, so a NaN score was approved
+            reason = "unknown_signal_score"
         elif score < min_score:
             reason = "score_below_threshold"
         elif notional_source == "agent_suggestion" and trade_plan is None:
@@ -276,7 +284,7 @@ def candidate_rows(
             "company": raw.get("company"),
             "trade_direction": direction,
             "playbook_name": playbook,
-            "signal_score": round(score, 4),
+            "signal_score": _rounded_score(score),
             "notional_usd": round(selected_notional, 2),
             "notional_source": notional_source,
             "trade_plan": trade_plan,
@@ -344,6 +352,10 @@ def build_gate(
     caps = dict(strategy_caps or {})
     if selection not in SELECTION_MODES:
         raise ValueError(f"selection must be one of {SELECTION_MODES}.")
+    for name, value in (("min_score", min_score), ("notional_per_trade", notional_per_trade),
+                        ("max_total_notional", max_total_notional)):
+        if not math.isfinite(value):  # every comparison with NaN is False: such a limit would cap nothing
+            raise ValueError(f"{name} must be a finite number.")
     if notional_per_trade <= 0:
         raise ValueError("notional_per_trade must be positive.")
     if max_total_notional < 0:

@@ -28,6 +28,15 @@ def canonical_digest(value: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _finite(value: Any) -> float | None:
+    """A finite number, or None when it is unreadable, NaN or infinite."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def stable_intent_id(run_id: str, agent: str, ticker: str, direction: str, playbook: str) -> str:
     raw = "|".join(
         [run_id.strip(), agent.strip().lower(), ticker.strip().upper(), direction.strip().lower(), playbook.strip().lower()]
@@ -126,7 +135,8 @@ def validate_intent_payload(payload: dict[str, Any], *, today: date | None = Non
             )
             if not identity_ok:
                 raise IntentValidationError(f"Frozen trade-plan identity mismatch for {ticker}.")
-            if abs(float(trade_plan.get("suggested_notional_usd") or 0.0) - notional) > 1e-9:
+            suggested = _finite(trade_plan.get("suggested_notional_usd"))
+            if suggested is None or abs(suggested - notional) > 1e-9:  # a NaN difference is never "> 1e-9"
                 raise IntentValidationError(f"Approved notional differs from the agent plan for {ticker}.")
             hash_basis = {
                 key: value for key, value in trade_plan.items()
@@ -162,8 +172,15 @@ def validate_intent_payload(payload: dict[str, Any], *, today: date | None = Non
         total_notional += notional
 
     limits = payload.get("portfolio_limits") or {}
-    max_orders = int(limits.get("max_total_orders") or 0)
-    max_notional = float(limits.get("max_total_notional_usd") or 0.0)
+    # owner 2026-12-22 (F4 of the 2026-12-12 review): "total > NaN" is False, so a NaN or infinite limit capped nothing.
+    # A missing limit still reads as 0 and allows no intent.
+    try:
+        max_orders = int(limits.get("max_total_orders") or 0)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise IntentValidationError("The portfolio order limit is not a valid number.") from exc
+    max_notional = _finite(limits.get("max_total_notional_usd") or 0.0)
+    if max_notional is None:
+        raise IntentValidationError("The portfolio notional limit is not a valid number.")
     approved = payload.get("approved_intents", [])
     if max_orders < 0 or len(approved) > max_orders:
         raise IntentValidationError("Approved intents exceed the portfolio order limit.")

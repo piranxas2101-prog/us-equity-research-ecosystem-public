@@ -10,6 +10,8 @@
 #    closed (sent at 09:00, filled at the open), positions held on their agent's horizon watched by
 #    alpaca_multi_day_monitor.py, also on days without orders).
 #    Limits are the launcher's defaults; paper account only.
+# 0a. Exchange holiday: nothing runs (market_day.py, owner 2026-12-16). Early close: the report comes 10 minutes after it.
+# 0c. Started again the same day: monitors back, no new orders, then the report (owner 2026-12-16).
 # 3. After the close (16:10 New York): paper_session_report.py and a notification with the day's result.
 # 4. Rest (owner's decision 2026-10-14): the computer is kept awake only while there is work. With nothing to
 #    trade, after the day's report, or after an error (always with a notification), hibernate_if_idle.ps1
@@ -31,6 +33,50 @@ $sessionWorkers = "miltos_entry_stalker|alpaca_paper_position_monitor|alpaca_pap
 function Write-Log([string]$Text) {
     "$((Get-Date).ToString('s')) $Text" | Add-Content -LiteralPath $log -Encoding UTF8
 }
+
+# Held open from here to the script's end (owner 2026-12-16): an install that cannot open this file for writing knows
+# that the session runs, also when it was started by hand. Windows releases it when the script ends or crashes; the
+# workers do not inherit it. It is only a sign for others: without it, or with a second copy running, the session goes on.
+$lockBusy = $false  # true when another program holds the lock: a second copy of this session
+function Test-LockHolder {
+    try {
+        $reader = [System.IO.File]::Open((Join-Path $logDir "afternoon_session.lock"), [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try { $text = (New-Object System.IO.StreamReader($reader)).ReadToEnd() } finally { $reader.Dispose() }
+    } catch { return $true }  # cannot be read: keep to the safe side
+    if ($text -notmatch "pid=(\d+) started=(\S+)") { return $true }  # maybe between emptying the file and writing it
+    $holderPid, $since = [int]$Matches[1], $Matches[2]
+    $holder = Get-Process -Id $holderPid -ErrorAction SilentlyContinue
+    if ($null -ne $holder -and $holder.ProcessName -like "powershell*") {
+        # the pid of a session that ended may since belong to another PowerShell: that one started after the mark
+        try { if ($holder.StartTime -le ([datetime]::Parse($since)).AddSeconds(2)) { return $true } } catch { return $true }
+    }
+    Write-Log "The lock's holder (pid $holderPid) is not a session; going on."
+    return $false
+}
+function Get-SessionLock {
+    $script:lockBusy = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {  # an install may look at it just now
+        try {
+            $lock = [System.IO.File]::Open((Join-Path $logDir "afternoon_session.lock"),
+                [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read)
+            $lock.SetLength(0)
+            $mark = [System.Text.Encoding]::ASCII.GetBytes("pid=$PID started=$((Get-Date).ToString('s'))")
+            $lock.Write($mark, 0, $mark.Length)
+            $lock.Flush()
+            return $lock
+        } catch {
+            $failure = $_.Exception
+            if ($failure.InnerException) { $failure = $failure.InnerException }
+            # 0x80070020: in use by another process. It counts as a second session only when the pid written in the
+            # file is a live PowerShell; any other holder (a sync or backup tool) stops nothing (code review 2026-12-21)
+            $script:lockBusy = $failure.HResult -eq -2147024864 -and (Test-LockHolder)
+            if ($attempt -lt 3) { Start-Sleep -Seconds 1 } else { Write-Log "Session lock not taken: $($_.Exception.Message)" }
+        }
+    }
+    return $null
+}
+$sessionLock = Get-SessionLock
 
 # Windows PowerShell 5.1 turns every line a native program writes to stderr into an error record, and with
 # $ErrorActionPreference = "Stop" the first one (a yfinance warning, say) ends this whole script (it did on
@@ -98,6 +144,109 @@ function Wait-Eastern([int]$Hour, [int]$Minute) {
     if ($now -lt $target) { Start-Sleep -Seconds ([int][Math]::Ceiling(($target - $now).TotalSeconds)) }
 }
 
+# The exchange calendar (market_day.py): "open", "closed" or "unknown". An unknown day runs as before: a real session is
+# never skipped, or held up, because the calendar could not be read. "closed" is the one answer that skips a session, so
+# an answer counts only with exit code 0 and today's New York date, and a read that hangs is stopped (debug 2026-12-16).
+function Get-MarketDay([int]$Seconds = 60) {
+    $ErrorActionPreference = "Continue"
+    $why = "could not start"
+    $files = @()
+    try {
+        $files = @([System.IO.Path]::GetTempFileName(), [System.IO.Path]::GetTempFileName())
+        $process = Start-Process -FilePath $python -ArgumentList "-W", "ignore", "market_day.py" `
+            -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -PassThru -ErrorAction Stop `
+            -RedirectStandardOutput $files[0] -RedirectStandardError $files[1]
+        $null = $process.Handle  # without it ExitCode stays empty in Windows PowerShell 5.1
+        if (-not $process.WaitForExit($Seconds * 1000)) {
+            $why = "no answer in $Seconds seconds"
+            $process.Kill()
+            $null = $process.WaitForExit(5000)
+        } elseif ($process.ExitCode -ne 0) {
+            $why = "exit code $($process.ExitCode): $(Get-Content -LiteralPath $files[1] -ErrorAction SilentlyContinue | Select-Object -Last 1)"
+        } else {
+            $why = "unreadable answer"
+            $answer = Get-Content -LiteralPath $files[0] | Select-Object -Last 1 | ConvertFrom-Json -ErrorAction Stop
+            if ($answer.session -in @("open", "closed")) {
+                if ([string]$answer.date -eq (Get-Eastern).ToString("yyyy-MM-dd")) { return $answer }
+                $why = "answer for $($answer.date)"
+            } elseif ($answer.session -eq "unknown") { $why = "the exchange calendar does not cover this day" }
+        }
+    } catch { $why = "${why}: $($_.Exception.Message)" }
+    finally { $files | ForEach-Object { Remove-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue } }
+    return [pscustomobject]@{ session = "unknown"; close = $null; report_at = $null; why = $why }
+}
+
+# The registry of held positions (positions_registry.py check). While it cannot be read no monitor acts on the held
+# positions and nothing closes them, so the owner is told (owner 2026-12-21).
+function Test-Registry([string]$When) {
+    $code = Invoke-Retried "Registry check" { & $python -W ignore "positions_registry.py" "check" }
+    if ($code -ne 0 -and $code -ne 3) { Write-Log "Registry check did not run ($When, exit $code); nothing is known about it." }
+    if ($code -eq 3) {
+        Write-Log "REGISTRY OF HELD POSITIONS UNREADABLE ($When, exit $code): data\paper_positions.json must be repaired."
+        Show-Notice "Paper trading: PROSOCHI" "To mitroo ton theseon (data\paper_positions.json) den diavazetai ($When). Oi palies theseis den parakolouthountai."
+    }
+}
+
+# The report, the ledger, the learning and Jarvis, in this order; each one reads the files of the one before.
+function Invoke-AfterClose([bool]$Wait) {
+    if ($Wait) { Wait-Eastern $reportAt[0] $reportAt[1] }
+    Test-Registry "after the close"
+    Write-Log "Session report..."
+    $reportExit = Invoke-Retried "Session report" { & $python -W ignore "paper_session_report.py" }
+    $day = $null
+    try { $day = Get-Content -LiteralPath (Join-Path $projectRoot "output\paper_session\session_report_latest.json") -Raw | ConvertFrom-Json } catch { }
+    if ($null -ne $day -and [string]$day.session_date -ne (Get-Eastern).ToString("yyyy-MM-dd")) { $day = $null }
+    if ($null -eq $day) {
+        Write-Log "Session report for today is missing (exit $reportExit); it can be written later with paper_session_report.py."
+        Show-Notice "Paper trading - anafora" "I anafora tis imeras den grafitike (exit $reportExit). Log: $log"
+    }
+    if ($null -ne $day) {
+        $average = if ($null -eq $day.day_result.average_result_pct) { "agnosto" } else { "$($day.day_result.average_result_pct)%" }
+        Show-Notice "Paper trading - telos imeras" "Theseis: $($day.day_result.positions), meso apotelesma: $average. Anafora: output\paper_session\session_report_latest.md"
+    }
+
+    # Learning from the session (owner 2026-10-15): the ledger, then the evaluation of all sessions so far.
+    Write-Log "Paper trade ledger and learning evaluation..."
+    $ledgerExit = Invoke-Retried "Ledger" { & $python -W ignore "paper_trade_ledger.py" }
+    $learnExit = Invoke-Retried "Learning evaluation" { & $python -W ignore "paper_learning.py" "evaluate" }
+    Write-Log "Ledger exit $ledgerExit, evaluation exit $learnExit."
+    $jarvisExit = Invoke-Retried "Jarvis" { & $python -W ignore "jarvis.py" "after-session" }; Write-Log "Jarvis ended with exit code $jarvisExit."  # Jarvis: daily report (owner 2026-11-15)
+    Show-Notice "Jarvis" "I anafora tis imeras einai etoimi: Kentro Elegxou -> Jarvis"  # Jarvis notice
+    # the day's last step is done: a second start the same day has nothing left to resume
+    try { Set-Content -LiteralPath (Join-Path $projectRoot ("output\paper_session\after_close_done_{0}.txt" -f (Get-Eastern).ToString("yyyyMMdd"))) -Value (Get-Date).ToString("s") } catch { }
+}
+
+# Held positions are watched whatever happens to the new orders (owner 2026-12-16): the multi-day monitor always, the day
+# monitors for the traders that opened something today. No entry is sent here: Miltos is not started.
+function Start-Watch([string]$Why) {
+    if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours($marketClose)) { return }
+    Test-Registry $Why
+    $agents = @()
+    foreach ($agent in @("yankos", "periklis")) {
+        try {
+            $report = Get-Content -LiteralPath (Join-Path $projectRoot "output\${agent}_paper_trades_latest.json") -Raw | ConvertFrom-Json
+            if ([datetime]::Parse([string]$report.run_timestamp).Date -eq (Get-Date).Date -and @($report.openings).Count -gt 0) { $agents += $agent }
+        } catch { }
+    }
+    # a trader whose day monitor still runs keeps it; only the missing ones start (code review 2026-12-16)
+    $running = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { "$($_.CommandLine)" -match "alpaca_paper_position_monitor" } | ForEach-Object { "$($_.CommandLine)" })
+    $agents = @($agents | Where-Object { $agent = $_; -not ($running | Where-Object { $_ -match "${agent}_paper_trades_latest" }) })
+    Write-Log "Watching the positions already open ($Why); traders whose day monitor starts: $(if ($agents) { $agents -join ', ' } else { 'none' })."
+    if ($agents.Count -gt 0) {
+        $null = Invoke-Logged { & (Join-Path $projectRoot "start_trader_position_monitors_today.ps1") -PythonExe $python -Agents $agents }
+    }
+    $null = Invoke-Logged { & (Join-Path $projectRoot "start_multi_day_monitor_today.ps1") -PythonExe $python -UntilClose }
+}
+
+# A second copy stands aside (owner 2026-12-21): while another copy of this session holds the lock, this one does
+# nothing at all - no check, no order, no monitor. A lock that fails for another reason stops nothing.
+if ($null -eq $sessionLock -and $lockBusy) {
+    Write-Log "Another copy of the afternoon session holds the lock; this one ends without doing anything."
+    Show-Notice "Paper trading" "Trechei idi i apogevmatini synedria; to deytero antigrafo stamatise."
+    exit 0
+}
+
 # Held positions are watched from 09:35 New York also while a research run is waited for (owner 2026-12-22: on
 # 2026-12-21 the wait left 146 positions without a monitor until 14:00). Until the close, so positions handed over
 # later in the day are covered; the later steps find it running and start no second one. Never stops the session.
@@ -108,7 +257,10 @@ function Start-HeldWatch {
     try {
         $null = Invoke-Logged { & (Join-Path $projectRoot "start_multi_day_monitor_today.ps1") -PythonExe $python -UntilClose }
         Write-Log "Held positions are watched while the research run is waited for."
-    } catch { Write-Log "The held positions' monitor could not start during the wait: $($_.Exception.Message)" }
+        # An unreadable registry leaves that monitor idle: the owner is told now, not only after the wait (code review
+        # 2026-12-22). After the monitor's start, so it never delays it; once, like the monitor.
+        Test-Registry "during the research wait"
+    } catch { Write-Log "The held positions' monitor or registry check could not start during the wait: $($_.Exception.Message)" }
 }
 
 if ((Get-Eastern).DayOfWeek -in @([DayOfWeek]::Saturday, [DayOfWeek]::Sunday)) {
@@ -118,11 +270,56 @@ if ((Get-Eastern).DayOfWeek -in @([DayOfWeek]::Saturday, [DayOfWeek]::Sunday)) {
 [void][Ecosystem.Awake]::SetThreadExecutionState([uint32]2147483649)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
 try {
+    # 0a. Exchange calendar (owner 2026-12-16): on Thanksgiving 2026-11-26 the whole session ran on a closed market. On
+    #     a holiday nothing runs: no check, no broker call, no report, no learning records. On an early close the
+    #     report is written 10 minutes after it, not at 16:10, and neither orders nor the waits for a late research
+    #     run go past it (code review 2026-12-16).
+    $reportAt = @(16, 10)
+    $marketClose = 16.0
+    $marketDay = Get-MarketDay
+    if ($marketDay.session -eq "closed") {
+        Write-Log "No paper orders today: the New York exchange is closed (holiday). Nothing runs."
+        Show-Notice "Paper trading" "Argia sti Nea Yorki: simera den trexei tipota."
+        Invoke-Rest "The New York exchange is closed today" "jarvis\.py"  # the morning pass after a late nightly
+        exit 0
+    }
+    if ($marketDay.session -eq "unknown") { Write-Log "Exchange calendar unknown ($($marketDay.why)); running as on a normal weekday." }
+    elseif ([string]$marketDay.report_at -match '^(\d{2}):(\d{2})$') { $reportAt = @([int]$Matches[1], [int]$Matches[2]) }
+    if ([string]$marketDay.close -match '^(\d{2}):(\d{2})$') { $marketClose = [int]$Matches[1] + [int]$Matches[2] / 60 }
+    $waitUntil = [Math]::Min(14.0, $marketClose)  # the latest New York hour a late research run is waited for
+    $waitLabel = [TimeSpan]::FromHours($waitUntil).ToString('hh\:mm')
+
     # The task starts at 15:00 Athens (owner 2026-10-26): Europe and the US change their clocks on different dates,
     # so for a few weeks a year Athens is 6 hours ahead of New York instead of 7 (on 2026-10-26 the 16:00 start was
     # 10:00 New York and the "pre-open" check ran after the open). Starting at 15:00 and waiting for 09:00 New York
     # keeps the check before the open in every week.
     Wait-Eastern 9 0
+
+    # 0c. Started again on a day whose orders already began (the computer restarted, or a second start by hand; owner
+    #     2026-12-16). Nothing of the morning is repeated and no order is sent: the positions already open get their
+    #     monitors back and the day's report follows. While another copy still runs, this one leaves it alone.
+    $begun = $null
+    try {
+        $begun = Get-Content -LiteralPath (Join-Path $projectRoot "output\trader_paper_trading_run_latest.json") -Raw | ConvertFrom-Json
+        if ([datetime]::Parse([string]$begun.started_at).Date -ne (Get-Date).Date) { $begun = $null }
+    } catch { $begun = $null }
+    if ($null -ne $begun) {
+        if ($null -eq $sessionLock) { $sessionLock = Get-SessionLock }  # three failed tries prove nothing yet
+        if ($null -eq $sessionLock -and $lockBusy) {
+            Write-Log "Another copy of today's session is running; this one ends."
+            exit 0
+        }
+        if (Test-Path -LiteralPath (Join-Path $projectRoot ("output\paper_session\after_close_done_{0}.txt" -f (Get-Eastern).ToString("yyyyMMdd")))) {
+            Write-Log "Today's session is over: report, ledger, learning and Jarvis are done; nothing to resume."
+            exit 0
+        }
+        Write-Log "Today's orders began at $($begun.started_at); resuming without new orders."
+        Show-Notice "Paper trading" "I synedria synechizetai choris nees entoles. Oi anoichtes theseis parakolouthountai."
+        Start-Watch "resumed after a restart"
+        Invoke-AfterClose $true
+        Invoke-Rest "Resumed paper session finished" $sessionWorkers
+        exit 0
+    }
 
     # 0. One-off, owner's choice (not daily): only on the date in paper_session.wait_for_late_run_date
     #    (scanner_config.json) a research run still active is waited for until 14:00 New York, so its traders'
@@ -138,12 +335,12 @@ try {
         $alive = $null -ne $active -and $active.status -notin $terminalStates -and $active.pid -and
             (Get-Process -Id ([int]$active.pid) -ErrorAction SilentlyContinue)
         if (-not $alive) { break }
-        if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours(14)) {
-            Write-Log "Research run $($active.run_id) still active at 14:00 New York; no more waiting."
+        if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours($waitUntil)) {
+            Write-Log "Research run $($active.run_id) still active at $waitLabel New York; no more waiting."
             break
         }
         if (-not $waited) {
-            Write-Log "Research run $($active.run_id) is still active; waiting for it (until 14:00 New York)."
+            Write-Log "Research run $($active.run_id) is still active; waiting for it (until $waitLabel New York)."
             Show-Notice "Paper trading" "Perimeno na teleiosei to run $($active.run_id) prin ton elegxo."
             $waited = $true
         }
@@ -192,12 +389,12 @@ try {
                     break
                 }
             }
-            if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours(14)) {
-                Write-Log "Fallback research still not finished at 14:00 New York; no more waiting."
+            if ((Get-Eastern) -ge (Get-Eastern).Date.AddHours($waitUntil)) {
+                Write-Log "Fallback research still not finished at $waitLabel New York; no more waiting."
                 break
             }
             if ($null -ne $fallback -and -not $noticed) {
-                Write-Log "Fallback research $($fallback.run_id) is running ($($fallback.reason)); waiting for it (until 14:00 New York)."
+                Write-Log "Fallback research $($fallback.run_id) is running ($($fallback.reason)); waiting for it (until $waitLabel New York)."
                 Show-Notice "Paper trading" "Perimeno na teleiosei i efedriki erevna $($fallback.run_id) prin ton elegxo."
                 $noticed = $true
             }
@@ -229,6 +426,7 @@ try {
         $leftoverExit = Invoke-Logged { & $python -W ignore "alpaca_account_preflight.py" "--out-prefix" "output\alpaca_preflight_leftovers" `
             "--auto-flatten" "--keep-registered" "data\paper_positions.json" }
         Write-Log "Leftover positions sent to close at the open (exit $leftoverExit): output\alpaca_preflight_leftovers_latest.md"
+        if ($leftoverExit -ne 0) { Show-Notice "Paper trading: PROSOCHI" "O proinos elegchos ton theseon apetyche (exit $leftoverExit). Des: output\alpaca_preflight_leftovers_latest.md" }
     }
 
     # 1b. SHORT gates (owner's choice B, 2026-10-24): shortability and borrow from the broker, short interest and
@@ -272,6 +470,8 @@ try {
             if ([datetime]::Parse([string]$previous.started_at).Date -eq (Get-Date).Date) { $reason = "paper trading already started today" }
         } catch { }
     }
+    # Entry cutoff; on an early close nothing starts once the market has closed (the approvals would reach the ledger)
+    if ($null -eq $reason -and (Get-Eastern) -ge (Get-Eastern).Date.AddHours($marketClose)) { $reason = "the New York market has closed" }
     if ($null -eq $reason -and (Get-Eastern) -gt (Get-Eastern).Date.AddHours(15)) { $reason = "after the 15:00 New York entry cutoff" }
 
     if ($null -ne $reason) {
@@ -295,6 +495,9 @@ try {
     $recheckExit = Invoke-Retried "Open recheck" { & $python -W ignore "preopen_open_recheck.py" }
     Write-Log "Open recheck finished with exit code $recheckExit."
 
+    # before the launcher (it returns only at the close on a normal day) and before the 09:35 wait, so that its retries
+    # never delay the orders
+    Test-Registry "at the start of the orders"
     Wait-Eastern 9 35
     Write-Log "Starting paper trading for $($pointer.run_id) on the pre-open checked files..."
     $env:ECOSYSTEM_RUN_ID = [string]$pointer.run_id
@@ -311,31 +514,14 @@ try {
             $summary = "egkrithikan $($started.approved_intent_count), stalthikan $($started.submitted_total)"
         }
     } catch { }
-    Show-Notice "Paper trading" "Xekinise: $summary"
+    if ($tradeExit -ne 0) {
+        # a blocked preflight, Koulis or a trader ended the launcher before any monitor started
+        Show-Notice "Paper trading: PROSOCHI" "Oi nees entoles stamatisan (exit $tradeExit). Oi anoichtes theseis parakolouthountai. Log: $log"
+        Start-Watch "the launcher ended with exit code $tradeExit"
+    } else { Show-Notice "Paper trading" "Xekinise: $summary" }
 
     # 3. After the close (at once when nothing was approved: no position can open)
-    if ($approved -ne 0) { Wait-Eastern 16 10 }
-    Write-Log "Session report..."
-    $reportExit = Invoke-Retried "Session report" { & $python -W ignore "paper_session_report.py" }
-    $day = $null
-    try { $day = Get-Content -LiteralPath (Join-Path $projectRoot "output\paper_session\session_report_latest.json") -Raw | ConvertFrom-Json } catch { }
-    if ($null -ne $day -and [string]$day.session_date -ne (Get-Eastern).ToString("yyyy-MM-dd")) { $day = $null }
-    if ($null -eq $day) {
-        Write-Log "Session report for today is missing (exit $reportExit); it can be written later with paper_session_report.py."
-        Show-Notice "Paper trading - anafora" "I anafora tis imeras den grafitike (exit $reportExit). Log: $log"
-    }
-    if ($null -ne $day) {
-        $average = if ($null -eq $day.day_result.average_result_pct) { "agnosto" } else { "$($day.day_result.average_result_pct)%" }
-        Show-Notice "Paper trading - telos imeras" "Theseis: $($day.day_result.positions), meso apotelesma: $average. Anafora: output\paper_session\session_report_latest.md"
-    }
-
-    # Learning from the session (owner 2026-10-15): the ledger, then the evaluation of all sessions so far.
-    Write-Log "Paper trade ledger and learning evaluation..."
-    $ledgerExit = Invoke-Retried "Ledger" { & $python -W ignore "paper_trade_ledger.py" }
-    $learnExit = Invoke-Retried "Learning evaluation" { & $python -W ignore "paper_learning.py" "evaluate" }
-    Write-Log "Ledger exit $ledgerExit, evaluation exit $learnExit."
-    $jarvisExit = Invoke-Retried "Jarvis" { & $python -W ignore "jarvis.py" "after-session" }; Write-Log "Jarvis ended with exit code $jarvisExit."  # Jarvis: daily report (owner 2026-11-15)
-    Show-Notice "Jarvis" "I anafora tis imeras einai etoimi: Kentro Elegxou -> Jarvis"  # Jarvis notice
+    Invoke-AfterClose ($approved -ne 0 -or $tradeExit -ne 0)
 
     # 4. Rest, once the session's workers are done
     Invoke-Rest "Paper session finished" $sessionWorkers
@@ -343,6 +529,7 @@ try {
     $message = $_.Exception.Message
     Write-Log "Afternoon session stopped by an error: $message"
     Show-Notice "Paper trading: sfalma" "To apogevmatino stamatise: $message. Log: $log"
+    try { if ($null -ne $sessionLock) { Start-Watch "the session stopped by an error" } } catch { Write-Log "Monitors not started: $($_.Exception.Message)" }
     try { $jarvisExit = Invoke-Retried "Jarvis" { & $python -W ignore "jarvis.py" "after-session" }; Write-Log "Jarvis ended with exit code $jarvisExit." } catch { Write-Log "Jarvis step failed: $($_.Exception.Message)" }
     Invoke-Rest "Afternoon session stopped by an error" $sessionWorkers
     exit 1

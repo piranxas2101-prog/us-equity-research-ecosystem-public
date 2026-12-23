@@ -15,7 +15,9 @@ New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
 
 $registry = Join-Path $projectRoot "data\paper_positions.json"
 $count = 0
-try { $count = @((Get-Content -LiteralPath $registry -Raw | ConvertFrom-Json).PSObject.Properties).Count } catch { }
+# an existing registry that cannot be read is unknown (-1), not empty: the monitor starts and looks again every cycle
+try { $count = @((Get-Content -LiteralPath $registry -Raw | ConvertFrom-Json).PSObject.Properties).Count }
+catch { if (Test-Path -LiteralPath $registry) { $count = -1 } }
 if (($count -eq 0) -and (-not $UntilClose)) {
     Write-Host "[MULTI-DAY] No registered multi-day positions; monitor not started."
     return

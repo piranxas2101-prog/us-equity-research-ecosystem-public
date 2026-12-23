@@ -270,17 +270,38 @@ class KoulisRejectionBranchTests(unittest.TestCase):
         self.assertEqual(self.reasons(payload), {"LOW": "score_below_threshold"})
         self.assertEqual([item["ticker"] for item in payload["approved_intents"]], ["EDGE"])
 
-    def test_a_missing_score_reads_0_and_is_blocked_as_below_threshold(self) -> None:
-        # known gap, list C, owner's decision (K2): safe, but labelled score_below_threshold and recorded as 0.0
+    def test_a_missing_or_invalid_score_is_unknown_and_never_approved(self) -> None:
+        # K2 (owner 2026-12-22): NaN < 7.0 is False, so a NaN score used to be approved; a missing one read as 0.0
+        for bad in (None, "", "abc", float("nan"), float("inf"), float("-inf"), "nan", "inf"):
+            with self.subTest(score=bad):
+                payload = self.gate([signal("yankos", "BADS", "long", bad), signal("yankos", "GOOD", "long", 8.0)])
+                self.assertEqual([item["ticker"] for item in payload["approved_intents"]], ["GOOD"])
+                blocked = payload["blocked_intents"][0]
+                self.assertEqual((blocked["block_reason"], blocked["signal_score"]), ("unknown_signal_score", None))
+                self.assertEqual(payload["approved_intents"][0]["strategy_rank_pct"], 0.5)  # ranked without the bad one
         row = signal("yankos", "NOSC", "long", 8.0)
         del row["signal_score"]
-        blocked = self.gate([row])["blocked_intents"][0]
-        self.assertEqual((blocked["block_reason"], blocked["signal_score"]), ("score_below_threshold", 0.0))
+        self.assertEqual(self.reasons(self.gate([row])), {"NOSC": "unknown_signal_score"})
 
-    def test_a_nan_score_passes_the_threshold(self) -> None:
-        # known gap, list C, owner's decision (K2): NaN < 7.0 is False, so the candidate is approved
-        payload = self.gate([signal("yankos", "NANS", "long", float("nan"))])
-        self.assertEqual(payload["approved_count"], 1)
+    def test_an_unknown_score_of_a_filtered_observation_is_recorded_as_unknown(self) -> None:
+        row = {**signal("yankos", "OBSV", "long", float("nan")), "signal_verdict": "watch"}
+        self.assertIsNone(self.gate([row])["prefiltered_observations"][0]["signal_score"])
+
+    def test_a_nan_or_infinite_limit_stops_the_gate(self) -> None:
+        rows = [("yankos", strategy("yankos", [signal("yankos", "ABC", "long", 8.0)]))]
+        good = {"min_score": 7.0, "notional_per_trade": 250.0, "max_total_notional": 1000.0}
+        for name in good:
+            for bad in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(limit=name, value=bad), self.assertRaisesRegex(ValueError, name):
+                    koulis_risk_gate.build_gate(rows, clean_preflight(), run_id="run_test", max_total_orders=5,
+                                                max_short_orders=5, **{**good, name: bad})
+
+    def test_an_infinite_value_of_a_held_position_is_unknown(self) -> None:
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            preflight = {**clean_preflight(), "kept_positions": [{"symbol": "HELD", "side": "long", "market_value": bad}]}
+            payload = self.gate([signal("yankos", "ABC", "long", 8.0)], preflight=preflight)
+            self.assertEqual((payload["gate_reason"], payload["approved_count"], payload["held_multi_day_notional"]),
+                             ("held_position_value_unknown", 0, None))
 
     def test_missing_agent_trade_plan(self) -> None:
         payload = self.gate([signal("yankos", "NOPL", "long", 8.0)], notional_source="agent_suggestion")

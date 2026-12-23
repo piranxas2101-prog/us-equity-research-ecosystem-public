@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import pandas as pd
 
@@ -60,6 +61,14 @@ class FilingTests(unittest.TestCase):
         ]
         events = pc.content_events_since(filings, close)
         self.assertEqual([e["sec_item"] for e in events], ["2.02"])  # 9.01 is supporting, Form 4 no item, 5.02 before close
+
+    def test_after_an_early_close_the_afternoon_filings_are_new(self):
+        early = pc.close_moment(date(2026, 12, 24))
+        self.assertEqual(early.isoformat(), "2026-12-24T18:00:00+00:00")  # 13:00 New York
+        filing = {"form": "8-K", "items": "2.02", "accepted": "2026-12-24T19:30:00.000Z", "filing_date": "2026-12-24"}
+        self.assertEqual(len(pc.content_events_since([filing], early)), 1)
+        with mock.patch("trading_clock.session", side_effect=ValueError("outside the calendar")):
+            self.assertEqual(pc.close_moment(date(2026, 12, 24)).isoformat(), "2026-12-24T21:00:00+00:00")
 
     def test_submissions_are_read_into_filings(self):
         submissions = {"cik": "320193", "filings": {"recent": {

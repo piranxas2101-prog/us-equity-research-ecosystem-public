@@ -175,8 +175,9 @@ def nightly_health(root: Path, expected_day: date | None = None) -> list[StepSta
 
 
 def price_store_health(root: Path) -> StepStatus | None:
-    """The last price-store update: how many symbols stay short of the last closed session (the daily strategies judge
-    none of them). None when no store was ever written; ``unknown`` for a status written before the count."""
+    """The last price-store update: how many symbols stay short of the last closed session or miss one of the sessions
+    before it (the daily strategies judge none of them). None when no store was ever written; ``unknown`` for a status
+    written before the count; one written before the missing sessions were counted (2026-12-24) says nothing of them."""
     path = root / PRICE_STORE_STATUS
     if not path.exists():
         return None
@@ -187,9 +188,13 @@ def price_store_health(root: Path) -> StepStatus | None:
     if behind is None or not symbols:
         return StepStatus("price_history", "unknown", "η αποθήκη τιμών δεν λέει πόσα σύμβολα έμειναν πίσω",
                           evidence=evidence)
-    share = int(behind) / int(symbols)
+    holed = status.get("with_missing_session")
+    share = (int(behind) + int(holed or 0)) / int(symbols)
     detail = (f"τιμές: {behind} από {symbols} σύμβολα χωρίς το κλείσιμο της {status.get('last_closed_session')} "
               f"({share:.0%}, ενημέρωση {str(status.get('updated_at') or '')[:16]})")
+    if holed:
+        days = ", ".join(sorted(status.get("missing_sessions") or {}))
+        detail += f" · {holed} σύμβολα με συνεδρία που λείπει πιο πριν ({days})"
     if share > PRICE_STORE_BEHIND_SHARE:
         return StepStatus("price_history", "failed", detail + ": οι ημερήσιες στρατηγικές τους δεν κρίνονται",
                           evidence=evidence)

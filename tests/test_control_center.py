@@ -421,6 +421,13 @@ class JarvisPageTests(unittest.TestCase):
         data = self.get("/api/jarvis")
         self.assertEqual((data["proposals"], data["report_md"], data["dates"], data["chat"]), ([], None, [], []))
 
+    def test_jarvis_view_shows_the_last_results_reading(self):  # owner 2026-12-23
+        self.assertIsNone(self.get("/api/jarvis")["results_md"])
+        path = self.root / "output" / "results_today_latest.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Αποτελέσματα εταιρειών", encoding="utf-8")
+        self.assertEqual(self.get("/api/jarvis")["results_md"], "# Αποτελέσματα εταιρειών")
+
     def test_jarvis_view_reads_report_by_day(self):
         folder = self.root / "output" / "jarvis"
         folder.mkdir()

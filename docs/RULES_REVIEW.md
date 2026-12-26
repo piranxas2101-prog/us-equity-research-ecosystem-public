@@ -746,6 +746,19 @@ test, if the owner wants it after P1:
 2. Days to cover with the literature's sign (-1), large caps.
 Step B (FINRA as a second source for the short squeeze gate) gets no support from this test for a squeeze effect.
 
+**Rules of the confirmatory test, 2026-12-22** (owner: «ξεκίνα και τους κανόνες του τεστ για το FINRA»), in
+`docs/superpowers/specs/2026-12-22-finra-confirmatory-test-design.md`, written before any outcome from 2026-12-01 on
+was read:
+- Question 1 (top tenth by turnover, micro caps, sign -1) is registered: 18 month-starts 2026-12..2028-05, judged once
+  after the last one matures (about the end of July 2028).
+- Question 2 (days to cover, large caps, sign -1) is **not** tested: it would need about 70 months even at the full
+  effect seen. It stays "not established".
+- The same question 1 can be judged earlier on 2018-2021, if the owner approves getting those prices.
+
+**The lab run of 2026-12-10 is not the rerun asked for below.** The live folder was still on the code of 2026-12-07,
+before the size fix, so its large/micro columns carry the old error (days to cover, large caps, best minus worst fifth:
+-7.49 points there, +0.9 with the day's own size).
+
 **The day's size in `fundamental_lab` (2026-12-08).** Market cap = the share count filed by the day x the close put back
 on that count's split basis. The basis is measured: FINRA's average volume is as traded, the store's is split-adjusted,
 and their ratio is the split (`volume_splits`). Share counts alone cannot tell a split from issued shares. A split that
@@ -1341,6 +1354,23 @@ The long has no edge at any horizon and stays shadow-only.
   part), Yahoo answered without the last session's close, and nearly every daily strategy scored the previous bar as
   the new one.
 - Committed in c0c2ce3. Tests: `tests/test_daily_strategies.py`.
+- **A session missing in the middle (bug fix, 2026-12-24, period P2; the owner: «Ναι, γράψ' την»).** Yahoo can leave a
+  close empty for more than a day: 2026-12-22 was still empty after 2026-12-23 had closed. The last stored date is then
+  right, and the bar of two sessions ago was read as the previous one. Now a history without one of the scored session
+  or the 21 before it (what the previous close, the 20-day readings and the skipped month of `momentum_12_1` use) is unknown: both scores are 0, the reason
+  names the days, and the signal carries `strategy_missing_sessions`. Nothing is filled in. It can only take a score
+  away. On the prices of the 2026-12-17 run, without 2026-12-15, 63 of 1,568 `gap_fade` and `gap_continuation` scores
+  would have changed, nearly all from no signal to a false one. That night and on 2026-12-19 the scores checked had been
+  made on the complete history: Yahoo had filled the day in time. 2 of the 1,233 shortlisted symbols miss a session in this window on an ordinary night.
+- **The store asks for the missing session until it comes (bug fix, code review 2026-12-24).** The store read the last
+  seven days again and nothing older, and skipped a symbol that had reached the last session. A day Yahoo filled after
+  a week would never have been stored, and with the rule above all the daily strategies would have been silent for 22
+  sessions; a second run the same night would not have asked either. Now a symbol with a session missing among its last
+  22 is read again from that session, every run, until the answer has it. `_status.json` counts these symbols
+  (`with_missing_session`) and Jarvis adds them to the ones left behind, under the same one-fifth limit.
+- **Known limit:** the exchange's calendar is the installed `exchange_calendars`. A closure announced after its release
+  (a day of mourning) looks like a session missing everywhere: no daily strategy scores for 22 sessions, and Jarvis's
+  price line says which day. The remedy is an update of the package. It fails towards no signal, never a false one.
 
 **2. The flip exit, pre-registered as P2-GF1.** The owner: "ναι στο 1, βάλε το no flip exit στην P2".
 - `period_experiments.json`, added before P2 starts. It compares Yankos `gap_fade` short in a `hold_in_cell` test,
@@ -1618,7 +1648,7 @@ sections 25-36 had not covered, on the paper ledger 2026-10-15..12-11, beta-adju
 
 **On main now (not in the release manifest).**
 - The ledger category `risk_tier` is gone: it was "High" on all 22,968 records of both traders.
-- Jarvis check `yankos_unreviewed_strategies` (from 2026-12-19): a review of `mean_reversion_overextension` short
+- Jarvis check `yankos_unreviewed_strategies` (from 2026-12-19; done 2026-12-23, section 46): a review of `mean_reversion_overextension` short
   and `failed_breakout_reversal` short in the manner of sections 25-36. Research only; any change is the owner's
   decision.
 - No new lesson. The ATR take-profit finding is evidence for any later proposal of a Yankos week hold with
@@ -1847,7 +1877,646 @@ invalid number passed the check it was meant to fail.
 
 No threshold or limit changes. "No limit" stays the finite 1,000,000 orders and 1e12 USD.
 
-**Still open:** the trade plan checked in every flow (F1), first for one session as a log only. The Jarvis reminder
-`thymios_koulis_after_p1` stays for it.
+**The trade plan checked in every flow (F1)** is section 44.
 
 Tests: `tests/test_risk_gate.py`, `tests/test_thymios_order_intent.py`.
+
+## 44. Owner's decision, 2026-12-22: Thymios checks the trade plan in every flow, first as a log only
+
+("ξεκίνα και τον έλεγχο του trade plan στον Thymios"; findings F1 and F2 of
+`docs/agent_reviews/2026-12-12/thymios.md`, accepted in section 41.) The frozen plan drives the monitors' stops and
+horizon, but Thymios checked it only when the agent sets the amount (`agent_suggestion`). The live flow sends `default`,
+so its plans were never checked, and the SHORT gates were checked by Koulis alone.
+
+- **The same checks, one function** (`trade_plan_problem`): authority, identity, hash, invalidators and exit logic,
+  holding rule and horizon, SHORT gates. For `agent_suggestion` nothing changes: a problem refuses the payload.
+- **Every other source: log only** (`trade_plan_log` in Thymios's report). It lists the intents it would refuse and those
+  without a plan, refuses nothing and never raises. The plan's suggested amount is not compared there: the session's
+  fixed amount differs from it by design.
+- **Where to read it:** the session report, section Koulis and Thymios.
+- **Before going live (read-only, 2026-12-22):** 98 of 98 approvals of 2026-12-18 and 4,691 of 4,691 candidates of the
+  last 12 archived nights pass (for the archived candidates the SHORT gates were taken as resolved).
+
+**Next, the owner's call:** after one session with the log, whether these checks refuse an order. Two points to decide
+then: whether one bad plan stops that order alone or the whole session (today one bad intent stops all of them), and
+what happens to an intent without a plan. Jarvis reminder: `thymios_koulis_after_p1`.
+
+Tests: `tests/test_thymios_order_intent.py`, `tests/test_paper_session_report.py`.
+
+## 45. Proposal, 2026-12-22: SEC records for new listings, and a second official SPAC and fund signal (waits for the owner)
+
+**Problem.** The SEC catalogue was read once, on 2026-09-16. On 2026-12-22, of 5,216 company listings, 116 distinct companies had no record under their ticker, and 7 tickers had a record of another company. They get no SEC vote on the classification desk.
+
+**Refresh.** `research_registry/sec_evidence_refresh.py`: one request per company, open desk items first, at most 200 a run, no retries, stop after three network failures in a row or at the first rate limit. It writes evidence only; the nightly reassessment then applies what its rules allow. Nightly switch `universe.sec_evidence_refresh.enabled`, off. Records that are only old are read when `--stale-days` is given: about 5,000 companies, so not during P2.
+
+**Rules added to `instrument_decision`.** All use the filing list in the same SEC answer. "Open shell" means: the list was read at most 30 days ago and is complete, it has an S-1 and a 424B4, no 8-K with item 2.01 or 5.06 (merger closed), and no 6-K, 20-F or 40-F (foreign filers report no 8-K items, so a closed merger would not show). Anything else stays unknown.
+- Code 6770 without a SPAC word in the name, plus open shell: SPAC (FFM, RACV, XIII).
+- A SPAC word in the name with another code, plus open shell, plus a merger document (425, S-4, F-4, proxy): SPAC that carries its target's code (FVN, PLMK).
+- N-CSR, N-CSRS or NPORT-P counts as the SEC fund signal, unless the list also has a 10-K (NXDT was a fund and is now a company); a second one is still needed (IVAI: the name). N-2 alone does not count, because business development companies file it too.
+
+**Lookup.** A share class is also looked up with the SEC's spelling (BF.B is BF-B there).
+
+**Checked 2026-12-22, nothing applied.** With the 154 records read into a temporary folder: 22 of 31 open items close (20 SPACs, 1 fund, SGRX keeps its class), 3 approved ones open for review (OIG, QUIT, TRLN), no other listing changes. "Open shell" was false for all 13 former SPACs found that have merged, and true for 24 of 25 active SPACs drawn at random; the other stays unknown. Thirteen is a small sample.
+
+Tests: `tests/test_sec_evidence_refresh.py`, `tests/test_prepare_full_research_universe.py`.
+
+## 46. Research review, 2026-12-23: Yankos's two unreviewed shorts, `mean_reversion_overextension` and `failed_breakout_reversal`
+
+(Owner: "ξεκίνα και την ανασκόπηση για τα δύο short του Yankos"; from section 37 and `docs/agent_reviews/2026-12-12/yankos.md`
+R4, R6, R7.) Research only: nothing the traders do changes here.
+
+**Owner's decision, 2026-12-23: «Ναι, μετά την P2»** to recommendation 1: the overextension short sends no orders after P2
+(2027-01-22) and stays in shadow. Jarvis check `yankos_overextension_short_pause`.
+**«Όχι, όπως είναι»** to recommendation 2: failed breakout is not added to the list. It stays as it is, without orders because
+its `catalyst_timing` gate cannot open; opening that gate would be a new decision. The return shadow test starts on 2026-12-28 (owner, 2026-12-23: **«Ναι, από 28/12»**);
+its rules are at the end of this section.
+
+**In short.**
+- The strong five-year numbers come from stocks we could not short. On stocks that trade enough, neither short beats the
+  average short of the same day after costs, at any holding time up to 20 sessions. None of the four judged tests passes.
+- The two are rarely executed for different reasons. Failed breakout **cannot** reach an order: one of its gates can never
+  open. Overextension fires rarely, and most of its ideas stop at Koulis's short gates.
+
+### Method
+
+`short_review_lab.py` (`scan`, then `report`). Its docstring holds the protocol, written before the first full run.
+- **Data:** `data/price_history` to 2026-12-21, 4,997 stocks, signals 2022-01-04..2026-12-21, today's rule code.
+- **Entry and exit:** in at the next session's open (as the traders do), out at the close of session h. One open trade per
+  stock at a time for each h.
+- **Two groups of stocks.** `lab`: price >= 3 and 20-day volume >= $2M, the filter of the older labs. `tradable`: price
+  >= 5 and 60-day median volume >= $5M. The verdict is read on `tradable`.
+- **Yardsticks:** over SPY, beta-adjusted, and the beta-adjusted edge over the same day's average short of the group.
+- **Statistics:** one observation per session (the day's mean), circular block bootstrap, blocks of max(21, 2h) sessions.
+- **Costs, round trip:** 0.2% from $20M a day, 0.5% from $5M, 1.0% below. No borrow fee.
+- **Judged:** four tests, Holm over four, net edge over the same day on `tradable`. Everything else is descriptive.
+- Nothing here is out of sample, and no parameter was searched.
+
+### Question 1: where the proposals stop
+
+48 paper sessions, 2026-10-15..12-22, unique stock x session, from the archived nights and the ledger. All of them ran code
+from before merge `52fe3b6`. That merge does not matter here: it changes texts and the unknown-ATR case, and neither appears.
+
+| Step | Overextension | Failed breakout |
+|---|---|---|
+| The rule fired (score >= 7.35) | 112 | 1,024 |
+| Stopped at the fundamentals (not execution ready) | 65 | 577 |
+| Yankos's candidates | 47 | 447 |
+| Fundamental filter (short on a quality company) | 0 | 16 |
+| Pre-open check | 3 | 22 |
+| Koulis: `market_state_against` | 0 | 234 |
+| Koulis: other blocks | 40 | 175 |
+| Approved, Miltos never confirmed | 2 | 0 |
+| Trades | 2 | 0 |
+
+The ledger does not keep the reason of Koulis's other blocks and Koulis's file is overwritten daily, so those reasons are
+**rebuilt** from the archived nights and the short gate data of 2026-12-22.
+- **Failed breakout: not allowed at all, by accident.** Its catalog entry asks for `catalyst_timing`. That gate opens only for
+  the strategies in `results_calendar.RESULTS_CATALYST`, and failed breakout is not one of them. So all 447 candidates carried a
+  gate that cannot open, whatever the market state. No document records this as a decision.
+- **Overextension: rare, then gated.** 47 ideas in 48 sessions, on 18 of them. Of the 40 blocked at Koulis:
+  - 20 came before 2026-11-04, when the catalyst gate could not open for it either (F5, section 4).
+  - 17 came after it with no results date within 92 days, a small float or high short interest. A stock often overextends right
+    after its results, so the next ones are about 13 weeks away, just outside the window.
+  - 3 are not explained by the gates. One had a long proposal on the same stock.
+- The label `shadow` that both carry in `yankos_playbooks.json` blocks nothing. Koulis does not read it.
+
+### Question 2: the five years
+
+Beta-adjusted % per trade, day means, `tradable`. Overextension: 8,552 signals on 2,276 stocks. Failed breakout: 85,737 on 2,970.
+
+| Sessions | Overextension, beta-adj. | over the same day | net of costs | Failed breakout, beta-adj. | over the same day | net of costs |
+|---|---|---|---|---|---|---|
+| 1 | -0.01 | -0.03 | -0.35 | +0.03 | +0.00 | -0.29 |
+| 5 | +0.37 [-0.08, +0.82] | +0.22 | -0.09 [-0.51, +0.35] | +0.21 [-0.01, +0.46] | +0.10 | -0.19 [-0.37, +0.01] |
+| 10 | +0.57 [-0.12, +1.28] | +0.28 | **-0.03 [-0.69, +0.66]** | +0.37 [+0.00, +0.73] | +0.14 | -0.15 [-0.40, +0.11] |
+| 20 | +0.86 [-0.25, +1.89] | +0.25 | **-0.06 [-1.09, +0.97]** | +0.66 [+0.05, +1.25] | +0.22 | **-0.08 [-0.43, +0.29]** |
+| 40 | +2.01 [+0.48, +3.54] | +0.82 | +0.50 [-0.75, +1.86] | +1.41 [+0.47, +2.34] | +0.45 | +0.15 [-0.48, +0.81] |
+| 60 | +3.08 [+1.11, +4.90] | +1.34 | +1.02 [-0.37, +2.36] | +1.86 [+0.56, +2.95] | +0.33 | **+0.03 [-0.73, +0.77]** |
+
+- **Judged (bold): Holm 1.00 for all four.** Blocks of 63 or 126 sessions give the same.
+- **The answer does not hang on the assumed costs** (code review 2026-12-23, own calculation from the saved signals, stationary
+  bootstrap). Before costs the four edges over the same day are +0.28 [-0.38, +0.95], +0.25 [-0.82, +1.27],
+  +0.22 [-0.13, +0.59] and +0.33 [-0.37, +1.03]. The net column takes the costs off the signal only, not off the day's average short.
+- The beta-adjusted column looks better at 40-60 sessions because the average stock lagged SPY after beta: the average short of
+  the same day gains too (about +0.4 at 20 sessions). That is not the signal's edge.
+- **Years**, net over the same day: overextension at 20 sessions +1.59, +0.50, -0.65, -0.64, 0.00 (2022..2026); failed breakout
+  at 60 sessions +1.10, -0.07, -0.15, -0.57, +0.27.
+- **Market state**, same measure: better in a falling market (overextension at 20 sessions +2.00 calm, +2.27 volatile; failed
+  breakout at 60 -0.37 and +1.81) and about zero or below in a calm rising one (-0.53 and -0.22), where most signals are. The
+  falling-market groups have 38-107 sessions and were not judged.
+- **Tails** on `tradable`: held 20 sessions, 9% of the overextension shorts went 25% or more against us and 0.6% doubled. The worst
+  lost 248%. Failed breakout: 7%, 0.2%, 294%.
+
+**Why the older numbers looked strong.** On the `lab` group overextension still gives +4.77 [+3.55, +6.09] over the same day at 20
+sessions. The table splits the signals by today's broker status ("easy to borrow", 2026-12-22):
+
+| Edge over the same day, before costs | Overextension, 20 sessions | Failed breakout, 60 sessions |
+|---|---|---|
+| `tradable` and all short gates open today | -0.83 [-1.59, -0.05] | -0.97 [-1.67, -0.16] |
+| Outside `tradable`, easy to borrow today | +1.22 [-0.57, +3.15] | -0.79 [-2.37, +0.78] |
+| Outside `tradable`, **not** easy to borrow today | **+19.98 [+16.11, +23.90]** | **+22.74 [+19.78, +26.18]** |
+
+The edge sits in thin or cheap stocks that are not easy to borrow. Koulis refuses exactly those, correctly.
+The split was made after the results (scripts in the session's hand-over notes, not in the repository) and uses today's status, which partly follows from the later fall (a stock that collapsed is
+harder to borrow now). It explains the old numbers; it is not a new test.
+
+### Question 3: the holding time
+
+- The plan asks for 60 sessions for both (40 for overextension in December). It comes from the horizon curve
+  (`holding_horizon.decide`), measured on the `lab` group. **It rests on an edge that is not in the stocks we can short.** The
+  catalog's own text says "intraday to 3 sessions".
+- Held in practice: the two overextension trades left on `market_shock` in sessions 9 and 7. APP +10.7%, ATEN -9.4%.
+- Today's exits replayed on a 60-session plan: half the trades are out by session 26, 46-47% on the stop (after 10-13 sessions on
+  average), 21-22% on the market shock, 32% reach the end.
+- Those exits cost against holding to the end, beta-adjusted: overextension +0.92 against +3.08 (difference -2.09
+  [-3.49, -0.70]), failed breakout +0.84 against +1.86 (-0.93 [-1.61, -0.10]).
+- For failed breakout the question falls away: at 60 sessions there is no edge left to match.
+
+### Question 4: the live shadow
+
+Ledger candidates 2026-10-15..12-22, fixed holds, beta-adjusted, before costs, day means.
+
+| | Ideas / sessions | Week | Ideas / sessions | Month |
+|---|---|---|---|---|
+| Overextension | 47 / 18 | +1.58 | 45 / 16 | -0.89 |
+| Failed breakout | 441 / 41 | +0.38 [-0.28, +1.01] | 311 / 27 | -0.54 |
+
+- No interval where there are fewer than five blocks. No quarter hold has finished.
+- **Not enough to say anything.** Overextension's week rests on 18 sessions with a spread of 6 points each, and its sign changes
+  by the month. Showing an edge of +1.5 needs about 125 such sessions, well over a year at this pace.
+- Failed breakout agrees with the five years: nothing visible.
+
+### What the stored data cannot show
+
+- **Borrowing.** There is no history of availability or fees; only today's flag. The fee that would eat the gain is unknown.
+- **Delisted companies are missing.** Shorts on companies that went bankrupt are absent (the edge would look smaller than it was),
+  and so are squeezes that ended in a buyout (it would look larger).
+- **No past fundamentals in the lab.** Live candidates are nearly all risk Low; the lab takes every stock that passes the price
+  and volume filter. Of the live ideas, 77% (overextension) and 93% (failed breakout) are in `tradable`.
+- Dividends owed by a short are not counted, which flatters the shorts slightly.
+
+### Recommendation
+
+1. **`mean_reversion_overextension` short: pause its orders after P2, keep it in shadow.** Add
+   `mean_reversion_overextension:short` to `paper_session.shadow_only_strategies`. The expected gain on stocks we can short is zero
+   after costs, with a tail that can double against us. In P2 nothing changes; at the present pace that is about one trade a month
+   at $250.
+2. **`failed_breakout_reversal` short: leave it without orders, but by decision.** Add `failed_breakout_reversal:short` to the same
+   list after P2, so the block is stated and not a side effect of a gate. Do not add it to `RESULTS_CATALYST`. No order changes.
+
+**Way back for overextension: a shadow test, rules written before any of its data. The owner's yes, 2026-12-23: «Ναι, από 28/12».
+The rules do not change after the session of 2026-12-28.**
+- Sample: every Yankos `mean_reversion_overextension` short candidate in the ledger, one per stock and session, sessions from
+  2026-12-28. No other filter.
+- Measure: the `week/fixed` hold minus 0.5% costs, over SPY and beta-adjusted, one observation per session.
+- Pass: >= 100 sessions with ideas, mean >= +0.5 and a 95% interval above 0 on **both** yardsticks (circular blocks of 5
+  sessions). One final reading, at 100 sessions or on 2028-06-30. Fewer sessions by then: insufficient, it stays in shadow.
+- A pass is a proposal to the owner, never an automatic return.
+
+How these rules are read (written 2026-12-23, before the first session; sample, measure and limits are as above):
+- An idea counts whatever became of it: traded, blocked, or taken down before the open. All its ledger records carry the same hold.
+- The 100 sessions are the first 100 in date order with a known result on both yardsticks. Later ones are not read.
+- A session counts once the week holds of all its ideas are stored, and holds back the ones after it until then. A hold still
+  missing 30 days after its session never comes (the stock stopped trading) and is left out. The report counts these: a buyout
+  in the middle of the week is a loss for a short that would go unseen.
+- An idea with an unknown beta is left out of the beta-adjusted yardstick only.
+- The interval: 95%, percentile, 4,000 resamples of the sessions' means, fixed seed.
+- Sessions up to 2028-06-30 count. After that date the reading waits only for holds still on their way.
+- Until the final reading the test's own report shows counts, never a return. The nightly learning report already shows the
+  week holds of every strategy, this one too. Nobody is blind to them, so the rules and the date are what protect the test.
+
+The ledger already keeps all it needs. Of the 47 ideas of 2026-10-15..12-22, all 47 have the week hold, SPY and beta. At the
+present pace (18 of 48 sessions with an idea) 100 sessions take about 13 months. A session the pre-open check never ran for
+leaves no record and cannot be added later.
+
+No test is proposed for failed breakout: neither the five years nor the live shadow shows anything to test.
+
+The test's code: `overextension_return_shadow.py` (read-only, Jarvis check `overextension_return_test` on every pass).
+
+Tests: `tests/test_short_review_lab.py`, `tests/test_jarvis_checks.py`, `tests/test_overextension_return_shadow.py`. (Numbered 46: 43-45 are taken by branches waiting to merge.)
+
+## 47. Research review, 2026-12-23: the other shorts that send orders, on stocks we can actually short
+
+(Follows section 46, for the same reason: does the five-year evidence come from stocks that cannot be shorted?) Research only:
+nothing the traders do changes here, and nothing that reaches orders may change before P2 ends (2027-01-22).
+
+**Owner's decision, 2026-12-23: «Ναι, μετά την P2»** to all four recommendations: after P2 (2027-01-22) the four shorts send no
+orders and stay in shadow. `scanner_config.json` does not change before then. Jarvis reminds from 2027-01-23, one check for each:
+`gap_fade_short_shadow`, `momentum_12_1_short_shadow`, `rsi2_mean_reversion_short_shadow`,
+`volatility_compression_breakout_short_shadow`. Still open: the SMA5 exit of the rsi2 short.
+
+**In short.**
+- Four shorts can still send orders and had not been checked: `gap_fade`, `momentum_12_1`, `rsi2_mean_reversion` and
+  `volatility_compression_breakout`. On stocks that trade enough, **none of them beats the average short of the same day after
+  costs**, at the hold planned today or at the hold its evidence claims. Seven of the eight judged tests read "no useful edge",
+  one (`gap_fade`, 15 sessions) "unproven".
+- **One planned hold rests on stocks we cannot short:** on tradable stocks `gap_fade` goes from 7 sessions to the same day, in five
+  samples out of five. The other three are planned for the same day on both groups.
+- With all four recommendations taken, **no short strategy sends orders** after P2. That is one decision, not four small ones.
+
+### Method
+
+`short_universe_lab.py` (`scan`, `samples`, `curve`, `report`). Its docstring holds the protocol, committed (`0c50e53`) before the
+first full run. Prices to 2026-12-21, 4,997 stocks, 764,509 signals from 2022-01-04, today's rule code.
+- **Same as section 46:** entry at the next open, exit at the close of session h, one open trade per stock for each h, the groups
+  `lab` and `tradable`, costs, one observation per session, block bootstrap, no borrow fee. `outside` = in `lab`, not in `tradable`.
+- **Judged:** eight tests, Holm over eight, two-sided: the net edge over the same day's average short on `tradable`. Per strategy
+  today's planned hold and the hold its evidence claims.
+- **Reading, fixed before the run:** *holds* = above 0 with Holm p < 0.05. *No useful edge* = the 95% interval ends below +0.5%.
+  *Unproven* = everything else.
+- **Horizons:** the horizon curve rebuilt on each group with five sampling seeds and read by `holding_horizon.decide`. A decision
+  counts as changed when at least four of the five seeds differ from today's.
+- **Left out:** the shorts already in `shadow_only_strategies`, and the SMA5 exit of rsi2 (section 30), which is decided apart.
+- **Control:** the two shorts of section 46, run through this code, give the same numbers in every cell compared.
+- Nothing here is out of sample (the same five years chose these strategies) and no parameter was searched.
+
+### The judged tests
+
+Percent per trade, beta-adjusted, over the same day's average short of the group. The first three columns are before costs.
+
+| Strategy, sessions | `lab` | `outside` | `tradable` | **`tradable`, net (judged)** | Holm | Reading |
+|---|---|---|---|---|---|---|
+| gap_fade, 7 (plan) | +1.28 [-2.00, +3.30] | +1.97 [-2.98, +5.51] | +0.04 | **-0.27 [-0.84, +0.26]** | 1.00 | no useful edge |
+| gap_fade, 15 (section 32) | -2.42 [-14.28, +4.30] | -3.15 [-19.35, +7.10] | +0.20 | **-0.11 [-0.93, +0.65]** | 1.00 | unproven |
+| momentum_12_1, 1 (plan) | +0.09 | +0.19 [+0.12, +0.26] | +0.02 | **-0.30 [-0.33, -0.26]** | 0.002 | no useful edge |
+| momentum_12_1, 10 (catalog) | +0.94 [+0.43, +1.41] | +1.28 [-0.79, +2.89] | +0.29 | **-0.02 [-0.33, +0.25]** | 1.00 | no useful edge |
+| rsi2_mean_reversion, 1 (plan) | +0.07 | +0.06 [-0.14, +0.24] | +0.05 | **-0.25 [-0.30, -0.21]** | 0.002 | no useful edge |
+| rsi2_mean_reversion, 5 | +0.36 [+0.09, +0.65] | +0.89 [+0.14, +1.70] | +0.17 | **-0.13 [-0.31, +0.04]** | 0.47 | no useful edge |
+| volatility_compression, 1 (plan) | +0.07 | +0.42 [+0.16, +0.68] | -0.10 | **-0.39 [-0.58, -0.25]** | 0.002 | no useful edge |
+| volatility_compression, 10 | +0.13 [-0.52, +0.74] | +0.54 [-0.70, +1.77] | -0.09 | **-0.39 [-0.81, +0.04]** | 0.40 | no useful edge |
+
+- Holm 0.002 on the three same-day plans means the trade reliably **loses** its costs. Before costs those three are about zero.
+- Costs average 0.3% a round trip on these signals.
+- Blocks of 63 or 126 sessions change no reading.
+- **Market state** does not rescue them: in falling markets the eight cells are between -1.29 and +0.25 net (57-109 sessions
+  each, not judged).
+- **Years:** no judged cell is positive in more than one year of the five.
+
+### Where the older numbers came from
+
+- **The typical trade gains outside `tradable`, not inside.** Median edge before costs at 10 sessions, `outside` against
+  `tradable`: gap_fade +5.54 and +0.78, momentum +1.88 and +0.26, rsi2 +0.73 and +0.24. Volatility
+  compression is the exception (+0.08 and +0.21): it had no strong old number to explain.
+- **There the mean is ruled by squeezes.** SMX, LICN and RYM each cost a 15-session short more than 1,300%. That is why the
+  gap_fade means on `lab` and `outside` have intervals tens of points wide. They say nothing either way.
+- **Today's broker status** (2026-12-22), `tradable` only, net. It partly follows from the later fall, so it explains, it does not
+  test. On stocks easy to borrow today all eight cells are below zero: gap_fade 7 -0.51 [-1.04, -0.02], 15 -0.73 [-1.51, -0.00],
+  momentum 10 -0.19, rsi2 5 -0.20, volatility compression 10 -0.57.
+- **gap_fade: why section 32 had +1.50 at 15 sessions.** That review counted every signal, also those on a stock already held
+  short. Counted that way, this lab gives +1.43 [+0.46, +2.40]; with one open trade per stock, +0.53 [-0.45, +1.48]. The
+  difference is the repeated signals. Net over the same day, the 2,179 repeats give +5.05 [+3.24, +6.98]. Split by today's
+  status they give +13.49 where the stock is not easy to borrow and +1.16 [-0.94, +3.22] where it is. Counting every signal, the
+  judged number would be +0.79 [-0.03, +1.59]: still not a pass.
+
+### The holding horizons
+
+`holding_horizon.decide`, sessions, by sampling seed (seed 7 is the live one):
+
+| Strategy | Today's filter (`lab`), seeds 7-11 | `tradable`, seeds 7-11 | Changes? |
+|---|---|---|---|
+| gap_fade | 7, 20, 60, 7, 60 | same day x5 | **yes, 5 of 5: 7 -> same day** |
+| momentum_12_1 | same day x5 | same day x5 | no |
+| rsi2_mean_reversion | same day x4, 30 | same day x5 | no |
+| volatility_compression_breakout | same day x5 | same day x5 | no |
+| Control: mean_reversion_overextension | 60, 40, 60, 1, 40 | 60 x5 | no |
+| Control: failed_breakout_reversal | 60, 40, 60, 5, 60 | 60 x4, same day | no |
+
+- On `tradable` the curve finds no stable edge at any hold for any of the four, in any sample. "Same day" is what `decide` falls
+  back to then. It is not a sign that the same day works: judged above, it loses its costs.
+- **Today's plan also depends on the draw.** The curve samples 4,000 signals per strategy and side, and on today's filter gap_fade
+  comes out at 7, 20 or 60 sessions with the seed alone, overextension at 1, 40 or 60. A new curve can therefore move a live hold
+  without anything having changed in the market. This touches every strategy that takes its hold from the curve, longs included;
+  it was not studied further here.
+
+The curve compares a short with a random entry **of the same stock**, not with the day's other shorts. A stock that is in
+`tradable` on the signal day has often just risen, so this comparison favours the short. It is a weaker test than the judged one.
+
+### Longer holds, not judged
+
+At 60 sessions two cells are above zero net on `tradable`: gap_fade +1.94 [+0.23, +3.50] and rsi2 +0.88 [+0.08, +1.67]. They are
+two of 44 cells and were not in the protocol. On stocks easy to borrow today they fall to +0.47 [-0.96, +1.92] and +0.22
+[-0.61, +1.09]. Of the gap_fade shorts held that long, 20% went 25% or more against us. They are not a reason for a longer hold.
+
+### Limits
+
+- **Borrowing:** no history of availability or fees. A fee would make every number worse.
+- **Delisted companies are missing:** bankruptcies (the edge would look smaller than it was) and buyouts (larger).
+- **No past fundamentals:** the lab takes every stock that passes price and volume; live candidates also pass Giannis, Petros and
+  Koulis. This says nothing about whether those gates add something.
+- **Split-adjusted prices:** a stock with later reverse splits looks dearer in the past than it was, so some cheap stocks may sit in
+  `tradable`. That flatters the shorts there, and they still show nothing.
+- Dividends owed by a short are not counted, which flatters the shorts slightly.
+- **What the live system trades is mostly `tradable`:** 2026-10-15..12-22, 109 of the 116 trades of these four (gap_fade 14 of 14,
+  momentum 65 of 69, rsi2 27 of 30, volatility compression 3 of 3). The verdict applies to them.
+
+### Recommendation
+
+All four for after P2 (the owner's yes is above). "Shadow" = the strategy goes into `paper_session.shadow_only_strategies`: no orders, its
+ideas are still recorded and measured.
+
+1. **`gap_fade` short: shadow.** Its hold rests on stocks we could not short. It is the least settled of the four (15 sessions is
+   unproven, not refuted), so read P2-GF1 first: it compares holds on every candidate and needs no orders.
+2. **`momentum_12_1` short: shadow.** The same-day plan has nothing to earn (+0.02 before costs) and pays 0.3. It is also the one
+   that trades most (69 trades).
+3. **`rsi2_mean_reversion` short: shadow for the same-day plan.** The SMA5 exit stays a separate decision. Before it is installed,
+   its five-year check should be repeated on `tradable` and net of costs: its edge was +0.165 a trade before costs (section 30),
+   about half of what a round trip costs here.
+4. **`volatility_compression_breakout` short: shadow.** It has no edge on `tradable` at any hold, and outside it only a small one
+   (+0.42 at 1 session, before costs). It hardly trades (3 trades).
+
+With section 46, that leaves no short with orders. The paper account would then hold longs only and lose what
+its shorts offset when the market falls. Any short offsets the market; these four add nothing to that by their choice of stock, in
+falling markets either. Whether the owner wants such an offset, and with what, is a separate question.
+
+Tests: `tests/test_short_universe_lab.py`, `tests/test_jarvis_checks.py`.
+
+## 48. Research review, 2026-12-24: the planned hold depends on the random draw behind the horizon curve
+
+(Follows section 47, which saw it on three shorts.) Research only: nothing the traders do changes here, and the change itself is
+the owner's decision, not before P2 ends (2027-01-22). Numbered 48 because 44-47 are on branches waiting to merge.
+
+**In short.**
+- **Yes, the plan is partly a lottery.** For 10 of the 14 strategies and sides that can send orders, two curves that differ only in
+  their random seeds disagree on the hold more than 10% of the time. For `gap_fade` short they disagree 87% of the time.
+- **It happened live.** Over the four curve refreshes since October, 9 of the 14 live plans changed, 22 changes in all. Rebuilt
+  without any draw, none would have changed.
+- **More signals do not cure it.** The noise comes mostly from comparing each signal with *one* random session. Every signal against
+  its stock's **mean** session gives one answer, always.
+- **One answer is not a proven answer.** Five years of data do not settle most of these holds: resample the months and 11 of the 14
+  move again.
+
+### Method
+
+`horizon_sample_lab.py`; its docstring holds the protocol, committed (`0de816e`) before the first run. Prices to 2026-12-22, 1,934,840
+signals, today's filter (`lab`), today's `holding_horizon` code.
+- The curve has three random choices with fixed seeds: which 4,000 signals are read, which random session of the same stock each is
+  compared with, and the bootstrap. A draw changes all three. 100-200 draws per design.
+- **`moves`** = the chance that two independent draws plan a different hold. **Unstable = above 10%**, fixed before the run.
+- **Control:** the fast rebuild equals `exit_lab.collect` + `summarize` on a small store (tests), and the live seeds give section 47's
+  plans for seed 7.
+- *Correction to the protocol's text:* the curve has 23 strategy x side pairs (253 cells), not 22 (242). The 14 live ones are right.
+
+### The plan by draw, on today's filter
+
+Sessions; "day" = same day. Live = not in `paper_session.shadow_only_strategies`. The class decides which exit rules apply.
+
+| Live strategy | Plan now (curve of 12-19) | Plans over 200 draws | moves | class moves |
+|---|---|---|---|---|
+| gap_fade short | 7 | 15: 18%, 5: 18%, 60: 14%, 30: 14%, 10: 12%, other 24% | **87%** | 65% |
+| mean_reversion_overextension short | 60 | 40: 32%, 60: 28%, 10: 10%, 20: 10%, 15: 9%, other 11% | **79%** | 51% |
+| support_bounce_swing long | 5 | 5: 40%, 60: 30%, 1: 13%, 20: 9%, other 8% | **73%** | 57% |
+| failed_breakout_reversal short | 60 | 60: 56%, 40: 10%, day: 8%, 15: 8%, 30: 7%, other 11% | **66%** | 44% |
+| failed_breakdown_reclaim long | 3 | 1: 46%, 2: 36%, 3: 8%, 5: 7%, other 3% | **65%** | 7% |
+| rsi2_mean_reversion short | day | day: 66%, 60: 8%, 5: 6%, other 20% | **55%** | 52% |
+| pre_run_breakout_confirmation long | 1 | 1: 50%, 5: 48%, 3: 2% | **52%** | 0% |
+| controlled_breakout_swing long | 5 | 1: 57%, 5: 42%, 3: 2% | **51%** | 0% |
+| early_accumulation_swing long | 5 | 3: 82%, 10: 12%, 5: 6% | **31%** | 22% |
+| volatility_compression_breakout short | day | day: 86%, 1-7: 14% | **25%** | 24% |
+| momentum_12_1 short | day | day: 96% | 9% | 9% |
+| rsi2_mean_reversion long | day | day: 98% | 3% | 3% |
+| high_52w_breakout long, volatility_compression_breakout long | day | day: 100% | 0% | 0% |
+
+- **The longs too.** Five of the eight live longs are swing longs. Without a proven edge their hold is the best *estimate* inside the
+  catalog's range, so it follows the noise. `support_bounce_swing` alternates between that and a proven edge at 60 sessions.
+- The 9 shadow-only pairs: 8 are stable, `gap_continuation` short is not (89%).
+- **Where it comes from** (live pairs unstable when only one thing is redrawn): the signals 7, the random entries 9, the bootstrap 0.
+
+### It has already moved live plans
+
+Plans as frozen in the archived nights, by curve refresh. (The first column is read from 11-05, when the swing-long rule came in.)
+
+| Live strategy | 10-23 | 11-21 | 11-28 | 12-12 | 12-19 | No draw, same five dates |
+|---|---|---|---|---|---|---|
+| mean_reversion_overextension short | 60 | 40 | 40 | 20 | 60 | 40 x5 |
+| gap_fade short | 5 | 15 | 15 | 5 | 7 | 60 x5 (see below) |
+| failed_breakout_reversal short | 60 | day | 60 | 60 | 60 | 60 x5 |
+| momentum_12_1 short | 10 | day | day | day | day | day x5 |
+| support_bounce_swing long | 60 | 15 | 60 | 5 | 5 | 60 x5 |
+| failed_breakdown_reclaim long | 3 | 3 | 5 | 1 | 3 | 2 x5 |
+| controlled_breakout_swing long | 5 | 1 | 1 | 5 | 5 | 1 x5 |
+| early_accumulation_swing long | 5 | 3 | 3 | 3 | 5 | 3 x5 |
+| pre_run_breakout_confirmation long | 5 | 1 | 1 | 5 | 1 | 1 x5 |
+
+- **Why, when the seeds are fixed:** the signal files have not changed since 2026-10-16, so every refresh reads the same signals. But
+  the random session is drawn from the stock's history, which grows. Each refresh moves about nine entries in ten, by 2-10 sessions
+  (median), and that is enough.
+- **Checked on the rebuilt curves** (store cut at each date, all 23 pairs): 18 plan changes over the four refreshes. With the entries kept
+  from the refresh before: 2. With no draw: 0.
+- The rebuild gives the live plans of 12-12 and 12-19 back exactly. It does not for the three earlier curves; the store probably
+  held other stocks then (not checked), and one more stock shifts every later draw.
+- The plan is frozen at entry, so a refresh changes the holds of new positions only. Jarvis refreshes the curve weekly, **also
+  inside P2** (next on 2026-12-26). P2's own tests use a fixed 5-session hold and are not touched.
+
+### What makes the plan stable
+
+| Design | Live pairs unstable, of 14 | Largest `moves` |
+|---|---|---|
+| Today: 4,000 signals, one random session each | 10 | 87% |
+| 16,000 signals, one random session | 10 | 85% |
+| Every signal, one random session | 10 | 79% |
+| 4,000 signals, against the stock's mean session | 8 | 81% |
+| **Every signal, against the stock's mean session** | **0** | **0%** |
+| The same, 10,000 bootstrap samples | 0 | 0% |
+
+The mean session is what the random one estimates; it asks the same question without the draw. By the rule fixed before the
+run, the fifth design is the choice (the first with every live pair at 10% or below).
+
+### What a stable plan does not say
+
+- **The data themselves do not settle the hold.** With no draw at all, resampling the months of the five years (200 times) still moves 11
+  of the 14 plans more than 10% of the time. The plan comes back in 80% of the resamples for failed_breakout short, 52% for
+  gap_fade, 44% for overextension, 30% for support_bounce long and 20% for rsi2 short. Only the three always-same-day longs hold.
+- **The curve on today's filter still counts stocks we cannot short** (sections 46, 47). A stable 40 or 60 for a short is stable
+  evidence from the wrong stocks.
+- **One broken price series decides gap_fade.** *Found after the results, not in the protocol.* PPCB goes from 0.10 to 22,000 in the
+  store and "rises" 6,249,900% in one day (2025-01-29); this is surely not a return. It has two gap_fade signals, yet with it the
+  drawless plan is 60 sessions and without it 15. No other plan changes. DKI, QH, LICN and COSM also have jumps of thousands of percent.
+- These series do **not** explain the lottery: without the 12 most extreme stocks the live design is as unstable (11 of 14).
+
+### Recommendation
+
+**Read every signal against the mean session of its own stock, in place of 4,000 signals against one random session each**
+(`exit_lab.py --horizon-curve`), after P2 and on the owner's yes. A refresh then moves a hold only when prices moved it.
+What must come with it:
+1. **Clean the price series first** (or leave out a stock with an impossible one-day move, by a rule written before looking at its
+   effect). Without this one series can set a plan.
+2. **After the decisions of sections 46 and 47 on the shorts**, not before. The new design changes 7 of the 14 live plans at once:
+
+   | | now | new design |
+   |---|---|---|
+   | gap_fade short | 7 | 60 (15 without PPCB) |
+   | mean_reversion_overextension short | 60 | 40 |
+   | rsi2_mean_reversion short | day | 5 |
+   | support_bounce_swing long | 5 | 60 |
+   | controlled_breakout_swing / early_accumulation_swing / failed_breakdown_reclaim long | 5 / 5 / 3 | 1 / 3 / 2 |
+
+   If the shorts go to shadow, the only large change left is `support_bounce_swing` long.
+3. **Show the month-resampling share next to each plan**, so a hold that five years do not settle is not read as proven.
+
+Not recommended: choosing "better" seeds, or the average of a few seeds. Both keep a draw in the plan.
+
+### Limits
+
+- Nothing is out of sample, and no strategy parameter, grid, FDR level or rule of `decide` was searched or changed.
+- Companies delisted before the store was built are missing, as in sections 46 and 47.
+- The 64 signals of the ticker `NA` are lost in `exit_lab.py`: pandas reads the name as a missing value. Repeated here on
+  purpose so that the rebuild matches; too few to matter.
+
+Tests: `tests/test_horizon_sample_lab.py`. The two checks made after the results (entries kept, extreme stocks) are scripts in the
+session's hand-over notes, not in the repository.
+
+### Owner's decision, 2026-12-24: the curve is changed now, installed on Saturday 2026-12-26
+
+«κάν' την για να μπει το Σάββατο μαζί με τα άλλα· σιγά μην περιμένω 1 μήνα». The recommendation is not left for the end of P2. It is
+the owner's own exception to the freeze, for this change only. The shorts of sections 46 and 47 stay as decided there.
+
+**The rule for broken prices, written before its effect on any plan was measured.** (Known at this point: leaving out the 1, 2 or 12
+most extreme stocks each gave gap_fade 15 sessions and changed no other plan.)
+- A session whose close is more than **20 times** the close before it, or less than **1/20** of it, is a price break: a changed price
+  basis, not a return. The largest one-day rise in the list above that has no such look is DRUG, 15 times.
+- A hold that spans a break has an **unknown** result, for a signal and for the stock's mean session alike. Holds wholly before or
+  after it count. Nothing is corrected or filled in, and every break found is listed in the curve's file.
+
+**What was built.** `exit_lab.py --horizon-curve` reads every signal against the mean session of its stock and draws nothing.
+`holding_horizon.py` and the rest of what `release_manifest.json` lists are unchanged; the curve's file keeps its schema. New: the list of price breaks, and
+`horizon_curve_latest.md`, where each plan stands with its **support**, the share of 100 month resamples that give the same plan. No
+trader reads the support.
+
+**The plans it gives** (prices to 2026-12-22, computed from the study's arrays, support from 60 resamples):
+
+| Live strategy | Curve of 12-19 | New | Support |
+|---|---|---|---|
+| gap_fade short | 7 | **15** | 37% |
+| mean_reversion_overextension short | 60 | **40** | 48% |
+| rsi2_mean_reversion short | day | **5** | 22% |
+| support_bounce_swing long | 5 | **60** | 43% |
+| controlled_breakout_swing long | 5 | **1** | 42% |
+| early_accumulation_swing long | 5 | **3** | 75% |
+| failed_breakdown_reclaim long | 3 | **2** | 33% |
+| failed_breakout_reversal short | 60 | 60 | 83% |
+| pre_run_breakout_confirmation long | 1 | 1 | 38% |
+| momentum_12_1 short / volatility_compression_breakout short | day | day | 80% / 45% |
+| high_52w_breakout, rsi2_mean_reversion, volatility_compression_breakout long | day | day | 95-100% |
+
+- **Seven of the 14 live plans change once, on the day of the install**; new positions only. P2 experiments that compare fixed holds are not
+  touched, but positions opened before and after the install do not have the same planned hold: read P2's paper results with this date.
+- `rsi2_mean_reversion` short stops being a same-day trade until the shorts go to shadow after P2. Its edge (+0.34 in 5 sessions,
+  before costs) is about what a round trip costs (section 47).
+
+**The broken prices are a fault of the store, not of a few stocks.** Over 100 breaks at 20 times, many on the same days (2026-07-29 and
+30, 08-04 to 08-12, 09-14): Yahoo answered single days on another split basis (NFE 0.33, 16.25, 0.33). At 3 times or more there are
+1,026 moves on 544 stocks, real ones among them. The rule catches only the largest. Read with 10 instead of 20, every plan is the
+same; with 5 or 3 only gap_fade (15, 5), rsi2 short (1, 5) and gap_continuation short (shadow only) move. Repairing the store is separate work.
+
+**On Saturday 2026-12-26, in this order:**
+1. After Friday night's run and Jarvis's pass have finished: that pass still refreshes the curve the old way.
+2. Merge this branch with the rest of the package, then the full test suite.
+3. `.\.venv-next\Scripts\python.exe exit_lab.py --horizon-curve` once (about 4 minutes). Without it the new code waits a week for Jarvis's
+   next refresh and the traders keep the old curve.
+4. Compare `output/strategy_lab/horizon_curve_latest.md` with the table above. Small moves in edge are normal; another plan is not.
+
+To go back: the earlier `exit_lab.py`, and the curve of 12-19 (keep a copy of `horizon_curve_latest.json` before step 3).
+
+**Checked on 2026-12-24, before the merge** (branch at `bc087c9`; output to a scratch folder, the live curve untouched): the full test
+suite passes, 2,758 tests. One full run on the live prices, after the night of 12-23, gives every plan of the table above; support moves by at
+most 8 points (100 resamples instead of 60). 1,934,840 signals, 112 price breaks. A second run gives the same file. It took **176 s** alone
+and 297 s next to the test suite; the old curve took 250 s on 12-19 and Jarvis stops the step at 420 s (`jarvis_checks.json`).
+
+Tests: `tests/test_exit_lab.py` (`HorizonCurveTests`).
+
+## 49. Mixed price bases in the price store: cause, rule, fix and repair (2026-12-24)
+
+Found while the draw was removed from the horizon curve (section 48). NFE closes 0.330, 16.25, 0.331 on three days in a row.
+
+### Cause
+
+**Yahoo, not a stock's market, and a store that never looks back further than a week.**
+- When a stock splits, Yahoo must divide every earlier price. It does so late, in part, twice, or never, and one answer can mix both
+  price levels. NFE split 1-for-50 on 2026-09-14. The first read of the store (2026-10-12) got 07-29, 08-04, 08-07 and 08-11 already
+  divided and the days around them not: price 49 times higher **and** volume 1/50. The market did not move on those days.
+- `_download` and `_merge` take the answer as it is. `_consistent` compares the last 7 days with what is stored: it can see a new
+  basis there, never a mixture inside a first or full read, and never a split that Yahoo carries back more than a week late (31 of the 81 false
+  steps are splits after 2026-10-12, when the store was already running: RYDE, PARA, SPWR, CAN).
+- A second fault in the same place: when the full re-read after a split got no answer, the five stored years were replaced by
+  the last week. No file in the store shows this today; it is fixed because it needs only one failed request.
+- **PPCB is the same fault at the source.** Yahoo has a split of 0.5 on 2025-01-29 where the prices change by 62,500, and still has it wrong.
+
+### The rule (written before any effect on a lab was measured; none has been measured)
+
+A session is looked at when its close is 3 times the close before it or more (or 1/3 or less) **and** the two sessions' whole ranges are
+apart by 2 times. Then:
+1. **Another basis**: the jump is undone within 10 sessions and the price returns to within 2 times of where it was.
+2. **A split not carried back**: Yahoo's own split event explains the jump, or the price rose while the day's volume stayed within 3 times
+   the usual. A real rise of 3 times trades many times the usual shares; a change of basis divides them.
+3. **A split carried back twice**: the price falls by the split's own factor on the day of the split.
+4. Anything else is a **real move**, or **unclear** when the volume or the splits are not known. Both stay as they are.
+
+Checked against the prices as traded (raw IEX bars since 2024-09, a source the rule does not use):
+
+| The rule says | Market did not move | Market price jumped too | Not covered |
+|---|---|---|---|
+| other basis | 68 | 2 | 48 |
+| split not carried back | 4 | 51 (the split itself) | 26 |
+| real move | 1 (JTAI, seen once the split events are read) | 91 | 43 |
+| unclear | 6 (AEON, JBIO: real falls on a split day; ENVB, KUST, RVSN: carried back twice) | 109 | 95 |
+
+ABVX, CAPR (2025), QURE, SRRK and MDGL are read as real; DRUG (15 times on 2024-10-15) is not looked at, its two days' ranges are too close. One of the two exceptions in the first line was an error (PARA: a split, then a real fall a week
+later); the split event now settles it in a fresh read. The other is AMTD, whose market price moved 22% that day.
+
+### Size (5,425 stocks, 6.2 million sessions, prices to 2026-12-22)
+
+- **95 stocks have a certain fault** (1.8%): 41 with stretches on another basis (118 stretches, 164 sessions), 79 with a false step (81), 25 with both.
+- 24 of the 41 are the cluster of 2026: 17 stocks on each of 07-29, 08-04, 08-07 and 08-11, 10 on 09-14, 6 on 10-06, 10-08 and 10-15.
+- **273 more stocks have a jump that is real or cannot be judged from the file**, because it does not hold the split events.
+- The 20-times rule of the horizon curve misses every fault of 52 of the 95 stocks.
+- No position in the paper files, open or closed, is in one of the 95; 2 of the 95 are on the shortlist of 2026-12-23.
+- Not covered: faults smaller than 3 times (splits of 2-for-1 or 1-for-2).
+
+### Yahoo's answer today does not repair everything
+
+29 of the 95 were asked again on 2026-12-24 (40 stocks in all): 9 are right, 18 only in part, 2 have a split of the last days. AMTD, BURU, CAPS, DLXY, GP,
+MBRX, NFE, REVB and SKIN are now right back to 2026-01-02 and wrong before it. A blind re-read would replace one fault with another.
+
+### What was built
+
+- `price_history_store.py`: split events are read with the prices (same requests) and never stored; every first or full read is checked, and an
+  incremental read that brings a fault asks for the full history. Sessions on another basis are left out. Before an old step, the history is left out.
+  A step of the last 10 sessions waits: the new sessions are not stored until Yahoo settles, so the stock counts as "behind" and its
+  daily strategies are not judged. What is left out is listed in `data/price_history/_basis_unknown.json` and counted in `_status.json` (`basis`).
+  A full read without an answer changes nothing. Faults stored earlier are not touched by the nightly update.
+- `price_history_repair.py`: the dry run lists 368 stocks (95 faults, 273 to judge; about 3 minutes, asks nobody). `--apply` reads them again (10 batches;
+  the nightly makes about 130), keeps a copy of each replaced file in `data/backups/`, leaves real moves untouched, and refuses while the nightly or
+  another program of the ecosystem runs. Run later again, it also asks for the histories it cut.
+- No price is converted or filled in. **The cost:** where Yahoo stays wrong the older years are lost to the labs. If nothing healed that is
+  66,598 sessions (1.1% of the store), nearly all from stocks that collapsed and reverse-split, the ones a short would have earned on.
+  Read later results on shorts with this in mind.
+- `price_history_store.py` is in `release_manifest.json`: installing it inside P2 is a bug fix and needs the owner's yes.
+
+### Who reads the store and could have been affected (none was run again)
+
+| Reader | Exposure |
+|---|---|
+| `strategy_lab.py`, `exit_lab.py` (tables of 2026-10-13 and 10-16), `gap_reversal_lab.py`, `thesis_exit.py` | Direct: no limit on a rise. `gap_reversal_lab` reads a change of basis as a gap |
+| `exit_lab.py --horizon-curve` | Direct. From 2026-12-26 the largest breaks are unknown; those under 20 times still pass |
+| The strategy reviews and the short studies built on these labs (sections 44-48) | Through their signals and holds |
+| `fundamental_lab.py` and what uses it (Giannis, Petros, Babis, `dcf_v2.py`, trader x v2) | Limited: returns cut at the day's 1st-99th percentile. Prices for ratios are not |
+| `results_lab.py`, `tier_beta_check.py`, `market_state.py` | Limited: moves or betas are capped |
+| `finra_short_interest.py` with `fundamental_lab.py` | Its split factors come from the store's volume, which has the same fault |
+| `feature_registry.py`, `macro_environment.py`, `strategy_signals.py` | Only for such a stock on that night |
+| Shadows on the traders' own candidates (`holding_`, `flip_`, `reentry_`, `profit_lock_`, `setup_gone_`, `ordering_`, `trader_v2_shadow`, `shock_exits_lab`, `petros_gate_*`, `period_experiments`, `paper_learning`, `sokratis_watch`, `earnings_journal`, `press_release_reader`) | Only if such a stock was a candidate; not checked |
+
+### Code review (2026-12-24)
+
+- A split within five days "explained" the first jump of a stretch, which was then read as two steps: the good years before it were
+  left out and, on a busy split day, the wrong sessions stayed. Now only a split on the day of the jump, followed by a fall (PARA), is
+  no stretch.
+- Windows replaces no file another program is reading: one lab reading one file would have stopped the update of every stock after it.
+  Such a file is now written as before. A full read that fails is no answer for that stock only. A close of zero is no jump.
+- `--apply` leaves a file as it is when the answer begins more than 30 days later than the stored history (`short_answer`).
+- **Known limit:** while a step waits, the last stored close is on the old basis. `preopen_check.py` compares the pre-market price with it,
+  so the gap of such a stock is wrong until that close is 5 calendar days old; an older one is no reference (`MAX_CLOSE_AGE_DAYS`).
+  It reads the close of any stock left behind the same way.
+- A split that Yahoo gives on a day without a close (ENLV, COSM: 2 of the 40 fresh answers) was dropped with the day. It now goes to the
+  next session kept.
+
+Tests: `tests/test_price_history_basis.py`.

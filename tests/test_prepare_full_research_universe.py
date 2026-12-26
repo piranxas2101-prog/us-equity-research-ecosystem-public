@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+import prepare_full_research_universe as prepare_module
 from prepare_full_research_universe import build_route_manifest
 
 
@@ -41,6 +43,29 @@ class PrepareFullResearchUniverseTests(unittest.TestCase):
                     routes=routes, snapshot_id="dated", eligible_symbols=["ABC", "XYZ"],
                     output_path=Path(temp) / "routes.json",
                 )
+
+
+class SecEvidenceSwitchTests(unittest.TestCase):
+    def run_with(self, settings, **mocked):
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(prepare_module.sec_evidence_refresh, "refresh", **mocked) as refresh:
+            root = Path(temp)
+            (root / "scanner_config.json").write_text(json.dumps({"universe": settings}), encoding="utf-8")
+            return prepare_module.refresh_sec_evidence(root), refresh
+
+    def test_off_in_the_project_config_and_when_missing(self) -> None:
+        config = json.loads((prepare_module.ROOT / "scanner_config.json").read_text(encoding="utf-8-sig"))
+        for settings in (config["universe"], {}):
+            result, refresh = self.run_with(settings)
+            self.assertEqual(result, {"status": "off"})
+            refresh.assert_not_called()
+
+    def test_on_passes_the_budget_and_a_failure_is_reported(self) -> None:
+        settings = {"sec_evidence_refresh": {"enabled": True, "max_requests": 50}}
+        _, refresh = self.run_with(settings, return_value={"status": "finished"})
+        self.assertEqual(refresh.call_args.kwargs, {"max_requests": 50})
+        result, _ = self.run_with(settings, side_effect=OSError("x"))
+        self.assertEqual((result["status"], result["error_type"]), ("failed", "OSError"))
 
 
 if __name__ == "__main__":

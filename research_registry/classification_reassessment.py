@@ -29,13 +29,13 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import glob
 import json
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any
+from typing import Any, Iterable
 
 from .babis_catalog_v2 import relation, sic_candidate
 from .classification_governance import (
@@ -52,6 +52,11 @@ PROFILE_GLOBS = (
 )
 SEC_GLOB = "data/babis_catalog/*/sec_evidence.sqlite3"
 SPAC_NAME = re.compile(r"\b(acquisition|merger|blank check|spac)\b", re.IGNORECASE)
+SHELL_HISTORY_MAX_AGE_DAYS = 30
+SHELL_IPO_FORMS = {"S-1", "424B4"}  # registered its own offering in the US
+FOREIGN_FORMS = {"6-K", "20-F", "40-F"}  # these filers report no 8-K items: a closed merger would not show
+MERGER_FORMS = {"425", "S-4", "S-4/A", "F-4", "F-4/A", "PREM14A", "DEFM14A"}
+FUND_REPORT_FORMS = {"N-CSR", "N-CSRS", "NPORT-P"}  # registered funds only; BDCs also file N-2, so N-2 is no signal
 FUND_NAME = re.compile(r"\b(fund|trust|income|opportunities|municipal|closed[- ]end)\b", re.IGNORECASE)
 
 
@@ -101,21 +106,29 @@ def _payloads_multi(patterns, root):
         yield from _payloads(pattern, root)
 
 
-def load_sec(root: Path = PROJECT) -> dict[str, dict[str, Any]]:
-    """Newest SEC submission summary per ticker (via the tickers SEC lists for the CIK)."""
+def load_sec(root: Path = PROJECT, extra: Iterable[Path] = ()) -> dict[str, dict[str, Any]]:
+    """Newest SEC submission summary per ticker (via the tickers SEC lists for the CIK).
+
+    ``extra`` adds evidence files outside the live folder (a preview)."""
     by_ticker: dict[str, dict[str, Any]] = {}
-    for payload in _payloads(SEC_GLOB, root):
+    for payload in _payloads_multi((SEC_GLOB, *(str(path) for path in extra)), root):
         data = payload.get("data")
         if payload.get("status") != "ok" or not isinstance(data, dict):
             continue
         record = {"cik": data.get("cik"), "sic": str(data.get("sic") or "").strip(), "sic_description": data.get("sicDescription"),
                   "entity_type": str(data.get("entityType") or ""), "name": data.get("name"),
+                  "filings": data.get("filing_history"),
                   "observed_at": payload.get("observed_at"), "hash": payload.get("evidence_sha256")}
         for ticker in data.get("tickers") or []:
             key = str(ticker).upper()
             if key not in by_ticker or str(record["observed_at"]) > str(by_ticker[key]["observed_at"]):
                 by_ticker[key] = record
     return by_ticker
+
+
+def sec_record(secs: dict[str, dict[str, Any]], ticker: str) -> dict[str, Any] | None:
+    """The SEC writes share classes with a dash (BF-B), the exchange directories with a dot (BF.B)."""
+    return secs.get(ticker) or secs.get(ticker.replace(".", "-"))
 
 
 # ---------------------------------------------------------------- votes and decision
@@ -206,21 +219,40 @@ def decide(votes: list[Vote], current: str | None, current_status: str | None) -
     return {"decision": "change", "reason": f"agreement_{len(votes)}_sources_{why}", "node": final, "corroborated": corroborated}
 
 
+def _open_shell(sec: dict[str, Any] | None) -> bool:
+    """A recent filing list shows a US offering and no closed merger. False also when that is not known."""
+    filings = (sec or {}).get("filings") or {}
+    oldest = (datetime.now(timezone.utc) - timedelta(days=SHELL_HISTORY_MAX_AGE_DAYS)).isoformat()
+    if str((sec or {}).get("observed_at") or "") < oldest:
+        return False  # the merger may have closed since the list was read
+    forms = set(filings.get("forms") or [])
+    return bool(filings.get("complete") and not filings.get("shell_exit_8k")
+                and SHELL_IPO_FORMS <= forms and not FOREIGN_FORMS & forms)
+
+
 def instrument_decision(listing: dict[str, Any], sec: dict[str, Any] | None,
                         profile: dict[str, Any] | None) -> tuple[str | None, str]:
     """Proposed corporate -> special instrument type, only when two signals agree."""
     name = str(listing.get("name") or "")
     spac_name = bool(SPAC_NAME.search(name))
     if sec and sec.get("sic") == "6770":
-        return ("spac", "sic_6770_and_name") if spac_name else (None, "sic_6770_without_name_signal")
+        if spac_name:
+            return "spac", "sic_6770_and_name"
+        # e.g. Churchill Capital Corp XIII: the code says blank check, the name does not.
+        return ("spac", "sic_6770_and_open_shell_filings") if _open_shell(sec) else (None, "sic_6770_without_name_signal")
     if spac_name and profile and str(profile.get("industry") or "").lower() == "shell companies":
         # Many SPACs file under their intended target's SIC, so SEC alone misses them;
         # the provider's "Shell Companies" industry is the independent second signal.
         return "spac", "shell_company_profile_and_name"
+    if spac_name and _open_shell(sec) and MERGER_FORMS & set(sec["filings"]["forms"]):
+        # The SEC has given it the target's code because a merger is announced, and no filing says it closed.
+        return "spac", "name_and_merger_in_open_shell_filings"
     if spac_name:
         return None, "probable_spac_needs_second_signal"
+    forms = set(((sec or {}).get("filings") or {}).get("forms") or [])
     signals = sum([
-        bool(sec and ("investment" in sec.get("entity_type", "").lower() or sec.get("sic") in {"6722", "6726"})),
+        bool(sec and ("investment" in sec.get("entity_type", "").lower() or sec.get("sic") in {"6722", "6726"}
+                      or (FUND_REPORT_FORMS & forms and "10-K" not in forms))),  # a 10-K: a fund that became a company
         bool(FUND_NAME.search(name)),
         bool(profile and profile.get("is_fund")),
     ])
@@ -297,11 +329,12 @@ def build_job(db: sqlite3.Connection, snapshot: str, *, root: Path = PROJECT, ou
 
 
 def reassess_rows(db: sqlite3.Connection, snapshot: str, *, root: Path = PROJECT,
-                  extra_votes: dict[str, list[Vote]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                  extra_votes: dict[str, list[Vote]] | None = None,
+                  sec_extra: Iterable[Path] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Proposal rows for every listing of ``snapshot`` (nothing is written)."""
     policy = read_json(POLICY_PATH)
     tax, nodes = taxonomy()
-    profiles, secs = load_profiles(root), load_sec(root)
+    profiles, secs = load_profiles(root), load_sec(root, sec_extra)
     rows = []
     for listing in _effective_listings(db, snapshot):
         if listing["instrument_type"] not in CORPORATE:
@@ -312,7 +345,7 @@ def reassess_rows(db: sqlite3.Connection, snapshot: str, *, root: Path = PROJECT
                          "relation": "no_candidate"})
             continue
         ticker = listing["ticker"].upper()
-        rows.append(reassess_listing(listing, profiles.get(ticker), secs.get(ticker), policy, nodes,
+        rows.append(reassess_listing(listing, profiles.get(ticker), sec_record(secs, ticker), policy, nodes,
                                      (extra_votes or {}).get(ticker, [])))
     meta = {"taxonomy": tax, "policy_version": policy["version"], "profiles_available": len(profiles),
             "sec_records_available": len(secs)}

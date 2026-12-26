@@ -752,7 +752,9 @@ async function refreshHealth() {
 // ------------------------------------------------------------ Αναφορές
 // A small, escape-first Markdown renderer for the reports this project writes itself.
 function markdown(text) {
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  // links only to the SEC's own pages (the results' press releases); any other stays plain text
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https:\/\/www\.sec\.gov\/[\w\-./]+)\)/g, `<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>`);
   const out = []; let list = false, table = [];
   const flushTable = () => {
     if (!table.length) return;
@@ -969,6 +971,7 @@ async function pageJarvis(day) {
     <div class="sub">Ο Jarvis ελέγχει το nightly και τη συνεδρία, τρέχει τους ελέγχους που έφτασαν, μαθαίνει από τα λάθη (σε shadow) και σου φέρνει προτάσεις. Δεν αλλάζει τίποτα μόνος του: όταν η πρόταση αφορά την κατάσταση ενός διδάγματος, το «Ναι» σου το εφαρμόζει ο ίδιος στο επόμενο πέρασμα· ό,τι αλλάζει κώδικα γίνεται μαζί με το Claude.</div>
     <div class="card span"><h2>Τι περιμένει από σένα</h2><p>${esc(d.owner || "")}</p>
       <p class="small"><a href="#/review">Έλεγχος κατηγοριοποίησης</a></p></div>
+    ${d.results_md ? `<div class="card span report">${markdown(d.results_md.replace(/^# /, "## "))}</div>` : ""}
     <h2>Προτάσεις που περιμένουν απόφαση</h2><div class="grid wide">${proposals}</div>
     <h2>Συζήτηση</h2>
     <div class="card span"><div id="chat-log">${d.chat.map(jarvisTurn).join("") || `<p class="muted small">Ρώτα κάτι για τη μέρα, μια μετοχή ή έναν έλεγχο.</p>`}</div>

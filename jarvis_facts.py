@@ -33,6 +33,15 @@ MARKET_WORDS = ("αγορ", "spy", "κλιμα")
 NIGHTLY_WORDS = ("nightly", "νυχτεριν", "run")
 OWNER_WORDS = ("εγκρισ", "εγκρινω", "εκκρεμ", "αποφασεις", "περιμενουν", "τι περιμενει")  # not "αποφασ":
 # "τι αποφάσισα" asks about a past decision (model + search), "τι αποφάσεις" about open ones (2026-11-17)
+RESULTS_WORDS = ("ανακοιν", "εσοδ")  # a company's results (owner 2026-12-23)
+RESULTS_PLURAL = ("αποτελεσματα", "αποτελεσματων", "τριμην")  # only with a company beside them
+RESULTS_NOT = ("trade", "stop", "agent", "jarvis", "debate", "llm", "μοντελ", "backtest", "συνεδρι", "στρατηγικ",
+               "ελεγχ", "τεστ", "test", "p1", "p2")
+RESULTS_NOT_PLURAL = ("θεσ", "κερδισ", "εκλεισ", "χασ", "long", "short", "περιοδ", "αγορ")
+CAME_OUT = ("εβγαλ", "βγαζ", "βγηκ")  # "έβγαλε αποτελέσματα" is said of a company, unless one of these stands beside it:
+NOT_CAME_OUT = ("κλεισαν", "κλεισμεν", "εκλεισ", "short", "long", "περιοδ", "μετρησ", "πειραμ", "εβδομαδ")
+NOT_TICKERS = {"AI", "ATR", "CEO", "EPS", "ETF", "LAB", "LLM", "PNL", "RSI", "SEC", "USA"}  # words of a question first, companies second
+RESULTS_OF = ("εταιρει", "θεσ", "βγηκ", "ανακοινωθ", "υποψηφι", "οικονομικ", "ποιος", "ποιοι", "ποια", "ποιες")
 VERDICT_GR = {"collecting": "μαζεύει δείγμα", "same_direction": "ίδια κατεύθυνση, όχι καθαρά ακόμα",
               "confirmed": "επιβεβαιώθηκε", "not_confirmed": "δεν επιβεβαιώθηκε",
               "own_test": "κρίνεται από το δικό του τεστ", "agrees": "συμφωνεί ως τώρα", "disagrees": "δεν συμφωνεί ως τώρα"}
@@ -207,6 +216,40 @@ def nightly(root: Path) -> dict[str, Any]:
                     f"{pointer.get('agent_audit_status') or 'άγνωστο'}."], [POINTER_FILE])
 
 
+def results(question: str, root: Path) -> dict[str, Any] | None:
+    """What a company announced (owner 2026-12-23), from the stored explanations; None when the question is not about
+    that: a trade's result, the session, a lesson."""
+    folded = fold(question)
+    plural = _has(folded, RESULTS_PLURAL)
+    trade = _has(folded, NOT_CAME_OUT) or _has(folded, ("θεση",)) and re.search(r"(?<!\w)[A-Z]{2,5}(?!\w)", question)
+    came_out = plural and _has(folded, CAME_OUT) and not trade
+    of_company = plural and re.search(r"(?<!\w)(?:της|η) [A-Z]{2,5}(?!\w)", question)  # "τα αποτελέσματα της ACN"
+    named = (_has(folded, RESULTS_WORDS) or _has(folded, ("δελτι",)) and not _has(folded, ("θεσ",)) or bool(
+        came_out or of_company or _has(folded, ("αποτελεσμα",)) and _has(folded, ("οικονομικ",))))
+    if re.search(r"(?<!\w)ειχα(?:με)?(?!\w)", folded) and not _has(folded, ("εταιρει",)):  # "πόσα έσοδα είχα": the owner's, not a company's
+        return None
+    if _has(folded, (*RESULTS_NOT, *LESSON_WORDS, *NIGHTLY_WORDS)) or not named and (
+            not (plural or _has(folded, ("ειπε", "αποτελεσμ"))) or _has(folded, RESULTS_NOT_PLURAL)):
+        return None
+    import results_today
+
+    # A small word is a company only when the last reading had it ("gap", "open" are the SEC's tickers too), and so is
+    # any word when the question only says "τι είπε".
+    typed = re.findall(r"(?<![\w.])[A-Za-z]{1,5}(?:[.-][A-Za-z])?(?!\w)", question)
+    ticker = next((w.upper() for w in typed if (len(w) > 2 or w.isupper()) and (
+        results_today.watched(root, w.upper()) if not w.isupper() or w in NOT_TICKERS or not (named or plural)
+        else results_today.known(root, w))), None)
+    sources = [results_today.LATEST.as_posix(), results_today.STORE.as_posix()]
+    if ticker and (named or plural or _has(folded, ("ειπε",))):  # "αποτέλεσμα" alone may be a trade's
+        return _result(results_today.answer(root, ticker), sources)
+    if not _has(folded, RESULTS_OF if named else ("εταιρει",)):
+        return None
+    summary = results_today.latest(root)
+    if summary is None:
+        return _unknown(sources[0])
+    return _result([results_today.when_read(summary), *results_today.section_lines(summary)], sources[:1])
+
+
 def answer_facts(question: str, root: Path) -> dict[str, Any] | None:
     """A fact answer, or None when the question is not about numbers the files hold (then the model answers)."""
     folded = fold(question)
@@ -219,6 +262,9 @@ def answer_facts(question: str, root: Path) -> dict[str, Any] | None:
                         "output/jarvis/report_latest.json"])
     if _has(folded, RULE_WORDS):  # how a rule works or why it was decided: the model with the document search
         return None
+    announced = None if agent else results(question, root)  # before the past days: "τι ανακοίνωσε η ACN χθες"
+    if announced is not None:
+        return announced
     if _has(folded, LESSON_WORDS):
         return lessons(root, agent)
     import jarvis_memory  # past days (owner 2026-11-17): a question that names a period

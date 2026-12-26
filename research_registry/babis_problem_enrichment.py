@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -31,6 +32,15 @@ SHARED_RATE_DB = ROOT / "provider_rate_state.sqlite3"
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def fmp_symbol(ticker):
+    """FMP's spelling of a listing: share class BF.B is BF-B, preferred MS$A is MS-PA.
+
+    Units (.U), warrants (.W) and rights (.R) keep their ticker: FMP's spelling of them was not checked."""
+    ticker = ticker.upper()
+    ticker = re.sub(r"^([A-Z]+)\.([A-QSTVX-Z])$", r"\1-\2", ticker)
+    return re.sub(r"^([A-Z]+)\$([A-Z])$", r"\1-P\2", ticker)
 
 
 def prepare(run_id="babis-sec-v6-20260916T120530578065Z", root=ROOT):
@@ -156,6 +166,9 @@ class Sources:
         if cached:
             return json.loads(cached[0])
         result = {"provider": provider, "observed_at": now(), "data": {}}
+        symbol = fmp_symbol(ticker) if provider == "fmp" else ticker
+        if symbol != ticker.upper():
+            result["provider_symbol"] = symbol
         circuit = self.db.execute("SELECT status FROM circuit WHERE provider=?", (provider,)).fetchone()
         count = self.db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
         env_name = "FMP_API_KEY" if provider == "fmp" else "POLYGON_API_KEY"
@@ -174,7 +187,7 @@ class Sources:
                 self.db.execute("INSERT INTO attempts VALUES(?,?,?)", (key, provider, now()))
                 self.db.commit()
                 if provider == "fmp":
-                    source_url = "https://financialmodelingprep.com/stable/profile?symbol=" + quote(ticker)
+                    source_url = "https://financialmodelingprep.com/stable/profile?symbol=" + quote(symbol)
                     response = self.helper.fetch_json("fmp", source_url, headers={"apikey": self.env[env_name]}, timeout=20)
                 else:
                     source_url = "https://api.polygon.io/v3/reference/tickers/" + quote(ticker)
@@ -182,11 +195,13 @@ class Sources:
                     response = self.helper.fetch_json("polygon_ticker_details", request_url, timeout=20)
                 self.last_call = time.monotonic()
                 result["status"] = response.get("status")
+                if result["status"] != "ok" and response.get("http_status") is not None:
+                    result["http_status"] = response["http_status"]
                 self._shared_status(provider, result["status"])
                 payload = response.get("data")
                 if result["status"] == "ok":
                     if provider == "fmp":
-                        matches = [row for row in payload if isinstance(row, dict) and str(row.get("symbol", "")).upper() == ticker.upper()] if isinstance(payload, list) else []
+                        matches = [row for row in payload if isinstance(row, dict) and str(row.get("symbol", "")).upper() == symbol.upper()] if isinstance(payload, list) else []
                         raw = matches[0] if len(matches) == 1 else {}
                         fields = ("symbol", "companyName", "cik", "sector", "industry", "description", "isEtf", "isFund", "isAdr", "website")
                     else:

@@ -74,6 +74,12 @@ class HealthTests(unittest.TestCase):
         self.assertIn("30", step.detail)
         self.write("data/price_history/_status.json", json.dumps({**status, "behind_last_closed": 5}))
         self.assertEqual(price_store_health(self.root).state, "ok")
+        # code review 2026-12-24: every symbol reached the last session, but nearly all missed the one before it
+        self.write("data/price_history/_status.json", json.dumps({
+            **status, "behind_last_closed": 5, "with_missing_session": 90, "missing_sessions": {"2026-11-23": 90}}))
+        step = price_store_health(self.root)
+        self.assertEqual(step.state, "failed")
+        self.assertIn("90 σύμβολα με συνεδρία που λείπει πιο πριν (2026-11-23)", step.detail)
         self.write("data/price_history/_status.json", json.dumps({"counts": {"symbols": 100}}))  # before the count
         self.assertEqual(price_store_health(self.root).state, "unknown")
 

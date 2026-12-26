@@ -17,6 +17,9 @@ from typing import Any, Callable
 from jarvis_state import Proposal
 
 PRODUCERS: dict[str, list[str]] = {
+    # owner 2026-12-22 ("Ναι, μόνος του"): each month's company list for the FINRA confirmatory test, written once a month
+    # and then only read (reads the registry and the SEC ticker files; no outcome, no verdict)
+    "finra_confirm_freeze": ["finra_confirm_test.py", "freeze"],
     "exit_lab_horizon": ["exit_lab.py", "--horizon-curve"],
     # owner 2026-11-16: the debate shadow's nightly measure (reads the ledger and its own opinions, writes a report)
     "debate_shadow_evaluate": ["debate_shadow.py", "evaluate"],
@@ -52,6 +55,8 @@ PRODUCERS: dict[str, list[str]] = {
     "setup_gone_shadow": ["setup_gone_shadow.py"],
     # Periklis review 2026-12-12 (owner's yes): the fundamental filter's blocked shorts against the passed ones (read-only)
     "filter_shadow": ["filter_shadow.py"],
+    # owner 2026-12-23 (RULES_REVIEW section 46): the overextension short's way back, counts only until its one reading
+    "overextension_return_shadow": ["overextension_return_shadow.py"],
 }
 DEFAULT_WAITING = ("insufficient_sample", "collecting")
 MIN_PRODUCER_SECONDS = 30

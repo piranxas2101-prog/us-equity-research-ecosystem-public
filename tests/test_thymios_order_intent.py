@@ -361,26 +361,67 @@ class ThymiosContractTests(unittest.TestCase):
         self.passes(self.payload(self.intent("agent_suggestion", plan=plan)))
 
     # --- known gaps pinned as they are today (list C) --------------------------------------------------------
-    def test_f1_the_plan_is_not_checked_on_the_default_source(self) -> None:
-        # known gap, list C, owner's decision (F1): the live flow sends "default", and its trade plan is not checked
-        p = self.payload()
-        self.first(p)["trade_plan"]["stop_loss_pct"] = 0.99
-        self.first(p)["trade_plan"]["execution_authority"] = True
-        self.passes(p)
-        p = self.payload()  # (F2) nor the SHORT gates of a short
-        item = self.first(self.short_payload(None))
-        item["notional_source"] = "default"
-        item["notional_usd"] = 250.0
-        p["approved_intents"] = [item]
-        self.passes(p)
+    def logged(self, payload: dict) -> list[str]:
+        """The problems Thymios logs, after checking that the payload itself still passes: log only."""
+        report = build_validation_report(payload, today=TODAY)
+        self.assertEqual((report["status"], report["validation_error"]), ("validated", None))
+        return [row["problem"] for row in report["trade_plan_log"]["would_refuse"]]
 
-    def test_f6_any_other_notional_source_skips_the_plan_checks(self) -> None:
-        # known gap, list C, owner's decision (F6): only the exact "agent_suggestion" runs them
+    def test_f1_the_plan_is_only_logged_on_the_default_source(self) -> None:
+        # F1 (owner 2026-12-22): the live flow sends "default"; for now its plan's problems are logged, not refused
+        self.assertEqual(self.logged(self.payload()), [])  # the fixed session amount need not match the plan's
+        for change, problem in (({"execution_authority": True}, "improperly claims execution authority"),
+                                ({"run_id": "other_run"}, "identity mismatch"),
+                                ({"ticker": "OTHR"}, "identity mismatch"),
+                                ({"stop_loss_pct": 0.99}, "hash mismatch")):
+            p = self.payload()
+            self.first(p)["trade_plan"].update(change)
+            self.assertRegex("|".join(self.logged(p)), problem)
+        for change, problem in (({"invalidators": []}, "lacks invalidators"), ({"exit_logic": []}, "lacks invalidators"),
+                                ({"holding_period_rule": "hold_forever"}, "not same-day-flat"),
+                                ({"holding_period_rule": "agent_horizon", "holding_horizon": {"sessions": "many"}},
+                                 "holding horizon is missing or invalid")):
+            p = self.payload()
+            self.first(p)["trade_plan"].update(change)
+            reseal(self.first(p)["trade_plan"])
+            self.assertRegex("|".join(self.logged(p)), problem)
+
+    def test_f2_open_short_gates_are_logged_on_the_default_source(self) -> None:
+        resolved = {"shortability": "ok", "borrow": "easy"}
+        for resolution, count in ((None, 1), ({"as_of": "2026-12-13", "resolved": resolved}, 1),
+                                  ({"as_of": TODAY.isoformat(), "resolved": resolved}, 0)):
+            p = self.short_payload(resolution)
+            self.first(p).update(notional_source="default", notional_usd=250.0)
+            self.assertEqual(len(self.logged(p)), count)
+
+    def test_f1_the_log_lists_missing_plans_and_never_raises(self) -> None:
+        p = self.payload(self.intent(), self.intent(ticker="NOPL"), self.intent(ticker="LIST"), self.intent(ticker="GATE"))
+        for item, plan in zip(p["approved_intents"][1:3], (None, ["not", "a", "plan"])):
+            item["trade_plan"] = plan
+        odd = p["approved_intents"][3]["trade_plan"]
+        odd["unresolved_short_gates_at_signal"] = [{"unhashable": 1}]  # set() raises TypeError
+        reseal(odd)
+        report = build_validation_report(p, today=TODAY)
+        log = report["trade_plan_log"]
+        self.assertEqual((report["status"], log["mode"], log["checked"]), ("validated", "log_only", 3))
+        self.assertEqual([row["ticker"] for row in log["without_plan"]], ["NOPL"])
+        self.assertEqual([(row["ticker"], row["problem"]) for row in log["would_refuse"]],
+                         [("LIST", "Intent has no frozen trade plan for LIST."),
+                          ("GATE", "Trade plan is unreadable (TypeError).")])
+        blocked = self.payload()
+        blocked.update(gate_status="blocked", approved_intents=[])
+        self.assertEqual(build_validation_report(blocked, today=TODAY)["trade_plan_log"]["checked"], 0)
+        # agent-sized intents are refused by the validator itself, so they are not logged a second time
+        self.assertEqual(build_validation_report(self.payload(source="agent_suggestion"), today=TODAY)
+                         ["trade_plan_log"]["checked"], 0)
+
+    def test_f6_any_other_notional_source_is_only_logged(self) -> None:
+        # known gap, list C, owner's decision (F6): only the exact "agent_suggestion" refuses; any other source is logged
         for source in ("Agent_Suggestion", "xyz", "user_setting"):
             p = self.payload(source="agent_suggestion")
             self.first(p)["notional_source"] = source
             self.first(p)["trade_plan"]["stop_loss_pct"] = 0.99
-            self.passes(p)
+            self.assertRegex("|".join(self.logged(p)), "hash mismatch")
 
     def test_f9_the_validator_stamps_the_payload_it_checks(self) -> None:
         # known gap, list C, owner's decision (F9): it adds Thymios's identities to the payload

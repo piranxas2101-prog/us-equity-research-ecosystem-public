@@ -41,6 +41,7 @@ import jarvis_tiers
 ROOT = Path(__file__).resolve().parent
 NEW_YORK = ZoneInfo("America/New_York")
 JARVIS_BUDGET_SECONDS = 600
+RESULTS_SECONDS = 420  # the results reading before the pass: five minutes of its own, then it is stopped
 WEEKEND_BUDGET_SECONDS = 1200  # Saturday and Sunday mornings (owner 2026-12-14), see pass_budget_seconds
 KINDS = ("after-nightly", "after-session")
 
@@ -451,6 +452,42 @@ def session_expected(day: date) -> bool:
         return True
 
 
+def run_results_morning(root: Path, runner: Callable[..., Any] = subprocess.run) -> None:
+    """The results of the held and proposed companies that came out the evening before (owner 2026-12-23), before the
+    pass and outside its budget: about five minutes, seven at most. A process of its own: its failure stays its own and
+    what it loads from the settings never reaches this one, nor the Ollama server started from here."""
+    args = [sys.executable, "-W", "ignore", str(ROOT / "results_today.py"), "morning", "--root", str(root)]
+    try:
+        done = runner(args, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                      timeout=RESULTS_SECONDS)
+        said = ((done.stdout if done.returncode == 0 else done.stderr) or "").strip().splitlines()[-1:] or [""]
+        print(f"RESULTS {'' if done.returncode == 0 else 'failed: '}{said[0][:200].encode('ascii', 'replace').decode()}")
+    except (OSError, subprocess.SubprocessError) as exc:  # the pass still runs and shows the reading before
+        print(f"RESULTS failed: {type(exc).__name__}")
+
+
+def results_section(root: Path, kind: str, day: date) -> dict[str, Any]:
+    """The last reading of the companies' results, and how right the reader is by now. Only reads files."""
+    import results_today
+
+    summary, right = results_today.latest(root), results_today.accuracy(root)
+    stopped = results_today.below_bar(right)
+    lines = []
+    if kind == "after-session" and session_expected(day) and not (
+            summary and summary["label"] == "preopen" and summary["session_date"] == day.isoformat()):
+        lines.append("- Η ανάγνωση πριν το σημερινό άνοιγμα δεν έγινε.")
+    morning = morning_session_day()
+    if kind == "after-nightly" and session_expected(morning) and not (
+            summary and summary["session_date"] == morning.isoformat()):
+        lines.append("- Η σημερινή πρωινή ανάγνωση δεν έγινε" + ("· δείχνω την προηγούμενη." if summary else "."))
+    if summary:
+        summary = {**summary, "accuracy": right, "explanations_stopped": stopped or summary["explanations_stopped"]}
+        lines += [f"- {results_today.when_read(summary)}", *results_today.section_lines(summary)]
+    else:
+        lines.append("- Δεν υπάρχει ακόμα καμία ανάγνωση.")
+    return {"lines": lines, "accuracy": right, "below_bar": stopped, "bar_pct": results_today.RIGHT_PCT}
+
+
 def run_debate_morning(root: Path, day: date, now: datetime | None = None) -> None:
     """The debate on every trade the traders proposed for today, after the nightly run (owner 2026-11-18: prepare
     the day in the morning, never during the session). Its own failure stays its own. Past the morning stop it is not
@@ -547,6 +584,7 @@ def run_pass(kind: str, *, root: Path, today: date, python: str, clock: Callable
     else:
         sections["session"] = _guard(lambda: {"steps": [s.as_dict() for s in
                                                         jarvis_health.session_health(root, day.isoformat())]})
+    sections["results"] = _guard(lambda: results_section(root, kind, day))  # owner 2026-12-23: shown, no decision reads it
     sections["checks"], proposals = _checks(root, kind=kind, day=day, python=python, deadline=deadline, since=since)
     sections["ecosystem"] = _guard(lambda: ecosystem(root))
     if kind == "after-session" and refresh is not None:  # the chat's search index (owner 2026-11-17)
@@ -616,6 +654,8 @@ def main(argv: list[str] | None = None) -> int:
         day = ny_today()
     keep_awake(True)
     try:
+        if args.kind == "after-nightly":
+            run_results_morning(root)
         record = run_pass(args.kind, root=root, today=day, python=sys.executable, refresh=refresh_search_index)
         if args.kind == "after-nightly":
             session_day = morning_session_day()

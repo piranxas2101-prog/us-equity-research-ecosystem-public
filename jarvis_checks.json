@@ -8,6 +8,18 @@
   ],
   "checks": [
     {
+      "id": "finra_confirm_freeze",
+      "title": "FINRA: η λίστα εταιρειών κάθε μήνα για το επιβεβαιωτικό τεστ",
+      "rules_review": "section 15",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "finra_confirm_freeze",
+      "timeout_seconds": 60,
+      "output": "output/strategy_lab/finra_confirm/freeze_latest.json",
+      "report_only": true
+    },
+    {
       "id": "debate_shadow_s12",
       "title": "Συζήτηση shadow (στο στυλ του TradingAgents)",
       "rules_review": "section 12",
@@ -370,11 +382,11 @@
     },
     {
       "id": "finra_short_interest_s15",
-      "title": "FINRA short interest: το επιβεβαιωτικό τεστ (days to cover, από 1/12) και το βήμα B για το short squeeze gate, μετά την P1",
+      "title": "FINRA short interest: πριν ωριμάσει ο πρώτος μήνας (1/3/2027), έλεγχος ότι ο κώδικας του επιβεβαιωτικού τεστ είναι στο main και ότι έχει παγώσει η λίστα εταιρειών κάθε μήνα από τον 12/2026 (finra_confirm_test.py status)",
       "rules_review": "section 15",
       "due": {
         "kind": "after_date",
-        "date": "2026-12-19"
+        "date": "2027-02-15"
       },
       "producer": null,
       "output": null
@@ -485,8 +497,8 @@
     },
     {
       "id": "thymios_koulis_after_p1",
-      "title": "Thymios μετά την P1: έλεγχος του trade plan σε κάθε ροή (πρώτα μία συνεδρία μόνο με καταγραφή), με tests, μαζί με το Claude, στο κλαδί claude/thymios-koulis-after-p1· η απόρριψη άκυρων αριθμών (NaN, inf) γράφτηκε στις 22/12",
-      "rules_review": "section 41 (owner 2026-12-14); docs/agent_reviews/2026-12-12/thymios.md F1, F4, koulis.md K2",
+      "title": "Thymios, έλεγχος των πλάνων: μετά την πρώτη συνεδρία με την καταγραφή, διάβασε τη γραμμή «Thymios, έλεγχος των πλάνων» στην αναφορά συνεδρίας και αποφάσισε αν ο έλεγχος θα κόβει εντολές (κλαδί claude/thymios-trade-plan-enforced, μαζί με το Claude)",
+      "rules_review": "sections 41 and 44 (owner 2026-12-14, 2026-12-22); docs/agent_reviews/2026-12-12/thymios.md F1, F4, koulis.md K2",
       "due": {
         "kind": "after_date",
         "date": "2026-12-19"
@@ -496,16 +508,106 @@
       "done_when": {
         "file": "jarvis_checks.json",
         "path": "merged_branches",
-        "contains": "claude/thymios-koulis-after-p1"
+        "contains": "claude/thymios-trade-plan-enforced"
       }
     },
     {
-      "id": "yankos_unreviewed_strategies",
-      "title": "Yankos μετά την P1: ανασκόπηση των mean_reversion_overextension short και failed_breakout_reversal short (ισχυρή πενταετία, σχεδόν καμία εκτέλεση), όπως οι ενότητες 25-36 - μόνο έρευνα, μετά απόφαση του ιδιοκτήτη",
-      "rules_review": "section 37 (owner 2026-12-12)",
+      "id": "yankos_overextension_short_pause",
+      "title": "Yankos μετά την P2: το mean_reversion_overextension short μόνο σε shadow, χωρίς εντολές (απόφαση ιδιοκτήτη 23/12: «Ναι, μετά την P2»): προσθήκη στο shadow_only_strategies μαζί με το Claude. Το shadow test επιστροφής τρέχει από 28/12 (απόφαση ιδιοκτήτη 23/12: «Ναι, από 28/12»)",
+      "rules_review": "section 46 (owner 2026-12-23)",
       "due": {
         "kind": "after_date",
-        "date": "2026-12-19"
+        "date": "2027-01-23"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "mean_reversion_overextension:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "overextension_return_test",
+      "title": "Yankos: τεστ επιστροφής του mean_reversion_overextension short (shadow, συνεδρίες από 28/12)",
+      "rules_review": "section 46 (owner 2026-12-23)",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "overextension_return_shadow",
+      "timeout_seconds": 600,
+      "output": "output/paper_learning/overextension_return_shadow_latest.json",
+      "verdict_path": "verdict",
+      "waiting_values": [
+        "collecting"
+      ],
+      "ready_values": [
+        "passes",
+        "no clear gain",
+        "deadline_insufficient"
+      ],
+      "change": "Μία τελική ανάγνωση (100 συνεδρίες ή 30/6/2028): αν πέρασε, συζήτηση για να ξαναστέλνει εντολές (με το Claude, εκτός περιόδου μέτρησης)· αλλιώς μένει σε shadow. Απόφαση του ιδιοκτήτη"
+    },
+    {
+      "id": "gap_fade_short_shadow",
+      "title": "Yankos μετά την P2: το gap_fade short μόνο σε shadow, χωρίς εντολές (απόφαση ιδιοκτήτη 23/12: «Ναι, μετά την P2»): προσθήκη στο shadow_only_strategies μαζί με το Claude. Πρώτα διαβάζεται το πείραμα P2-GF1 (κράτηση εβδομάδας).",
+      "rules_review": "section 47 (owner 2026-12-23)",
+      "due": {
+        "kind": "after_date",
+        "date": "2027-01-23"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "gap_fade:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "momentum_12_1_short_shadow",
+      "title": "Periklis μετά την P2: το momentum_12_1 short μόνο σε shadow, χωρίς εντολές (απόφαση ιδιοκτήτη 23/12: «Ναι, μετά την P2»): προσθήκη στο shadow_only_strategies μαζί με το Claude.",
+      "rules_review": "section 47 (owner 2026-12-23)",
+      "due": {
+        "kind": "after_date",
+        "date": "2027-01-23"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "momentum_12_1:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "rsi2_mean_reversion_short_shadow",
+      "title": "Yankos μετά την P2: το rsi2_mean_reversion short μόνο σε shadow, χωρίς εντολές (απόφαση ιδιοκτήτη 23/12: «Ναι, μετά την P2»): προσθήκη στο shadow_only_strategies μαζί με το Claude. Η έξοδος SMA5 (rsi2_short_sma5_exit) είναι ξεχωριστή απόφαση: πριν μπει, ξανά η πενταετία της σε μετοχές που σορτάρονται και μετά τα κόστη.",
+      "rules_review": "section 47 (owner 2026-12-23)",
+      "due": {
+        "kind": "after_date",
+        "date": "2027-01-23"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "rsi2_mean_reversion:short"
+      },
+      "producer": null,
+      "output": null
+    },
+    {
+      "id": "volatility_compression_breakout_short_shadow",
+      "title": "Periklis μετά την P2: το volatility_compression_breakout short μόνο σε shadow, χωρίς εντολές (απόφαση ιδιοκτήτη 23/12: «Ναι, μετά την P2»): προσθήκη στο shadow_only_strategies μαζί με το Claude.",
+      "rules_review": "section 47 (owner 2026-12-23)",
+      "due": {
+        "kind": "after_date",
+        "date": "2027-01-23"
+      },
+      "done_when": {
+        "file": "scanner_config.json",
+        "path": "paper_session.shadow_only_strategies",
+        "contains": "volatility_compression_breakout:short"
       },
       "producer": null,
       "output": null

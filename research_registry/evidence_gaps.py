@@ -66,7 +66,8 @@ def _contract() -> dict[str, Any]:
 
 
 def _reason(status: str) -> str:
-    value = status.lower()
+    # A disabled provider keeps the reason that disabled it.
+    value = status.lower().removeprefix("provider_disabled:")
     if "daily_budget" in value or value == "budget_exhausted":
         return "provider_daily_budget_exhausted"
     if "rate_limited" in value or "shared_cooldown" in value or value == "429":
@@ -200,6 +201,11 @@ def import_enrichment(db: sqlite3.Connection, folder: Path, rate_db: Path = DEFA
         raise ValueError("Enrichment rows do not reconcile")
     gaps = build_gaps(rows, state["job_id"], rate_db)
     schema(db)
+    # gap_id contains the reason, so a job imported before a reason was relabelled is matched by its subject.
+    known = {tuple(row) for row in db.execute(
+        "SELECT subject_id,field,provider FROM ecosystem_evidence_gap WHERE source_run_id=?", (state["job_id"],)
+    )}
+    new_gaps = [gap for gap in gaps if (gap["subject_id"], gap["field"], gap["provider"]) not in known]
     before = db.total_changes
     with db:
         db.executemany(
@@ -209,7 +215,7 @@ def import_enrichment(db: sqlite3.Connection, folder: Path, rate_db: Path = DEFA
                 "observed_status", "observed_at", "owner_agent", "consumer_agents_json",
                 "decision_impact", "resolution_state", "next_eligible_at", "source_run_id",
                 "evidence_hash", "payload_json", "created_at", "resolved_at",
-            )) for gap in gaps],
+            )) for gap in new_gaps],
         )
     inserted = db.total_changes - before
     return {

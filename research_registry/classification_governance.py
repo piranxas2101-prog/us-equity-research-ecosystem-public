@@ -345,7 +345,8 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
     so approved corrections silently stopped applying after one day. For each
     listing, the most recent approved override is carried to ``target_snapshot``
     only when the listing's base classification there is the same one the
-    override was approved against, or has since become unknown. If the provider data changed in between, the
+    override was approved against, has since become unknown, or has moved to the
+    approved node itself. If the provider data changed to anything else in between, the
     override is not applied blindly; it is reported for review instead. The
     carry is recorded as its own batch, so ``rollback`` undoes it.
     """
@@ -383,7 +384,10 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
         # A base that became unknown (e.g. a guessed sector was withdrawn) cannot
         # contradict the approved value, so the approval still stands.
         withdrawn = base["node_id"] is None and base["instrument_type"] == row["base_type"]
-        if (base["instrument_type"], base["node_id"]) != (row["base_type"], row["base_node"]) and not withdrawn:
+        # A base that moved to the approved node agrees with the approval, but only as provisional: without the
+        # carried override the review desk asks the owner again (2026-12-22, NTZ).
+        agrees = base["node_id"] == row["node_id"] and base["instrument_type"] == row["base_type"]
+        if (base["instrument_type"], base["node_id"]) != (row["base_type"], row["base_node"]) and not (withdrawn or agrees):
             base_changed.append({"venue_code": venue, "ticker": ticker, "approved_node": row["node_id"],
                                  "approved_against": row["base_node"], "new_base": base["node_id"],
                                  "from_batch": row["batch_id"]})

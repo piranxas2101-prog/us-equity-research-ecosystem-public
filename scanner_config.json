@@ -26,6 +26,7 @@
     "include_exchanges": ["Nasdaq", "NYSE", "NYSE American", "NYSE Arca", "CBOE", "Cboe BZX", "IEX", "TXSE", "Texas Stock Exchange"],
     "max_symbols": 0,
     "defer_issuer_linked_instruments": true,
+    "sec_evidence_refresh": {"enabled": false, "max_requests": 200},
     "separate_lane_routes": {
       "fund_or_etp_observation": "etf_lane",
       "exchange_traded_note_observation": "etf_lane",

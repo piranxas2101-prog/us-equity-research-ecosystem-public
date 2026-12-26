@@ -7,7 +7,9 @@ import unittest
 from pathlib import Path
 
 from research_registry import classification_reassessment as r
-from research_registry.classification_governance import POLICY_PATH, disposition, governance_schema, make_change, read_json
+from research_registry.classification_governance import (
+    POLICY_PATH, carry_forward_overrides, disposition, governance_schema, make_change, read_json,
+)
 from research_registry.core import taxonomy
 
 POLICY = read_json(POLICY_PATH)
@@ -229,6 +231,18 @@ class OwnerDecisionTests(unittest.TestCase):
         result = self.decide(node="industrials.business_services.commercial", note="Πρόταση Jarvis")
         self.assertTrue(result["confirmed_current"])
         self.assertEqual(self.effective(), ("industrials.business_services.commercial", "approved_provisional"))
+
+    def test_a_decision_stays_closed_when_the_next_snapshot_says_the_same_node(self):
+        # 2026-12-22, NTZ: the directory moved to the node the owner had just chosen and the item opened again
+        node = "consumer_discretionary.services_housing.leisure.travel"
+        self.decide(node=node, note="Online travel marketplace")
+        self.db.execute("INSERT INTO universe_snapshot VALUES('next','2026-09-29','{}','{}')")
+        self.db.execute("INSERT INTO listed_symbol SELECT 'next',venue_code,ticker,name,instrument_type,scheme,version,?,"
+                        "'provisional',payload_json FROM listed_symbol WHERE snapshot_id='s'", (node,))
+        carry_forward_overrides(self.db, "next")
+        rows, _ = r.reassess_rows(self.db, "next", root=self.root)  # no local evidence: only the directory votes
+        desk = r.update_review_desk(self.db, "next", rows)
+        self.assertEqual((desk["open"], desk["opened"]), (0, 0))
 
     def test_owner_decision_needs_a_reason_and_a_real_node(self):
         with self.assertRaisesRegex(ValueError, "reason"):

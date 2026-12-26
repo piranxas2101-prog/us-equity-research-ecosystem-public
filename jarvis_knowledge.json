@@ -3,6 +3,22 @@
   "note": "What Jarvis's chat may read, per topic (owner 2026-11-16: Jarvis is told about everything in its work). Read-only. Files only under output/ or listed docs; keywords are matched without accents, in lower case.",
   "topics": [
     {
+      "id": "company_results",
+      "title": "Αποτελέσματα εταιρειών: τι ανακοίνωσαν οι θέσεις και οι υποψήφιοι",
+      "files": [
+        "output/results_today_latest.md",
+        "docs/JARVIS_RESULTS_DUTY.md"
+      ],
+      "keywords": [
+        "ανακοιν",
+        "εσοδ",
+        "τριμην",
+        "δελτι",
+        "αποτελεσματα εταιρ",
+        "οικονομικα αποτελ"
+      ]
+    },
+    {
       "id": "coder",
       "title": "Πιλότος κώδικα: ο Jarvis γράφει, το Claude ελέγχει",
       "files": [

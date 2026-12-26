@@ -89,12 +89,33 @@ def prepare(root=ROOT):
     return folder
 
 
+def filing_history(data):
+    """What the submission record's filing list says about a shell company, or None when it cannot be read.
+
+    ``complete`` is False when the SEC keeps older filings in further pages: an 8-K that is not in the list may then
+    be there. ``shell_exit_8k`` is an 8-K with item 2.01 (completed acquisition) or 5.06 (change in shell company
+    status), which a SPAC files when its merger closes.
+    """
+    filings = data.get("filings")
+    recent = filings.get("recent") if isinstance(filings, dict) else None
+    if not isinstance(recent, dict) or not isinstance(filings.get("files"), list):
+        return None
+    forms, items = recent.get("form"), recent.get("items")
+    if not isinstance(forms, list) or not isinstance(items, list) or len(forms) != len(items):
+        return None
+    exits = any(str(form).startswith("8-K") and {"2.01", "5.06"} & {part.strip() for part in str(item or "").split(",")}
+                for form, item in zip(forms, items))
+    return {"complete": not filings["files"], "forms": sorted({str(form) for form in forms}), "shell_exit_8k": exits}
+
+
 class SecSource:
-    def __init__(self, folder, max_requests=6000, interval=0.22, evidence_seed=None):
+    def __init__(self, folder, max_requests=6000, interval=0.22, evidence_seed=None, user_agent=None):
         self.helper = source_http
-        try: _, self.env = self.helper.load_env(str(PROJECT / ".env"))
-        except SystemExit: self.env = {}
-        self.user_agent = self.env.get("SEC_USER_AGENT", "").strip()
+        self.env = {}
+        if user_agent is None:
+            try: _, self.env = self.helper.load_env(str(PROJECT / ".env"))
+            except SystemExit: self.env = {}
+        self.user_agent = (user_agent if user_agent is not None else self.env.get("SEC_USER_AGENT", "")).strip()
         self.db = sqlite3.connect(folder / "sec_evidence.sqlite3")
         self.db.execute("CREATE TABLE IF NOT EXISTS evidence(cik TEXT PRIMARY KEY,payload TEXT NOT NULL)")
         self.db.execute("CREATE TABLE IF NOT EXISTS attempts(cik TEXT PRIMARY KEY,at TEXT NOT NULL)")
@@ -126,6 +147,7 @@ class SecSource:
             data = response.get("data") if isinstance(response.get("data"), dict) else {}
             if result["status"] == "ok":
                 result["data"] = {key: data.get(key) for key in ("cik", "name", "sic", "sicDescription", "entityType", "tickers", "exchanges")}
+                result["data"]["filing_history"] = filing_history(data)
             if result["status"] in {"auth_failed", "forbidden_or_plan", "rate_limited"}:
                 self.db.execute("INSERT OR REPLACE INTO circuit VALUES('sec',?)", (result["status"],))
         result["evidence_sha256"] = digest(result)

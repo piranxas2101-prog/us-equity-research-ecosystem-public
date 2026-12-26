@@ -32,6 +32,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\start_control_center.ps1                                                    # Κέντρο Ελέγχου at http://127.0.0.1:8770 (localhost only)
 .\start_full_research_with_notify.ps1                                         # research-only full run in background, notifies on end or failure
 .\.venv-next\Scripts\python.exe -m research_registry.classification_reassessment [--apply]  # multi-source classification reassessment
+.\.venv-next\Scripts\python.exe -m research_registry.sec_evidence_refresh plan|run|preview  # SEC code, type and filing list for companies without a record (at most 200 requests; `run` feeds the next nightly reassessment: ask first; nightly switch `universe.sec_evidence_refresh`, off)
 .\.venv-next\Scripts\python.exe -m research_registry.instrument_links build   # link warrants/preferreds/units/rights to their issuer (rerun after a universe build)
 .\.venv-next\Scripts\python.exe -m research_registry.sec_filing_index sync    # read missing days of the SEC daily form index (also run by the universe preparation)
 .\.venv-next\Scripts\python.exe companyfacts_cache.py status|shadow           # SEC companyfacts store; mode in scanner_config (off/populate/reuse)
@@ -47,7 +48,9 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe reentry_shadow.py                         # buying back after a held position's stop, in shadow (owner 2026-12-02; output/paper_learning/reentry_shadow_latest.md, RULES_REVIEW s.16)
 .\.venv-next\Scripts\python.exe jarvis_coder.py status|run|review <attempt> --verdict pass|fixed|reject|merge <attempt>  # coder pilot (owner 2026-12-03): Jarvis writes, Claude reviews, the owner says yes
 .\.venv-next\Scripts\python.exe news_watch.py --label manual           # headlines for held positions + candidates (Yahoo feed, read-only; output/news_watch_latest.md; nightly + pre-open)
+.\.venv-next\Scripts\python.exe finra_confirm_test.py freeze|status|calibrate|judge  # FINRA confirmatory test (RULES_REVIEW s.15): Jarvis runs freeze, one verdict after 2028-07; 2018-2021 variant: finra_confirm_history.py
 .\.venv-next\Scripts\python.exe market_state.py [--rebuild]                 # the state of the market: reading, Greek paragraph, evidence Koulis uses (owner 2026-11-04)
+.\.venv-next\Scripts\python.exe price_history_repair.py                 # price store: stocks with mixed split bases, dry run (RULES_REVIEW s.49); `--apply` replaces files: owner's yes
 .\.venv-next\Scripts\python.exe volume_basis_lab.py evaluate               # T3: Miltos's volume basis on stored bars (judged 2026-12-15, no difference; `download` reads Alpaca market data: ask first)
 .\.venv-next\Scripts\python.exe jarvis.py after-nightly|after-session [--today YYYY-MM-DD]  # Jarvis pass (run by the launchers at their end): output/jarvis/report_<day>.md, Control Center -> Jarvis
 .\.venv-next\Scripts\python.exe debate_shadow.py run|evaluate                # debate shadow (RULES_REVIEW s.12): run --morning is started by Jarvis after the nightly (every candidate); evaluate runs via Jarvis

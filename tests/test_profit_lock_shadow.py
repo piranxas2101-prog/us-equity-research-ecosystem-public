@@ -242,14 +242,14 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual(jarvis_checks.run_check({**check, "producer": None}, root=Path(tmp), python="x",
                                                          deadline=0)["state"], "ready")
 
-    def test_the_finra_follow_up_is_due_after_the_period(self) -> None:
+    def test_the_finra_follow_up_is_due_before_the_first_month_matures(self) -> None:
         checks = {c["id"]: c for c in jarvis_checks.load_registry(Path(__file__).resolve().parents[1]
                                                                    / "jarvis_checks.json")}
         finra = checks["finra_short_interest_s15"]
-        self.assertEqual(finra["due"], {"kind": "after_date", "date": "2026-12-19"})
-        self.assertFalse(jarvis_checks.is_due(finra, today=date(2026, 12, 18), is_saturday_nightly=False,
+        self.assertEqual(finra["due"], {"kind": "after_date", "date": "2027-02-15"})
+        self.assertFalse(jarvis_checks.is_due(finra, today=date(2027, 2, 14), is_saturday_nightly=False,
                                               sessions_since=lambda d: 0))
-        self.assertTrue(jarvis_checks.is_due(finra, today=date(2026, 12, 19), is_saturday_nightly=False,
+        self.assertTrue(jarvis_checks.is_due(finra, today=date(2027, 2, 15), is_saturday_nightly=False,
                                              sessions_since=lambda d: 0))
 
     def test_sokratis_teaches_it_as_a_measurement(self) -> None:

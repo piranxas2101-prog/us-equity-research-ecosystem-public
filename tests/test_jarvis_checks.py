@@ -190,5 +190,42 @@ class MergedBranchMarkerTests(unittest.TestCase):
         self.assertTrue(load_registry(ROOT / "jarvis_checks.json"))
 
 
+class OverextensionShortPauseReminderTests(unittest.TestCase):
+    def test_the_reminder_waits_for_the_end_of_p2_and_stops_once_the_short_is_shadow_only(self):
+        # owner 2026-12-23: «Ναι, μετά την P2» (RULES_REVIEW section 46)
+        import json
+        import tempfile
+
+        import jarvis_checks
+        check = next(c for c in load_registry(ROOT / "jarvis_checks.json") if c["id"] == "yankos_overextension_short_pause")
+        self.assertGreater(check["due"]["date"], "2027-01-22")
+        with tempfile.TemporaryDirectory() as tmp:
+            for listed, done in (([], False), (["mean_reversion_overextension:long"], False),
+                                 (["mean_reversion_overextension:short"], True)):
+                (Path(tmp) / "scanner_config.json").write_text(
+                    json.dumps({"paper_session": {"shadow_only_strategies": listed}}), encoding="utf-8")
+                self.assertIs(jarvis_checks.is_done(check, root=Path(tmp)), done)
+
+
+class ShortsToShadowReminderTests(unittest.TestCase):
+    def test_each_short_has_its_own_reminder_after_p2_until_it_is_shadow_only(self):
+        # owner 2026-12-23: «Ναι, μετά την P2» for the four shorts of RULES_REVIEW section 47
+        import json
+        import tempfile
+
+        import jarvis_checks
+        checks = {c["id"]: c for c in load_registry(ROOT / "jarvis_checks.json")}
+        strategies = ("gap_fade", "momentum_12_1", "rsi2_mean_reversion", "volatility_compression_breakout")
+        for strategy in strategies:
+            check = checks[f"{strategy}_short_shadow"]
+            self.assertGreater(check["due"]["date"], "2027-01-22")
+            others = [f"{s}:short" for s in strategies if s != strategy] + [f"{strategy}:long"]
+            with tempfile.TemporaryDirectory() as tmp:
+                for listed, done in ((others, False), ([f"{strategy}:short"], True)):
+                    (Path(tmp) / "scanner_config.json").write_text(
+                        json.dumps({"paper_session": {"shadow_only_strategies": listed}}), encoding="utf-8")
+                    self.assertIs(jarvis_checks.is_done(check, root=Path(tmp)), done)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -50,6 +50,79 @@ def load_approved_intents(path: Path, *, today: date | None = None) -> dict[str,
     return payload
 
 
+def trade_plan_problem(item: dict[str, Any], *, run_id: str, session_date: str,
+                       notional: float | None = None) -> str | None:
+    """Why the intent's frozen trade plan cannot be trusted, or None. ``notional``: the approved amount the plan must
+    match, given only when the agent sizes the order (agent_suggestion); the session's fixed amount differs from it."""
+    ticker = str(item.get("ticker") or "").strip().upper()
+    direction = str(item.get("trade_direction") or "").strip().lower()
+    trade_plan = item.get("trade_plan")
+    if not isinstance(trade_plan, dict):
+        return f"Intent has no frozen trade plan for {ticker}."
+    if trade_plan.get("execution_authority") is not False:
+        return f"Trade plan improperly claims execution authority for {ticker}."
+    identity_ok = (
+        str(trade_plan.get("run_id") or "") == run_id
+        and str(trade_plan.get("agent") or "").lower() == str(item.get("agent") or "").strip().lower()
+        and str(trade_plan.get("ticker") or "").upper() == ticker
+        and str(trade_plan.get("direction") or "").lower() == direction
+        and str(trade_plan.get("playbook_id") or "") == str(item.get("playbook_name") or "").strip()
+    )
+    if not identity_ok:
+        return f"Frozen trade-plan identity mismatch for {ticker}."
+    if notional is not None:
+        suggested = _finite(trade_plan.get("suggested_notional_usd"))
+        if suggested is None or abs(suggested - notional) > 1e-9:  # a NaN difference is never "> 1e-9"
+            return f"Approved notional differs from the agent plan for {ticker}."
+    hash_basis = {
+        key: value for key, value in trade_plan.items()
+        if key not in {"trade_plan_sha256", "execution_authority"}
+    }
+    if str(trade_plan.get("trade_plan_sha256") or "") != trade_plan_digest(hash_basis):
+        return f"Frozen trade-plan hash mismatch for {ticker}."
+    if not trade_plan.get("invalidators") or not trade_plan.get("exit_logic"):
+        return f"Trade plan lacks invalidators or exit logic for {ticker}."
+    rule = str(trade_plan.get("holding_period_rule") or "")
+    # owner 2026-10-23: a position is same-day or held for the horizon its agent decided from the evidence
+    # (holding_horizon.py); any other rule, or a horizon a monitor cannot act on, is refused.
+    if rule == holding_horizon.RULE:
+        if not holding_horizon.valid(trade_plan.get("holding_horizon")):
+            return f"Agent holding horizon is missing or invalid for {ticker}."
+    elif rule != holding_horizon.SAME_DAY:
+        return f"Experiment position is not same-day-flat for {ticker}."
+    open_gates = set(trade_plan.get("unresolved_short_gates_at_signal") or [])
+    if direction == "short" and open_gates:
+        # owner's choice B (2026-10-24): Koulis resolved them from today's broker and short-interest data
+        resolution = item.get("short_gate_resolution") or {}
+        if resolution.get("as_of") != session_date or not open_gates <= set(resolution.get("resolved") or {}):
+            return f"SHORT gates are unresolved for {ticker}."
+    return None
+
+
+def trade_plan_log(payload: dict[str, Any]) -> dict[str, Any]:
+    """The plan checks on every approved intent whose amount the agent did not set, as a log only (F1 of the
+    2026-12-12 review; owner 2026-12-14 and 2026-12-22, RULES_REVIEW section 44): the live flow sends "default", and
+    its plans, which drive the monitors' stops and horizon, were never checked. Refuses nothing and never raises."""
+    run_id = str(payload.get("run_id") or "").strip()
+    session_date = str(payload.get("session_date") or "").strip()
+    checked, without_plan, would_refuse = 0, [], []
+    for item in payload.get("approved_intents") or []:
+        if not isinstance(item, dict) or str(item.get("notional_source") or "default") == "agent_suggestion":
+            continue
+        identity = {key: item.get(key) for key in ("agent", "ticker", "trade_direction", "playbook_name")}
+        if item.get("trade_plan") is None:
+            without_plan.append(identity)  # Koulis accepts it on this source: listed, not counted as a problem
+            continue
+        checked += 1
+        try:
+            problem = trade_plan_problem(item, run_id=run_id, session_date=session_date)
+        except Exception as exc:  # a log must not stop the session
+            problem = f"Trade plan is unreadable ({type(exc).__name__})."
+        if problem:
+            would_refuse.append({**identity, "problem": problem})
+    return {"mode": "log_only", "checked": checked, "without_plan": without_plan, "would_refuse": would_refuse}
+
+
 def validate_intent_payload(payload: dict[str, Any], *, today: date | None = None) -> None:
     if payload.get("schema") != SCHEMA:
         raise IntentValidationError(f"Unsupported intent schema: {payload.get('schema')!r}")
@@ -120,46 +193,10 @@ def validate_intent_payload(payload: dict[str, Any], *, today: date | None = Non
             # code review 2026-11-20: NaN passed "<= 0" and the total-notional limit; the last check before Alpaca
             raise IntentValidationError(f"Notional must be a finite positive amount for {ticker}.")
         notional_source = str(item.get("notional_source") or "default")
-        trade_plan = item.get("trade_plan")
         if notional_source == "agent_suggestion":
-            if not isinstance(trade_plan, dict):
-                raise IntentValidationError(f"Agent-sized intent has no frozen trade plan for {ticker}.")
-            if trade_plan.get("execution_authority") is not False:
-                raise IntentValidationError(f"Trade plan improperly claims execution authority for {ticker}.")
-            identity_ok = (
-                str(trade_plan.get("run_id") or "") == run_id
-                and str(trade_plan.get("agent") or "").lower() == agent
-                and str(trade_plan.get("ticker") or "").upper() == ticker
-                and str(trade_plan.get("direction") or "").lower() == direction
-                and str(trade_plan.get("playbook_id") or "") == playbook
-            )
-            if not identity_ok:
-                raise IntentValidationError(f"Frozen trade-plan identity mismatch for {ticker}.")
-            suggested = _finite(trade_plan.get("suggested_notional_usd"))
-            if suggested is None or abs(suggested - notional) > 1e-9:  # a NaN difference is never "> 1e-9"
-                raise IntentValidationError(f"Approved notional differs from the agent plan for {ticker}.")
-            hash_basis = {
-                key: value for key, value in trade_plan.items()
-                if key not in {"trade_plan_sha256", "execution_authority"}
-            }
-            if str(trade_plan.get("trade_plan_sha256") or "") != trade_plan_digest(hash_basis):
-                raise IntentValidationError(f"Frozen trade-plan hash mismatch for {ticker}.")
-            if not trade_plan.get("invalidators") or not trade_plan.get("exit_logic"):
-                raise IntentValidationError(f"Trade plan lacks invalidators or exit logic for {ticker}.")
-            rule = str(trade_plan.get("holding_period_rule") or "")
-            # owner 2026-10-23: a position is same-day or held for the horizon its agent decided from the evidence
-            # (holding_horizon.py); any other rule, or a horizon a monitor cannot act on, is refused.
-            if rule == holding_horizon.RULE:
-                if not holding_horizon.valid(trade_plan.get("holding_horizon")):
-                    raise IntentValidationError(f"Agent holding horizon is missing or invalid for {ticker}.")
-            elif rule != holding_horizon.SAME_DAY:
-                raise IntentValidationError(f"Experiment position is not same-day-flat for {ticker}.")
-            open_gates = set(trade_plan.get("unresolved_short_gates_at_signal") or [])
-            if direction == "short" and open_gates:
-                # owner's choice B (2026-10-24): Koulis resolved them from today's broker and short-interest data
-                resolution = item.get("short_gate_resolution") or {}
-                if resolution.get("as_of") != session_date or not open_gates <= set(resolution.get("resolved") or {}):
-                    raise IntentValidationError(f"SHORT gates are unresolved for {ticker}.")
+            problem = trade_plan_problem(item, run_id=run_id, session_date=session_date, notional=notional)
+            if problem:
+                raise IntentValidationError(problem)
         expected_id = stable_intent_id(run_id, agent, ticker, direction, playbook)
         if intent_id != expected_id:
             raise IntentValidationError(f"Intent id mismatch for {ticker}.")
@@ -267,6 +304,7 @@ def build_validation_report(
             == (today or generated_at.date()).isoformat(),
             "approved_intents_contract_valid": validated,
         },
+        "trade_plan_log": trade_plan_log(payload),
     }
 
 

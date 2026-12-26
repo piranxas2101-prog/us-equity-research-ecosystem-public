@@ -395,6 +395,7 @@ def build(out: Path, today: date, spy_move: float | None,
                      "expires": str(h.get("expires_at") or "")[:10] or None,
                      "result_pct": None if plpc is None else round(float(plpc) * 100, 2),
                      "stop_pct": None if h.get("stop_pct") is None else round(float(h["stop_pct"]) * 100, 2)})
+    thymios = _today(_load(out / "thymios_execution_validation_latest.json"), today, "generated_at") or {}
     blocked = Counter(str(b.get("block_reason") or "").split(":")[0] for b in (koulis or {}).get("blocked_intents") or [])
     approved_by = Counter((i.get("agent"), i.get("playbook_name"), i.get("trade_direction"))
                           for i in (koulis or {}).get("approved_intents") or [])
@@ -417,6 +418,8 @@ def build(out: Path, today: date, spy_move: float | None,
             "blocked_reasons": dict(blocked.most_common()),
             "approved": [{k: i.get(k) for k in ("agent", "ticker", "trade_direction", "playbook_name", "signal_score",
                                                   "notional_usd")} for i in koulis.get("approved_intents") or []]},
+        # owner 2026-12-22 (RULES_REVIEW section 44): Thymios's check of the trade plans, as a log only
+        "thymios_trade_plan_log": thymios.get("trade_plan_log"),
         "traders": {a: None if t is None else {k: t.get(k) for k in (
             "submitted_count", "failed_count", "confirmation_blocked_count", "skipped_count", "new_openings_count")}
             for a, t in traders.items()},
@@ -480,6 +483,12 @@ def render(report: dict[str, Any]) -> str:
                 f"{i['agent']} {i['playbook']} {i['direction']} {i['count']}" for i in top))
         if k.get("blocked_reasons"):
             lines.append("- Λόγοι μπλοκαρίσματος: " + "; ".join(f"{r} {n}" for r, n in k["blocked_reasons"].items()))
+    plans = report.get("thymios_trade_plan_log")
+    if plans:
+        refused = plans.get("would_refuse") or []
+        lines.append(f"- Thymios, έλεγχος των πλάνων (μόνο καταγραφή, δεν κόβει τίποτα): ελέγχθηκαν {v(plans.get('checked'))}, "
+                     f"θα κόβονταν {len(refused)}, χωρίς πλάνο {len(plans.get('without_plan') or [])}.")
+        lines += [f"  - {row.get('agent')} {row.get('ticker')}: {row.get('problem')}" for row in refused[:15]]
     lines += ["", "## Είσοδοι της ημέρας"]
     e = report.get("entries") or {}
     lines.append(f"- Μπήκαν {e.get('total', 0)}: {e.get('by_trader_at_start', 0)} από τους traders στην αρχή, "

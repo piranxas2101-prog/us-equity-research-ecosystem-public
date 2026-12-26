@@ -25,8 +25,12 @@ stability (years with at least ``MIN_YEAR_PAIRS`` pairs, and how many of them ha
 The four original playbooks join when ``strategy_lab.py --legacy`` has saved their signals.
 
 ``--horizon-curve`` (owner 2026-10-23: the agents decide how long each position stays open, any length): the
-``fixed`` hold on a fine grid of holding periods (``HORIZONS``, 1-60 sessions) with the same random-entry edge,
-FDR and per-year stability, written to ``horizon_curve_latest.json`` - the evidence ``holding_horizon.py`` reads.
+``fixed`` hold on a fine grid of holding periods (``HORIZONS``, 1-60 sessions) with the same FDR and per-year stability,
+written to ``horizon_curve_latest.json`` - the evidence ``holding_horizon.py`` reads. Since 2026-12-26 (owner 2026-12-24,
+RULES_REVIEW 48) nothing in it is drawn: **every** signal is compared with the **mean** session of its own stock, which is
+what a random entry estimates, so a hold moves only when prices move it. A hold that spans a price break
+(``BREAK_FACTOR``) is unknown. ``horizon_curve_latest.md`` shows each plan with its support: how often the same plan comes
+back when the months of the five years are resampled.
 """
 from __future__ import annotations
 
@@ -35,12 +39,14 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import tempfile
 import time
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+import holding_horizon
 import price_history_store as phs
 
 ROOT = Path(__file__).resolve().parent
@@ -57,6 +63,8 @@ MAX_PER_GROUP = 4000
 MIN_YEAR_PAIRS = 30
 BOOT = 1000
 FDR_Q = 0.10
+BREAK_FACTOR = 20  # a close 20 times the one before it (or 1/20) is a changed price basis, not a return
+SUPPORT_DRAWS = 100
 rng = np.random.default_rng(11)
 
 
@@ -172,10 +180,14 @@ def _bh(pvalues: list[float]) -> list[float]:
 def _block_test(diffs: np.ndarray, months: np.ndarray) -> dict[str, Any] | None:
     """Mean of paired differences, 95% month-block bootstrap interval and a two-sided p-value (>= 12 months)."""
     by_month = pd.DataFrame({"d": diffs, "m": months}).groupby("m")["d"].agg(["sum", "count"])
-    sums, counts = by_month["sum"].to_numpy(), by_month["count"].to_numpy()
+    return _month_test(by_month["sum"].to_numpy(), by_month["count"].to_numpy(), rng)
+
+
+def _month_test(sums: np.ndarray, counts: np.ndarray, draw: np.random.Generator) -> dict[str, Any] | None:
+    """``_block_test`` from the sum and the count of each month."""
     if len(sums) < 12:
         return None
-    idx = rng.integers(0, len(sums), size=(BOOT, len(sums)))
+    idx = draw.integers(0, len(sums), size=(BOOT, len(sums)))
     boot = sums[idx].sum(1) / counts[idx].sum(1)
     low, high = np.percentile(boot, [2.5, 97.5])
     mean = float(sums.sum() / counts.sum())
@@ -239,6 +251,149 @@ def summarize(replays: pd.DataFrame) -> list[dict[str, Any]]:
     _bh_verdicts(out, "edge_p", "edge_vs_random_pct", "edge_q", "edge_verdict",
                  ("edge", "worse than random", "no clear edge"))
     return out
+
+
+# ---------------------------------------------------------------- the horizon curve (nothing drawn)
+
+def price_breaks(close: np.ndarray) -> np.ndarray:
+    """True at a session whose close is more than ``BREAK_FACTOR`` times the one before it, or less than 1/20 of it."""
+    ratio = close[1:] / close[:-1]
+    return np.r_[False, (ratio > BREAK_FACTOR) | (ratio < 1 / BREAK_FACTOR)]
+
+
+def hold_returns(frame: pd.DataFrame, spy: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """(return %, excess over SPY %) of a long bought at every close, horizon x session. NaN, not zero, where the ATR,
+    the last session of the hold or SPY is unknown and where the hold spans a price break."""
+    close, atr = frame["Close"].to_numpy(float), _atr_pct(frame)
+    bench = spy.reindex(frame.index).to_numpy(float)
+    basis = np.cumsum(price_breaks(close))
+    result = np.full((len(HORIZONS), len(close)), np.nan)
+    excess = result.copy()
+    for row, h in enumerate(HORIZONS.values()):
+        if len(close) > h:
+            result[row, :-h] = np.where(basis[h:] == basis[:-h], (close[h:] / close[:-h] - 1) * 100, np.nan)
+            excess[row, :-h] = result[row, :-h] - (bench[h:] / bench[:-h] - 1) * 100
+    unknown = ~(np.isfinite(atr) & (atr > 0)) | ~np.isfinite(excess)
+    result[unknown] = excess[unknown] = np.nan
+    return result, excess
+
+
+def curve_table(signals: pd.DataFrame, directory: Path) -> dict[str, Any]:
+    """Every signal of every strategy and side, held on each horizon, minus the mean session of the same stock: kept as
+    monthly totals (statistic x pair x horizon x month), which is all the curve's statistics need."""
+    signals = signals.drop_duplicates()
+    pairs = sorted(set(zip(signals["strategy"].astype(str), signals["side"].astype(str))))
+    code = {pair: k for k, pair in enumerate(pairs)}
+    month = signals["date"].to_numpy("datetime64[M]").astype(np.int64)
+    first, months = int(month.min()), int(month.max() - month.min()) + 1
+    signals = signals.assign(month=month - first, pair=[code[p] for p in zip(signals["strategy"].astype(str),
+                                                                              signals["side"].astype(str))])
+    spy = phs.load("SPY", directory)["Close"].astype(float)
+    names = ("edge", "n", "excess", "beats", "wins")
+    totals = np.zeros((len(names), len(HORIZONS), len(pairs) * months))
+    breaks = []
+    for symbol, group in signals.groupby("symbol", observed=True):
+        frame = phs.load(str(symbol), directory)
+        if frame is None or len(frame) < 80:
+            continue
+        frame = frame[["Open", "High", "Low", "Close"]].dropna()
+        close = frame["Close"].to_numpy(float)
+        breaks += [{"symbol": str(symbol), "date": str(frame.index[k].date()), "factor": float(close[k] / close[k - 1])}
+                   for k in np.flatnonzero(price_breaks(close))]
+        at = frame.index.get_indexer(group["date"])
+        group, at = group[at >= 0], at[at >= 0]
+        if not len(at):
+            continue
+        result, excess = hold_returns(frame, spy)
+        sign = np.where(group["side"] == "long", 1.0, -1.0)
+        key = (group["pair"] * months + group["month"]).to_numpy()
+        for row in range(len(HORIZONS)):
+            known = np.isfinite(excess[row][at])
+            if not known.any():
+                continue
+            mine, s, cell = excess[row][at][known], sign[known], key[known]
+            values = (s * (mine - np.nanmean(excess[row])), np.ones(len(s)), s * mine, s * mine > 0,
+                      s * result[row][at][known] > 0)
+            for total, value in zip(totals[:, row], values):
+                np.add.at(total, cell, value)
+    return {"pairs": pairs, "years": 1970 + (first + np.arange(months)) // 12, "breaks": breaks,
+            **{name: total.reshape(len(HORIZONS), len(pairs), months) for name, total in zip(names, totals)}}
+
+
+def curve_results(table: dict[str, Any], draw: np.random.Generator, pick: np.ndarray | None = None
+                  ) -> list[dict[str, Any]]:
+    """The curve's entries, in the shape of ``summarize``. ``pick``: read the table on these months instead."""
+    pick = np.arange(len(table["years"])) if pick is None else pick
+    out = []
+    for pair, (strategy, side) in enumerate(table["pairs"]):
+        for row, (cls, horizon) in enumerate(HORIZONS.items()):
+            edge, n, excess, beats, wins = (table[k][row, pair, pick] for k in ("edge", "n", "excess", "beats", "wins"))
+            seen = n > 0
+            if not seen.any():
+                continue
+            size = n.sum()
+            entry = {"strategy": strategy, "side": side, "family": FAMILY.get(strategy, "other"), "class": cls,
+                     "rule": "fixed", "n": int(size), "mean_excess_pct": round(float(excess.sum() / size), 3),
+                     "beat_spy_pct": round(float(beats.sum() / size * 100), 1),
+                     "win_pct": round(float(wins.sum() / size * 100), 1), "mean_days_held": float(horizon)}
+            test = _month_test(edge[seen], n[seen], draw)
+            if test:
+                years = table["years"][pick]
+                by_year = {int(y): float(edge[years == y].sum() / n[years == y].sum()) for y in np.unique(years)
+                           if n[years == y].sum() >= MIN_YEAR_PAIRS}
+                entry.update({"edge_vs_random_pct": test["mean"], "edge_ci": test["ci"], "edge_p": test["p"],
+                              "by_year": {y: round(v, 3) for y, v in by_year.items()}, "years": len(by_year),
+                              "years_positive": sum(v > 0 for v in by_year.values())})
+            out.append(entry)
+    _bh_verdicts(out, "edge_p", "edge_vs_random_pct", "edge_q", "edge_verdict",
+                 ("edge", "worse than random", "no clear edge"))
+    return out
+
+
+def plans(found: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What the traders' own rule (``holding_horizon``) plans for every strategy and side from this curve."""
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "curve.json"
+        path.write_text(json.dumps({"horizons": HORIZONS, "results": found}), encoding="utf-8")
+        curve, estimates = holding_horizon.load_curve(path), holding_horizon.load_estimates(path)
+    catalog = {p["playbook_id"]: p.get("holding_horizon") for p in
+               json.loads((ROOT / "playbook_catalog_v2.json").read_text(encoding="utf-8-sig"))["playbooks"]}
+    swing = holding_horizon.swing_long_playbooks()
+    out = {}
+    for strategy, side in sorted({(e["strategy"], e["side"]) for e in found}):
+        plan = holding_horizon.decide(strategy, side, curve, swing=swing, catalog_horizon=catalog.get(strategy),
+                                      estimates=estimates)
+        out[f"{strategy}|{side}"] = {"sessions": plan["sessions"], "edge_pct": plan.get("edge_pct"),
+                                     "basis": plan["basis"],
+                                     "options": sorted(o["sessions"] for o in curve.get((strategy, side), []))}
+    return out
+
+
+def supported_plans(table: dict[str, Any], results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The plans with ``support_pct``: the share of month resamples that give the same plan. Shown, never read by a
+    trader."""
+    found = plans(results)
+    draw = np.random.default_rng(48)
+    again = [plans(curve_results(table, draw, draw.integers(0, len(table["years"]), len(table["years"]))))
+             for _ in range(SUPPORT_DRAWS)]
+    for pair, plan in found.items():
+        same = sum(pair in other and other[pair]["sessions"] == plan["sessions"] for other in again)
+        plan["support_pct"] = round(100 * same / SUPPORT_DRAWS)
+    return found
+
+
+def render_curve(report: dict[str, Any]) -> str:
+    lines = ["# Διάρκεια κάθε στρατηγικής από την καμπύλη ορίζοντα", "",
+             "Κάθε σήμα της πενταετίας έναντι της μέσης ημέρας της ίδιας μετοχής, χωρίς κλήρωση. Στήριξη: πόσο συχνά βγαίνει "
+             "το ίδιο πλάνο όταν ανακατεύονται οι μήνες. Χαμηλή στήριξη σημαίνει ότι τα δεδομένα δεν ξεχωρίζουν τη διάρκεια.",
+             "", "| στρατηγική | πλευρά | συνεδρίες | στήριξη | πλεονέκτημα % |", "|---|---|---|---|---|"]
+    for pair, plan in report["plans"].items():
+        strategy, side = pair.split("|")
+        edge = "—" if plan["edge_pct"] is None else f"{plan['edge_pct']:+.2f}"
+        lines.append(f"| {strategy} | {side} | {plan['sessions'] or 'ίδια μέρα'} | {plan['support_pct']}% | {edge} |")
+    lines += ["", f"Αλλαγές βάσης τιμής (πάνω από {BREAK_FACTOR} φορές σε μία μέρα): όσα κρατήματα τις περνούν μένουν άγνωστα.", ""]
+    lines += [f"- {b['symbol']} {b['date']}: ×{b['factor']:.4g}" for b in report["price_breaks"]] or ["- Καμία."]
+    return "\n".join(lines) + "\n"
 
 
 def real_edges(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -326,18 +481,21 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("no signal file found")
     signals = pd.concat([pd.read_csv(f, usecols=["strategy", "symbol", "date", "side"], parse_dates=["date"])
                          for f in files], ignore_index=True)
-    # a random sample of at most per_group signals for each strategy and side
-    sampled = signals.sample(frac=1.0, random_state=7).groupby(["strategy", "side"]).head(args.per_group)
     if args.horizon_curve:
-        replays = collect(sampled, args.dir, classes=HORIZONS, rules=("fixed",))
-        results = summarize(replays) if len(replays) else []
+        table = curve_table(signals, args.dir)
+        results = curve_results(table, rng)
         report = {"schema": "ecosystem.horizon_curve.v1", "generated_at": datetime.now(timezone.utc).isoformat(),
-                  "signal_files": [f.name for f in files], "signals": int(len(sampled)), "replays": int(len(replays)),
-                  "horizons": HORIZONS, "seconds": round(time.perf_counter() - started, 1), "results": results}
+                  "design": "every_signal_vs_stock_mean", "signal_files": [f.name for f in files],
+                  "signals": int(len(signals)), "replays": int(table["n"].sum()), "horizons": HORIZONS,
+                  "price_breaks": table["breaks"], "plans": supported_plans(table, results), "results": results}
+        report["seconds"] = round(time.perf_counter() - started, 1)
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "horizon_curve_latest.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+        (args.out / "horizon_curve_latest.md").write_text(render_curve(report), encoding="utf-8")
         print(json.dumps({"signals": report["signals"], "replays": report["replays"], "seconds": report["seconds"]}))
         return 0
+    # a random sample of at most per_group signals for each strategy and side
+    sampled = signals.sample(frac=1.0, random_state=7).groupby(["strategy", "side"]).head(args.per_group)
     replays = collect(sampled, args.dir)
     results = summarize(replays) if len(replays) else []
     report = {"schema": "ecosystem.exit_lab.v2", "generated_at": datetime.now(timezone.utc).isoformat(),

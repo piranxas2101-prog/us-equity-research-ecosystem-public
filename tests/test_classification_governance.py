@@ -146,6 +146,45 @@ class ClassificationGovernanceTests(unittest.TestCase):
         self.assertEqual(result["carried"], 1)  # SAME only
         self.assertEqual(result["already_current"], 1)
 
+    def _approved_listing(self, db, ticker, *, approved, old_base, new_base, new_type="equity_candidate"):
+        db.executemany("INSERT INTO listed_symbol VALUES(?,'N',?,'n',?,'s','2.1.0',?,'provisional','{}')",
+                       [("old", ticker, "equity_candidate", old_base), ("new", ticker, new_type, new_base)])
+        db.execute("INSERT INTO listing_classification_override VALUES('old','N',?,'equity_candidate',?,"
+                   "'approved_provisional','b1','2026-09-17')", (ticker, approved))
+
+    def test_carry_forward_keeps_approval_when_the_base_moved_to_the_approved_node(self):
+        # 2026-12-22, NTZ: the base was unknown, the owner chose a node, and the next snapshot's base said that
+        # same node as provisional. New data that agrees with the owner is no reason to ask the owner again.
+        home = "consumer_discretionary.goods_retail.goods.home"
+        for old_base in (None, "industrials"):
+            with self.subTest(old_base=old_base):
+                db = self._carry_db()
+                self._approved_listing(db, "NTZ", approved=home, old_base=old_base, new_base=home)
+                result = carry_forward_overrides(db, "new")
+                self.assertEqual([row["ticker"] for row in result["base_changed_needs_review"]], ["MOVED"])
+                self.assertEqual(result["carried"], 2)  # SAME and NTZ
+                effective = "SELECT node_id,status FROM effective_listed_symbol WHERE snapshot_id='new' AND ticker='NTZ'"
+                self.assertEqual(tuple(db.execute(effective).fetchone()), (home, "approved_provisional"))
+                self.assertEqual(carry_forward_overrides(db, "new")["carried"], 0)
+                rollback_batch(db, result["batch_id"], "tester")
+                self.assertEqual(tuple(db.execute(effective).fetchone()), (home, "provisional"))
+
+    def test_carry_forward_reopens_when_the_base_moved_to_another_node(self):
+        # 2026-12-22, CAPS: the new base is neither what the owner saw nor what the owner approved.
+        db = self._carry_db()
+        specialty = "consumer_discretionary.goods_retail.retail.specialty"
+        self._approved_listing(db, "CAPS", approved="industrials.business_services", old_base=None, new_base=specialty)
+        result = carry_forward_overrides(db, "new")
+        self.assertEqual([(row["ticker"], row["new_base"]) for row in result["base_changed_needs_review"]],
+                         [("CAPS", specialty), ("MOVED", "industrials")])
+
+    def test_carry_forward_reopens_when_the_instrument_type_changed_with_the_approved_node(self):
+        db = self._carry_db()
+        self._approved_listing(db, "TYPE", approved="financials", old_base=None, new_base="financials",
+                               new_type="fund_candidate")
+        result = carry_forward_overrides(db, "new")
+        self.assertEqual([row["ticker"] for row in result["base_changed_needs_review"]], ["TYPE", "MOVED"])
+
     def test_carry_forward_is_idempotent_and_reversible(self):
         db = self._carry_db()
         first = carry_forward_overrides(db, "new")

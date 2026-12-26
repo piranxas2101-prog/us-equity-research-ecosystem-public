@@ -683,8 +683,10 @@ class Views:
         import jarvis_owner
 
         owner = jarvis_owner.story(jarvis_owner.pending(self.root))  # what waits for the owner (owner 2026-11-17)
+        results = self.root / "output" / "results_today_latest.md"  # the last reading, before today's report exists
         return {"report_md": report, "day": path.stem[len("report_"):], "dates": dates, "proposals": proposals,
-                "chat": chat, "owner": owner}
+                "chat": chat, "owner": owner,
+                "results_md": results.read_text(encoding="utf-8") if results.is_file() else None}
 
     def health(self, today: date | None = None) -> dict[str, Any]:
         """The strip at the top of every page (owner 2026-11-18): the nightly run, today's session files, Ollama and

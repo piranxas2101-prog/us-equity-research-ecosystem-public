@@ -19,7 +19,7 @@ from research_registry.classification_reassessment import daily_apply as reasses
 from research_registry.core import DEFAULT_DB, connect
 from research_registry.full_universe import build as build_catalog
 from research_registry.instrument_links import build as build_instrument_links
-from research_registry import sec_filing_index
+from research_registry import sec_evidence_refresh, sec_filing_index
 from research_workflow_orchestrator import load_env
 from us_equity_monitor import load_all_listed_routes, load_us_universe_from_sec
 
@@ -109,6 +109,19 @@ def sync_insiders() -> dict[str, Any]:
         return {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:300]}
 
 
+def refresh_sec_evidence(root: Path) -> dict[str, Any]:
+    """SEC records for companies without one, before the reassessment reads them. Off unless the owner turns on
+    ``universe.sec_evidence_refresh.enabled``. A failure is reported and the research goes on."""
+    try:
+        config = json.loads((root / "scanner_config.json").read_text(encoding="utf-8-sig"))
+        settings = (config.get("universe") or {}).get("sec_evidence_refresh") or {}
+        if settings.get("enabled") is not True:
+            return {"status": "off"}
+        return sec_evidence_refresh.refresh(root, max_requests=int(settings["max_requests"]))
+    except Exception as exc:  # noqa: BLE001 - surfaced in the result, research continues
+        return {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:300]}
+
+
 def prepare(root: Path, *, refresh_sources: bool) -> dict[str, Any]:
     if refresh_sources:
         acquire_universe.main()
@@ -133,6 +146,7 @@ def prepare(root: Path, *, refresh_sources: bool) -> dict[str, Any]:
                              "listing_missing": len(carry["listing_missing"]), "batch_id": carry["batch_id"]}
         except Exception as exc:  # noqa: BLE001 - surfaced in the result, research continues
             carry_summary = {"status": "failed", "error_type": type(exc).__name__, "error": str(exc)[:300]}
+        sec_refresh_summary = refresh_sec_evidence(root) if refresh_sources else {"status": "skipped"}
         # Then re-decide classifications from the local evidence (no network, no
         # model): only changes that independent sources agree on are applied, as
         # a reversible batch under policy automatic_agreement.
@@ -177,6 +191,7 @@ def prepare(root: Path, *, refresh_sources: bool) -> dict[str, Any]:
         "instrument_observation_symbols": route_manifest["instrument_observation_route_count"],
         "route_counts": route_manifest["route_counts"],
         "classification_carry_forward": carry_summary,
+        "sec_evidence_refresh": sec_refresh_summary,
         "classification_reassessment": reassess_summary,
         "instrument_links": links_summary,
         "sec_filing_index": filing_index_summary,

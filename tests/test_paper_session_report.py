@@ -39,6 +39,18 @@ class SessionReportTests(unittest.TestCase):
             self.assertIn("Δεν υπάρχει σημερινός έλεγχος", text)
             self.assertIn("Miltos (όλη η μέρα): δεν υπάρχει σημερινή εγγραφή", text)
 
+    def test_the_trade_plan_log_of_thymios_is_shown_only_for_today(self):
+        log = {"mode": "log_only", "checked": 3, "without_plan": [], "would_refuse": [
+            {"agent": "yankos", "ticker": "AAA", "problem": "Frozen trade-plan hash mismatch for AAA."}]}
+        for day, shown in (("2026-10-13", True), ("2026-10-12", False)):
+            with self.subTest(day=day), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                write(out, "thymios_execution_validation_latest.json",
+                      {"generated_at": f"{day}T13:35:00+00:00", "trade_plan_log": log})
+                text = psr.render(psr.build(out, TODAY, spy_move=None))
+                self.assertEqual("ελέγχθηκαν 3, θα κόβονταν 1, χωρίς πλάνο 0" in text, shown)
+                self.assertEqual("yankos AAA: Frozen trade-plan hash mismatch" in text, shown)
+
     def test_after_midnight_athens_it_is_still_the_new_york_session(self):
         # code review 2026-11-20: a retried report at 00:20 Athens is 17:20 New York, the same session
         from datetime import datetime

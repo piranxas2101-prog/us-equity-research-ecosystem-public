@@ -142,6 +142,66 @@ class TraderBridgeTests(unittest.TestCase):
             self.assertEqual(scored.meta["strategy_expected_session"], "2026-11-23")
             self.assertEqual(scored.meta["strategy_session"], "2026-11-23")
 
+    def _store_without(self, folder: Path, last: str, *missing: str) -> pd.DataFrame:
+        """A flat history on the real sessions up to ``last`` whose price steps up 10% on the last but one."""
+        sessions = [d for d in pd.bdate_range(end=last, periods=330) if strategy_signals.tc.session(d.date())]
+        closes = np.full(len(sessions), 20.0)
+        closes[-2:] = 22.0
+        history = bars(closes, highs=closes * 1.03, lows=closes * 0.999)
+        history.index = pd.DatetimeIndex(sessions, name="Date")
+        history = history.drop([pd.Timestamp(day) for day in missing])
+        history.to_csv(folder / "ABC.csv.gz", compression="gzip")
+        return history
+
+    def _gap_fade_at(self, folder: Path, athens: str):
+        moment = datetime.fromisoformat(athens).replace(tzinfo=ZoneInfo("Europe/Athens"))
+        return strategy_signals.score({"name": "gap_fade"}, {"ticker": "ABC"}, directory=folder, now=moment)
+
+    def test_a_session_missing_before_the_last_one_is_unknown_not_a_gap(self):
+        # 2026-12-24: Yahoo still had no close for Tuesday 12/22 after Wednesday 12/23 had closed. The last stored date
+        # was right, so Wednesday's open was read against Monday's close: a gap that never happened
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            history = self._store_without(folder, "2026-12-23")
+            history.iloc[-1, history.columns.get_loc("Close")] = 21.9  # opened level with 12/22, closed a little lower
+            history.to_csv(folder / "ABC.csv.gz", compression="gzip")
+            full = self._gap_fade_at(folder, "2026-12-24T04:20:00")
+            self.assertEqual((full.long_score, full.short_score), (0.0, 0.0))
+            self.assertEqual(full.meta["strategy_session"], "2026-12-23")
+            self.assertEqual(full.meta["strategy_missing_sessions"], [])
+
+            holed = history.drop(pd.Timestamp("2026-12-22"))
+            self.assertGreater(ds.score_latest("gap_fade", holed)["short_score"], 7.25)  # the false gap, unguarded
+            holed.to_csv(folder / "ABC.csv.gz", compression="gzip")
+            scored = self._gap_fade_at(folder, "2026-12-24T04:20:00")
+            self.assertEqual((scored.long_score, scored.short_score), (0.0, 0.0))
+            self.assertIsNone(scored.meta["strategy_session"])
+            self.assertEqual(scored.meta["strategy_missing_sessions"], ["2026-12-22"])
+            self.assertFalse(scored.meta["strategy_stale_prices"])  # the newest session is there
+            self.assertIn("2026-12-22", scored.long_rationale[0])
+            self.assertIn("cannot be judged", scored.short_rationale[0])
+
+    def test_a_last_bar_without_its_open_is_a_missing_session(self):
+        # the date is stored, but the bar is dropped before scoring: the session before it was scored as the last one
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            history = self._store_without(folder, "2026-12-23")
+            history.iloc[-1, history.columns.get_loc("Open")] = np.nan
+            history.to_csv(folder / "ABC.csv.gz", compression="gzip")
+            scored = self._gap_fade_at(folder, "2026-12-24T04:20:00")
+            self.assertIsNone(scored.meta["strategy_session"])
+            self.assertEqual(scored.meta["strategy_missing_sessions"], ["2026-12-23"])
+
+    def test_only_the_sessions_behind_the_twenty_day_readings_must_be_complete(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            sessions = list(self._store_without(folder, "2026-12-23").index)
+            for back, judged in ((21, False), (22, True)):  # sessions before the scored one
+                with self.subTest(back=back):
+                    self._store_without(folder, "2026-12-23", str(sessions[-1 - back].date()))
+                    scored = self._gap_fade_at(folder, "2026-12-24T04:20:00")
+                    self.assertEqual(scored.meta["strategy_session"] is not None, judged)
+
     def test_playbook_entries_split_the_strategies_between_the_traders(self):
         names = {p["name"] for p in strategy_signals.playbooks_for("yankos")} | {
             p["name"] for p in strategy_signals.playbooks_for("periklis")}
@@ -186,6 +246,41 @@ class PriceStoreTests(unittest.TestCase):
             self.assertEqual((status["last_closed_session"], status["behind_last_closed"]), ("2026-11-23", 0))
             phs.update(["ABC"], folder, now=moment, download=download, pause=0, progress=lambda _m: None)
             self.assertEqual(len(calls), 1)  # it already reaches the last closed session: nothing to read
+
+    def _nights(self, folder: Path, first: date, last: date, filled_on: str, asked: list[tuple[date, date]]) -> dict:
+        """One update a night from ``first`` to ``last``; Yahoo has no close for 2026-12-22 before ``filled_on``."""
+        def download(symbols, start):
+            sessions = [d for d in pd.bdate_range(start, night) if strategy_signals.tc.session(d.date())]
+            asked.append((night, start))
+            frame = pd.DataFrame({c: 20.0 for c in phs.COLUMNS}, index=pd.DatetimeIndex(sessions, name="Date"))
+            return {"ABC": frame if str(night) >= filled_on else frame[frame.index != "2026-12-22"]}
+
+        for day in pd.bdate_range(first, last):
+            night = day.date()
+            if strategy_signals.tc.session(night):
+                status = phs.update(["ABC"], folder, today=night, download=download, pause=0, progress=lambda _m: None)
+        return status
+
+    def test_a_missing_session_is_asked_for_until_it_comes_not_for_a_week_only(self):
+        # code review 2026-12-24: the overlap forgot the day after a week, and the strategies stayed silent for 22 sessions
+        with tempfile.TemporaryDirectory() as folder:
+            asked: list[tuple[date, date]] = []
+            self._nights(Path(folder), date(2026, 12, 21), date(2027, 1, 8), "2027-01-07", asked)
+            self.assertIn(pd.Timestamp("2026-12-22"), phs.load("ABC", Path(folder)).index)
+            self.assertEqual(asked[-1], (date(2027, 1, 8), date(2026, 12, 31)))  # complete again: the usual week
+
+    def test_a_missing_session_is_asked_for_again_the_same_night_and_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder, asked = Path(folder), []
+            status = self._nights(folder, date(2026, 12, 21), date(2026, 12, 23), "2026-12-24", asked)
+            self.assertEqual((status["behind_last_closed"], status["with_missing_session"]), (0, 1))
+            self.assertEqual(status["missing_sessions"], {"2026-12-22": 1})
+            before = len(asked)
+            status = self._nights(folder, date(2026, 12, 23), date(2026, 12, 23), "2026-12-23", asked)  # filled meanwhile
+            self.assertEqual(len(asked), before + 1)
+            self.assertEqual((status["with_missing_session"], status["missing_sessions"]), (0, {}))
+            self._nights(folder, date(2026, 12, 23), date(2026, 12, 23), "2026-12-23", asked)
+            self.assertEqual(len(asked), before + 1)  # nothing missing: not read again
 
     def test_symbols_short_of_the_last_closed_session_are_read_again_and_counted(self):
         # code review 2026-12-11: on the nights Yahoo answered without the last close every daily strategy came out

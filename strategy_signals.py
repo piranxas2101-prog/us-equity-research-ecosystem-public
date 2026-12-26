@@ -12,6 +12,11 @@ check used to accept a history up to five calendar days old, and on the nights Y
 session's close (2026-11-03, 11-17, 11-25, 12-02) every daily strategy scored the previous session's bar as if it were
 the new one; a gap_fade short then entered on a gap two sessions old. A history one session behind is now stale.
 Without the exchange calendar the old five-day rule stays (a holiday must not make a whole night stale).
+
+Complete means no session is missing just before the scored one either. Bug fix 2026-12-24, owner's yes: Yahoo can
+leave a session's close empty for more than a day (2026-12-22 was still empty after 2026-12-23 had closed). The last
+date is then right, and the strategy reads the bar of two sessions ago as the previous one: a gap that never happened.
+A history without one of its last ``price_history_store.COMPLETE_SESSIONS`` sessions is unknown; nothing is filled in.
 """
 from __future__ import annotations
 
@@ -67,16 +72,21 @@ def score(playbook: dict[str, Any], row: dict[str, Any], *, directory: Path = ph
         # a bar of a session not yet closed (a run inside the session: yfinance hands over its half bar) is never
         # scored as if it were closed (bug fix, code review 2026-12-11)
         history = history[history.index.date <= expected]
-    result = ds.score_latest(name, history[["Open", "High", "Low", "Close", "Volume"]].dropna()) if current else None
+    usable = history[["Open", "High", "Low", "Close", "Volume"]].dropna() if current else None
+    missing = phs.missing_sessions(usable, expected) if current and expected is not None else []
+    result = ds.score_latest(name, usable) if current and not missing else None
     meta = {"strategy_engine": "daily_strategies", "strategy_horizon_days": strategy.horizon_days,
             "strategy_session": None if result is None else result["session"], "strategy_source": strategy.library_doc,
             "strategy_expected_session": None if expected is None else str(expected),
-            "strategy_stale_prices": stale}
+            "strategy_stale_prices": stale, "strategy_missing_sessions": missing}
     if result is None:
         if stale:
             reason = (f"The stored daily prices end on {stored_last}, but the latest closed session is "
                       f"{expected if expected is not None else 'more recent'}; the strategy cannot be judged on stale "
                       "prices.")
+        elif missing:
+            reason = (f"The stored daily prices have no complete bar for {', '.join(missing)}; the strategy cannot be "
+                      "judged with a session missing.")
         elif not current:
             reason = "No current daily price history is stored for this symbol; the strategy cannot be judged."
         else:

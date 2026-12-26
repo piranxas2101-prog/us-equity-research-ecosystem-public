@@ -5,6 +5,7 @@ from typing import Any
 
 SECTIONS = ("Τι περιμένει από σένα", "Νυχτερινό run", "Συνεδρία", "Τι πήγε στραβά", "Έλεγχοι", "Η εικόνα του οικοσυστήματος", "Τι έμαθα",
             "Τι άλλαξα μόνος μου (AUTO)", "Αποφάσεις σου που εφάρμοσα", "Προτάσεις που περιμένουν απόφαση")
+RESULTS_TITLE = "Αποτελέσματα εταιρειών"  # after the session; apart, because SECTIONS is read by position
 ACTION_GR = {"lowered": "μείωσα", "raised": "αύξησα", "undone": "αναίρεσα"}
 PROBLEM_STEP_STATES = {"failed", "missing"}
 PROBLEM_CHECK_STATES = {"failed", "timeout"}
@@ -55,6 +56,11 @@ def _problems(sections: dict[str, Any]) -> list[str]:
     if handoff.get("state") == "mixed":
         parts = "; ".join(f"{rid}: {', '.join(names)}" for rid, names in (handoff.get("runs") or {}).items())
         out.append(f"τα αρχεία της έρευνας που διαβάζει η συνεδρία είναι από διαφορετικά runs ({parts})")
+    results = sections.get("results") or {}
+    if results.get("below_bar"):
+        right = results["accuracy"]
+        out.append(f"ο αναγνώστης των αποτελεσμάτων είναι κάτω από το όριο: {right['right']} από {right['compared']} νούμερα "
+                   f"σωστά ({right['right_pct']}%, όριο {results['bar_pct']}%) - οι εξηγήσεις σταμάτησαν")
     for change in (sections.get("release") or {}).get("changes") or []:
         out.append(f"η έκδοση (ό,τι φτάνει στις εντολές) άλλαξε μέσα στην περίοδο {sections['release'].get('period')} "
                    f"στις {str(change['at'])[:10]}: {', '.join(change['files']) or 'άγνωστα αρχεία'} - οι μετρήσεις "
@@ -279,6 +285,10 @@ def render(record: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         out += ["- Σαββατοκύριακο: δεν υπάρχει συνεδρία."]
     else:
         out += _steps_lines(session, "δεν διαβάστηκε η συνεδρία")
+    results = sections.get("results")
+    if results:  # owner 2026-12-23; older records have none
+        out += ["", f"## {RESULTS_TITLE}", *([f"- άγνωστο: το κομμάτι απέτυχε ({results['error']})"]
+                                             if results.get("error") else results["lines"])]
     out += ["", f"## {SECTIONS[3]}", *([f"- {p}" for p in problems] or ["- Τίποτα."]), ""]
     checks = sections.get("checks")
     out += [f"## {SECTIONS[4]}"]

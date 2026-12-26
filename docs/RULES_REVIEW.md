@@ -2553,7 +2553,39 @@ MBRX, NFE, REVB and SKIN are now right back to 2026-01-02 and wrong before it. A
 - **Known limit:** while a step waits, the last stored close is on the old basis. `preopen_check.py` compares the pre-market price with it,
   so the gap of such a stock is wrong until that close is 5 calendar days old; an older one is no reference (`MAX_CLOSE_AGE_DAYS`).
   It reads the close of any stock left behind the same way.
+  With no reference close neither the gap nor new SEC filings of such a stock are checked: it passes with a note. The rule
+  "unread filings -> watch", planned after P2, covers it.
 - A split that Yahoo gives on a day without a close (ENLV, COSM: 2 of the 40 fresh answers) was dropped with the day. It now goes to the
   next session kept.
+
+### The repair, 2026-12-26 (owner: «Ναι, σήμερα»)
+
+`price_history_repair.py --apply` ran at 13:05, after the install (f5dd40a) and the curve's own check, in about two minutes.
+
+| 368 stocks asked again | faults (95) | to judge (273) |
+|---|---|---|
+| replaced, whole history on one basis | 23 | 3 |
+| replaced in part, older years unknown | 64 | 16 |
+| cut before a step of the last days, waiting | 4 | 2 |
+| left as it was: the answer starts much later than the stored history | 4 | 11 |
+| left as it was: a real move, or still unclear | 0 | 241 |
+
+- 112 files changed and nothing else; each has its copy in `data/backups/price_history_repair_20261226T110520Z/` (checked by hash). No written file has a
+  certain fault left. INDV, LRHC, OMH and TGL still have theirs. 81 stocks are in `_basis_unknown.json`, with 51,195 sessions left out.
+- EMBJ (Embraer) keeps only its sessions from 2026-11-17: Yahoo has not carried back the 1-to-4 change of its share.
+- No open position had a certain fault.
+- **The horizon curve, run again the same day: three plans of 23 changed**, two of them live. New positions only.
+
+| Strategy | Before the repair | After | Support |
+|---|---|---|---|
+| pre_run_breakout_confirmation long (live) | 1 | **5** | 53% |
+| rsi2_mean_reversion short (live) | 5 | **day** | 15% |
+| gap_continuation short (shadow only) | 3 | **1** | 26% |
+
+- Neither live change is a finding: the estimate behind the 5 sessions is +0.01%, with no proven edge, and rsi2 short had +0.33% in 5 sessions with
+  21% support. A rehearsal that only cut the 95 stocks had shown the third change alone, and with another value (30).
+- The fixed holds of P2-PR1 and P2-PR2 are not touched. Read P2's paper results of these two strategies with this date, as in section 48.
+- To go back: copy the backup's files over the store, and `data/backups/horizon_curve_before_price_repair_20261226.json` over the curve. The
+  weekly refresh of the curve reads the store as it is.
 
 Tests: `tests/test_price_history_basis.py`.

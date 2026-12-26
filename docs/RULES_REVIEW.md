@@ -2105,6 +2105,10 @@ orders and stay in shadow. `scanner_config.json` does not change before then. Ja
 `gap_fade_short_shadow`, `momentum_12_1_short_shadow`, `rsi2_mean_reversion_short_shadow`,
 `volatility_compression_breakout_short_shadow`. Still open: the SMA5 exit of the rsi2 short.
 
+**Corrected on 2026-12-26** (owner, 2026-12-24: «Ναι, μετά το Σάββατο»). The price store held 95 stocks with certain wrong prices
+(section 49), and this lab had read them. Measured again without them, **no reading and no recommendation changes**. Two explanations
+were wrong and are corrected below; the numbers are under "Without the stocks with wrong prices".
+
 **In short.**
 - Four shorts can still send orders and had not been checked: `gap_fade`, `momentum_12_1`, `rsi2_mean_reversion` and
   `volatility_compression_breakout`. On stocks that trade enough, **none of them beats the average short of the same day after
@@ -2145,6 +2149,8 @@ Percent per trade, beta-adjusted, over the same day's average short of the group
 | volatility_compression, 1 (plan) | +0.07 | +0.42 [+0.16, +0.68] | -0.10 | **-0.39 [-0.58, -0.25]** | 0.002 | no useful edge |
 | volatility_compression, 10 | +0.13 [-0.52, +0.74] | +0.54 [-0.70, +1.77] | -0.09 | **-0.39 [-0.81, +0.04]** | 0.40 | no useful edge |
 
+- The table is the run of 2026-12-23, with the 95 faulty stocks in it. The judged column holds without them; `lab` and `outside` do not
+  for gap_fade, and for rsi2 at 5 sessions (next table).
 - Holm 0.002 on the three same-day plans means the trade reliably **loses** its costs. Before costs those three are about zero.
 - Costs average 0.3% a round trip on these signals.
 - Blocks of 63 or 126 sessions change no reading.
@@ -2152,13 +2158,44 @@ Percent per trade, beta-adjusted, over the same day's average short of the group
   each, not judged).
 - **Years:** no judged cell is positive in more than one year of the five.
 
+### Without the stocks with wrong prices (2026-12-24)
+
+The 95 stocks are left out of the signals and of the day's average short. Percent per trade; the first two columns before costs.
+
+| Strategy, sessions | `lab` | `outside` | **`tradable`, net** | Reading |
+|---|---|---|---|---|
+| gap_fade, 7 | +2.65 [+1.90, +3.35] | +4.35 [+2.84, +5.73] | **-0.27 [-0.84, +0.26]** | no useful edge |
+| gap_fade, 15 | +4.00 [+3.04, +4.98] | +6.62 [+5.08, +8.12] | **-0.12 [-0.94, +0.64]** | unproven |
+| momentum_12_1, 1 | +0.08 | +0.15 [+0.10, +0.20] | **-0.30 [-0.33, -0.26]** | no useful edge |
+| momentum_12_1, 10 | +0.99 [+0.66, +1.31] | +1.79 [+1.16, +2.42] | **-0.03 [-0.34, +0.25]** | no useful edge |
+| rsi2_mean_reversion, 1 | +0.06 | +0.00 [-0.19, +0.17] | **-0.25 [-0.30, -0.21]** | no useful edge |
+| rsi2_mean_reversion, 5 | +0.24 [-0.02, +0.50] | +0.34 [-0.31, +0.97] | **-0.14 [-0.31, +0.03]** | no useful edge |
+| volatility_compression, 1 | +0.06 | +0.40 [+0.15, +0.66] | **-0.39 [-0.58, -0.25]** | no useful edge |
+| volatility_compression, 10 | -0.01 [-0.63, +0.57] | +0.01 [-1.17, +1.05] | **-0.38 [-0.81, +0.04]** | no useful edge |
+
+- **`tradable` hardly held them:** they made 24 of its 10,716 gap_fade trades at 15 sessions.
+- **Leaving out whole stocks could favour this section's answer:** many of them collapsed, which is where a short earns. So the count was
+  repeated leaving out only the trades that touch a wrong price (in the 252 sessions before the signal, or in the hold). The eight
+  readings are the same.
+- **Two symbols, one company:** 17 companies are stored under two symbols. Counted once, the readings are the same.
+- **Horizons:** the ten curves were rebuilt without the 95. gap_fade on `tradable` is the same day in 5 samples of 5, as before. On
+  `lab` it is 5, 5, 5, 15, 15.
+- **273 more stocks have a jump that is real or cannot be judged** (section 49). They are unknown, not clean, and stay in. Without them
+  too, gap_fade at 15 sessions reads "no useful edge" (-0.50 [-1.38, +0.32]) and the other seven readings stay.
+- Not measured again: the splits by broker status and by market state.
+
 ### Where the older numbers came from
 
 - **The typical trade gains outside `tradable`, not inside.** Median edge before costs at 10 sessions, `outside` against
-  `tradable`: gap_fade +5.54 and +0.78, momentum +1.88 and +0.26, rsi2 +0.73 and +0.24. Volatility
-  compression is the exception (+0.08 and +0.21): it had no strong old number to explain.
-- **There the mean is ruled by squeezes.** SMX, LICN and RYM each cost a 15-session short more than 1,300%. That is why the
-  gap_fade means on `lab` and `outside` have intervals tens of points wide. They say nothing either way.
+  `tradable`, without the 95: gap_fade +4.84 and +0.78, momentum +1.49 and +0.26, rsi2 +0.46 and +0.24. Volatility
+  compression is the exception (-0.14 and +0.21): it had no strong old number to explain.
+- **For gap_fade the mean says the same:** +6.62 outside at 15 sessions and +0.19 inside, before costs. *Corrected:* the first
+  version said the means on `lab` and `outside` "say nothing either way", because squeezes made their intervals tens of points wide.
+  That width came from the faulty stocks.
+- **Losses above 1,000%, corrected.** The first version named SMX, LICN and RYM as squeezes. LICN is a fault (4.7, then 580 two sessions
+  later, on 2025-03-03). SMX has a false step of 5 times on 2025-11-18, the day of its gap_fade signal; its rise after that day is not
+  listed as a fault. RYM is not listed at all: it rose over three weeks (-1,345% on a 15-session short). The two other
+  gap_fade losses above 1,000%, DKI and SLXN, are also among the 95.
 - **Today's broker status** (2026-12-22), `tradable` only, net. It partly follows from the later fall, so it explains, it does not
   test. On stocks easy to borrow today all eight cells are below zero: gap_fade 7 -0.51 [-1.04, -0.02], 15 -0.73 [-1.51, -0.00],
   momentum 10 -0.19, rsi2 5 -0.20, volatility compression 10 -0.57.
@@ -2184,7 +2221,7 @@ Percent per trade, beta-adjusted, over the same day's average short of the group
 - On `tradable` the curve finds no stable edge at any hold for any of the four, in any sample. "Same day" is what `decide` falls
   back to then. It is not a sign that the same day works: judged above, it loses its costs.
 - **Today's plan also depends on the draw.** The curve samples 4,000 signals per strategy and side, and on today's filter gap_fade
-  comes out at 7, 20 or 60 sessions with the seed alone, overextension at 1, 40 or 60. A new curve can therefore move a live hold
+  comes out at 7, 20 or 60 sessions with the seed alone (5 or 15 without the 95 stocks), overextension at 1, 40 or 60. A new curve can therefore move a live hold
   without anything having changed in the market. This touches every strategy that takes its hold from the curve, longs included;
   it was not studied further here.
 

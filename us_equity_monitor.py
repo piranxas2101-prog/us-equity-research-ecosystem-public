@@ -1447,8 +1447,11 @@ def fetch_snapshot(
         except ProviderCallTimeout as exc:
             info, info_source = {}, {"source": "yfinance", "status": "provider_timeout", "detail": str(exc)}
             provider_timeouts.append("get_info")
-        except Exception:
-            info = {}
+        except Exception as exc:
+            # a refused or failed call is unknown and said so, never silent (debug check 2026-12-27): a night of
+            # refusals left fields empty and companies out with nothing but "below_min_fundamental_coverage"
+            info, info_source = {}, {**info_source, "status": "provider_error",
+                                     "detail": f"{type(exc).__name__}: {str(exc)[:160]}"}
         if not isinstance(info, dict):
             info = {}
         try:
@@ -1704,6 +1707,9 @@ def empty_runtime_summary(profile: str, total_symbols: int) -> dict[str, Any]:
         "fundamentals_and_news_seconds": 0.0,
         "sec_seconds": 0.0,
         "openbb_research_seconds": 0.0,
+        # Yahoo's get_info refused, failed or timed out; and the companies then left out for low coverage
+        "fundamentals_provider_errors": 0,
+        "coverage_exclusions_after_provider_error": [],
     }
 
 
@@ -2372,6 +2378,11 @@ def scan_market_core(
                     pending_snapshot = prefetched.pop(idx, None)
                     snapshot = (pending_snapshot.result() if pending_snapshot is not None
                                 else snapshot_call(symbol, listing_context))
+                    provider_failed = str((((snapshot.get("source_base") or {}).get("fundamentals_source") or {})
+                                           .get("status") or "")) in ("provider_error", "provider_timeout")
+                    if provider_failed:
+                        runtime_summary["fundamentals_provider_errors"] = (
+                            int(runtime_summary.get("fundamentals_provider_errors") or 0) + 1)
                     snapshot_success_count += 1
                     row = build_scan_row(snapshot)
                     timing = (snapshot.get("source_base", {}) or {}).get("timing_seconds", {})
@@ -2474,6 +2485,8 @@ def scan_market_core(
                             else:
                                 excluded_fundamental_coverage_count += 1
                                 excluded_reasons[symbol] = "below_min_fundamental_coverage"
+                                if provider_failed:
+                                    runtime_summary.setdefault("coverage_exclusions_after_provider_error", []).append(symbol)
                                 print(
                                     f"[SKIP] {symbol} | Fundamental coverage {fundamental_coverage:.2f}% "
                                     f"< minimum {min_fundamental_coverage:.2f}%"
@@ -2639,6 +2652,9 @@ def scan_market_core(
             "fundamentals_and_news_seconds": round(runtime_summary.get("fundamentals_and_news_seconds", 0.0), 2),
             "sec_seconds": round(runtime_summary.get("sec_seconds", 0.0), 2),
             "openbb_research_seconds": round(runtime_summary.get("openbb_research_seconds", 0.0), 2),
+            "fundamentals_provider_errors": int(runtime_summary.get("fundamentals_provider_errors") or 0),
+            "coverage_exclusions_after_provider_error": list(
+                runtime_summary.get("coverage_exclusions_after_provider_error") or []),
         },
         "results": sorted_rows,
         "instrument_observations": instrument_observations,

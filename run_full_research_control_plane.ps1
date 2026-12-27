@@ -59,7 +59,8 @@ try {
     if (-not ("Win32.PowerState" -as [type])) {
         Add-Type -Namespace Win32 -Name PowerState -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
     }
-    [void][Win32.PowerState]::SetThreadExecutionState(0x80000001)
+    # decimal: Windows PowerShell 5.1 reads 0x80000001 as a negative Int32 and the call throws
+    [void][Win32.PowerState]::SetThreadExecutionState([uint32]2147483649)
 } catch {
     Write-Warning "Could not request keep-awake: $($_.Exception.Message)"
 }
@@ -197,7 +198,7 @@ try {
     $state.status = "failed"
     $state.error = $_.Exception.Message
 } finally {
-    try { [void][Win32.PowerState]::SetThreadExecutionState(0x80000000) } catch { }
+    try { [void][Win32.PowerState]::SetThreadExecutionState([uint32]2147483648) } catch { }
     $state.finished_at = (Get-Date -Format o)
     $state.batch_report = "output\fundamental_control_plane_batch_latest.json"
     $state.receipt_json = "output\research_run_receipt_latest.json"

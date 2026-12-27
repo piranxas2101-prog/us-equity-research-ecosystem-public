@@ -35,6 +35,10 @@ DEFAULT_LOOKBACK_DAYS = 45
 # A weekday without an index that is no federal holiday counts as closed only once this many business days have
 # passed and the index of a later day is out; before that it may simply not be published yet.
 SETTLED_AFTER_DAYS = 2
+# Weekdays on which the SEC itself announced that EDGAR takes no filings, beside the federal holidays (an executive
+# order closing the federal agencies). Add a day only from the SEC's own announcement, never because an index is missing:
+# 2026-12-24: https://www.sec.gov/submit-filings/edgar-news-announcements/edgar-will-be-closed-dec-24-2026-dec-25-2026
+ANNOUNCED_CLOSED_DAYS = frozenset({date(2026, 12, 24)})
 _ROW = re.compile(r"^(?P<head>.*?)\s+(?P<cik>\d{1,10})\s+(?P<date>\d{8}|\d{4}-\d{2}-\d{2})\s+(?P<file>edgar/\S+)\s*$")
 
 # fetch(url) -> (http_status, body bytes or None); network failures raise OSError.
@@ -104,17 +108,24 @@ def is_federal_holiday(day: date) -> bool:
     return day in _federal_holidays(day.year)
 
 
+def is_sec_closed(day: date) -> bool:
+    """A weekday without filings: a federal holiday, or a day the SEC announced as closed."""
+    return is_federal_holiday(day) or day in ANNOUNCED_CLOSED_DAYS
+
+
 def no_index_is_final(day: date, today: date, later_is_out: Callable[[], bool]) -> bool:
-    """Whether a 403/404 for ``day`` means the SEC will publish no index: a weekend, a past federal holiday, or another
-    weekday ``SETTLED_AFTER_DAYS`` business days back when the index of a later day is out. Time alone is no proof: the
-    indexes of 2026-12-07 .. 12-11 came out together on 12-14, and four of those days were stored as "nothing filed"."""
-    return (day.weekday() >= 5 or (day < today and is_federal_holiday(day))
+    """Whether a 403/404 for ``day`` means the SEC will publish no index: a weekend, a past day on which the SEC was
+    closed, or another weekday ``SETTLED_AFTER_DAYS`` business days back when the index of a later day is out. Time
+    alone is no proof: the indexes of 2026-12-07 .. 12-11 came out together on 12-14, and four of those days were
+    stored as "nothing filed"."""
+    return (day.weekday() >= 5 or (day < today and is_sec_closed(day))
             or (business_days_after(day, today) >= SETTLED_AFTER_DAYS and later_is_out()))
 
 
 def is_doubtful(day: date) -> bool:
-    """A stored day without an index that is neither a weekend nor a federal holiday: asked again while it is recent."""
-    return day.weekday() < 5 and not is_federal_holiday(day)
+    """A stored day without an index that is neither a weekend nor a day the SEC was closed: asked again while it is
+    recent."""
+    return day.weekday() < 5 and not is_sec_closed(day)
 
 
 def default_fetch(user_agent: str, timeout: int = 30) -> Fetch:

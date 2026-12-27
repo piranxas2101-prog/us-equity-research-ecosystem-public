@@ -110,11 +110,29 @@ class SyncTests(unittest.TestCase):
     def test_a_federal_holiday_settles_the_next_day(self):
         result = self.run_sync({}, date(2026, 12, 26))
         self.assertIn("2026-12-25", result["no_index"])
-        self.assertIn("2026-12-24", result["not_yet_published"])
         self.assertNotIn("2026-12-25", self.run_sync({}, date(2026, 12, 25))["no_index"])
         for day in (date(2027, 7, 5), date(2027, 12, 31), date(2026, 11, 26)):
             self.assertTrue(sfi.is_federal_holiday(day), day)
         self.assertFalse(sfi.is_federal_holiday(date(2027, 3, 26)))  # Good Friday: only the exchange is closed
+
+    def test_a_day_the_sec_announced_as_closed_settles_the_next_day(self):
+        # 2026-12-24: closed by executive order, no federal holiday; left open it blocked every reuse for days
+        out = {d: self.page(d) for d in ("20261221", "20261222", "20261223")}
+        self.assertNotIn("2026-12-24", self.run_sync(out, date(2026, 12, 24))["no_index"])  # not before it is over
+        result = self.run_sync(out, date(2026, 12, 27))
+        self.assertIn("2026-12-24", result["no_index"])
+        self.assertEqual(sfi.filed_since(self.db, 320193, date(2026, 12, 23), until=date(2026, 12, 26)), [])
+        self.assertFalse(sfi.is_doubtful(date(2026, 12, 24)))
+        self.assertTrue(sfi.is_doubtful(date(2026, 12, 23)))  # an ordinary day without an index stays unknown
+
+    def test_an_index_of_an_announced_closed_day_is_still_read(self):
+        result = self.run_sync({"20261224": self.page("20261224")}, date(2026, 12, 27))
+        self.assertIn("2026-12-24", result["read"])
+
+    def test_an_error_on_an_announced_closed_day_is_no_proof(self):
+        result = self.run_sync({"20261224": OSError("down")}, date(2026, 12, 27))
+        self.assertEqual([f["day"] for f in result["failed"]], ["2026-12-24"])
+        self.assertIsNone(sfi.filed_since(self.db, 320193, date(2026, 12, 23), until=date(2026, 12, 24)))
 
     def test_filed_since_is_unknown_when_a_day_is_missing(self):
         pages = {d: (200, INDEX.replace("20260925", d).replace("-26-0001", "-26-" + d[-4:]).encode()) for d in

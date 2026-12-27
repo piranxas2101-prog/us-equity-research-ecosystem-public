@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -132,21 +133,30 @@ class LauncherScriptTests(unittest.TestCase):
             process.kill()
             process.wait()
 
+    def keep_awake_calls(self):
+        """The two calls exactly as the run script writes them: asked, then released in ``finally``."""
+        text = (ROOT / "run_full_research_control_plane.ps1").read_text(encoding="utf-8")
+        calls = re.findall(r"\[Win32\.PowerState\]::SetThreadExecutionState\([^\r\n]*?\)(?=\s)", text)
+        self.assertEqual(len(calls), 2, calls)
+        return text, calls
+
     def test_keep_awake_request_can_be_made_and_released(self):
+        # runs the script's own calls: under Windows PowerShell 5.1 the literal 0x80000001 is a negative Int32 and the
+        # call throws; $null -ne 0 is true, so the answer must be a number, not only "not zero"
+        _, (ask, release) = self.keep_awake_calls()
         snippet = (
-            "Add-Type -Namespace Win32 -Name PowerStateProbe -MemberDefinition "
+            "Add-Type -Namespace Win32 -Name PowerState -MemberDefinition "
             "'[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint esFlags);'; "
-            "$a=[Win32.PowerStateProbe]::SetThreadExecutionState(0x80000001); "
-            "$b=[Win32.PowerStateProbe]::SetThreadExecutionState(0x80000000); "
-            "if ($a -ne 0 -and $b -ne 0) { 'ok' } else { 'failed' }")
+            f"$a={ask}; $b={release}; "
+            # the release answers with the state before it: continuous + system required
+            "if ($a -is [uint32] -and $a -ne 0 -and $b -eq [uint32]2147483649) { 'ok' } else { \"failed: $a $b\" }")
         result = subprocess.run([POWERSHELL, "-NoProfile", "-Command", snippet], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(result.stdout.strip(), "ok", result.stderr)
 
     def test_the_run_script_asks_for_keep_awake_and_releases_it_in_finally(self):
-        text = (ROOT / "run_full_research_control_plane.ps1").read_text(encoding="utf-8")
-        self.assertIn("SetThreadExecutionState(0x80000001)", text)
-        self.assertLess(text.index("SetThreadExecutionState(0x80000001)"), text.index("} finally {"))
-        self.assertIn("SetThreadExecutionState(0x80000000)", text.split("} finally {", 1)[1])
+        text, (ask, release) = self.keep_awake_calls()
+        self.assertLess(text.index(ask), text.index("} finally {"))
+        self.assertIn(release, text.split("} finally {", 1)[1])
 
 
 if __name__ == "__main__":

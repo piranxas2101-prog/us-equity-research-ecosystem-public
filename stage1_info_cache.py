@@ -22,6 +22,12 @@ Staggered refresh (owner-approved 2026-10-08): every symbol has a fixed refresh 
 and on that day a copy at least a day old is asked again. About 1/7 of the copies are renewed each night, so they
 never all expire together (on 2026-10-07 nearly every copy was 8 days old and stage 1 asked yfinance for all of them,
 1.8 h instead of ~0.5 h).
+
+Next results date (owner 2026-12-27): the same yfinance answer carries it. It is kept as ``results_date`` beside the
+stored fields, never among them: no score reads it. ``read`` is the day Yahoo gave it: an answer that leaves it out
+keeps the last one with its own day, and the calendar judges its age. The results
+calendar (``results_calendar.py``) uses it for companies whose own releases do not date their results; the held
+companies (``held``) are asked every night, so that a moved date is seen before the position must leave.
 """
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ import json
 from pathlib import Path
 import sqlite3
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from companyfacts_cache import eastern_today, effective_mode, previous_business_day
 from monitor_core import yahoo_symbol
@@ -62,6 +69,32 @@ def reference_price(info: dict[str, Any]) -> float | None:
     return None
 
 
+def results_date(info: dict[str, Any]) -> dict[str, Any] | None:
+    """{start, end, estimate} of the next results in a fresh yfinance answer, as New York days; None when it has none.
+    A date Yahoo does not label as confirmed is an estimate."""
+    days = []
+    for key in ("earningsTimestampStart", "earningsTimestampEnd"):
+        value = info.get(key)
+        try:
+            if isinstance(value, bool) or float(value) <= 0:
+                raise ValueError
+            days.append(datetime.fromtimestamp(float(value), ZoneInfo("America/New_York")).date().isoformat())
+        except (TypeError, ValueError, OverflowError, OSError):
+            days.append(None)
+    if days[0] is None:
+        return None
+    return {"start": days[0], "end": days[1] or days[0], "estimate": info.get("isEarningsDateEstimate") is not False}
+
+
+def held_symbols(root: Path = ROOT) -> frozenset[str]:
+    """The companies of the open paper positions; empty when the list cannot be read."""
+    try:
+        positions = json.loads((root / "data" / "paper_positions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    return frozenset(str(symbol).upper() for symbol in positions) if isinstance(positions, dict) else frozenset()
+
+
 def scale_to_price(stored: dict[str, Any], price_then: float, price_now: float) -> dict[str, Any]:
     ratio = price_now / price_then
     info = dict(stored)
@@ -82,6 +115,7 @@ class Stage1InfoCache:
         self.directory, self.filing_db, self.cik_map = Path(directory), Path(filing_db), cik_map
         self.mode, self.max_age_days, self.news_watchlist, self._today = mode, int(max_age_days), news_watchlist, today
         self.stagger_refresh = stagger_refresh
+        self.held: frozenset[str] = frozenset()  # asked every night, see the module's docstring
 
     def refresh_day(self, symbol: str) -> int:
         """The symbol's fixed day in the refresh cycle (stable across runs and machines)."""
@@ -135,6 +169,10 @@ class Stage1InfoCache:
         record = {"schema": "ecosystem.stage1_info_cache.v1", "symbol": symbol.upper(),
                   "fetched_at": datetime.now(timezone.utc).isoformat(), "fetched_date_et": self.today.isoformat(),
                   "reference_price": price, "info": {k: info.get(k) for k in STORED_FIELDS if info.get(k) is not None}}
+        coming = results_date(info)
+        coming = {**coming, "read": self.today.isoformat()} if coming else self._stored_results_date(symbol)
+        if coming:
+            record["results_date"] = coming
         if carried:
             record["carried_fields"] = dict(carried)  # each carried field keeps the date it was really read
         try:
@@ -146,6 +184,13 @@ class Stage1InfoCache:
         except OSError:
             return False
         return True
+
+    def _stored_results_date(self, symbol: str) -> dict[str, Any] | None:
+        try:
+            found = json.loads(self._path(symbol).read_text(encoding="utf-8")).get("results_date")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return found if isinstance(found, dict) else None
 
     def fill_gaps(self, symbol: str, info: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
         """A fresh yfinance answer that lacks a field the stored copy had keeps the stored value (owner's decision
@@ -203,12 +248,16 @@ class Stage1InfoCache:
             return False
         return 0 <= (self.today - fetched).days < POPULATE_KEEP_DAYS  # a future-dated copy is not trusted
 
-    def decide(self, symbol: str, close_today: float | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-        """(info rescaled to today's close, provenance) when reusable, else (None, {"reason": ...})."""
+    def decide(self, symbol: str, close_today: float | None, *,
+               yahoo_failed: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """(info rescaled to today's close, provenance) when reusable, else (None, {"reason": ...}). ``yahoo_failed``:
+        a held company was asked and gave nothing, so it is judged like any other company."""
         if self.mode != "reuse":
             return None, {"reason": f"cache_mode_{self.mode}"}
         if symbol.upper() in getattr(self, "always_fresh", frozenset()):
             return None, {"reason": "open_valuation_gap"}  # valuation_gaps.py: ask afresh until the value is found
+        if symbol.upper() in self.held and not yahoo_failed:
+            return None, {"reason": "held_position"}
         try:
             record = json.loads(self._path(symbol).read_text(encoding="utf-8"))
             fetched = date.fromisoformat(record["fetched_date_et"])

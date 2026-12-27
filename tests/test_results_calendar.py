@@ -117,6 +117,116 @@ class MonitorTests(unittest.TestCase):
             self.assertIsNone(reason)
 
 
+class YahooDateTests(unittest.TestCase):
+    """Owner 2026-12-27: a foreign company files its results on a 6-K without items, so our date is the 20-F/40-F's a
+    year later (weeks late) or long past. There the date Yahoo gives decides the exit and the entry block, nothing else."""
+
+    TODAY = date(2026, 12, 28)
+
+    def yahoo(self, day: str, estimate: bool = True) -> dict:
+        return {"date": date.fromisoformat(day), "estimate": estimate}
+
+    def build(self, events, yahoo, releases=None, ticker="KGC", announced=None):
+        return rc.build({"1": events, "_tickers": {"1": [ticker]}, "_announced": {"1": announced} if announced else {}},
+                        self.TODAY, releases=releases, yahoo=yahoo)
+
+    def aside(self, cal, ticker, day):
+        return rc.step_aside({**cal, "as_of": day}, ticker, "support_bounce_swing", "long", date.fromisoformat(day))
+
+    def test_a_date_that_rests_on_an_annual_report_gives_way_to_yahoos(self):
+        cal = self.build([(date(2026, 3, 26), True)], {"KGC": self.yahoo("2027-02-17")}, announced=date(2026, 10, 28))
+        item = cal["symbols"]["KGC"]
+        self.assertEqual((item["expected_date"], item["exit_date"], item["exit_window_start"], item["exit_source"]),
+                         ("2027-03-25", "2027-02-17", "2027-02-12", "yahoo_estimate"))
+        self.assertIsNone(self.aside(cal, "KGC", "2027-02-08"))
+        self.assertEqual(self.aside(cal, "KGC", "2027-02-09"), date(2027, 2, 17))       # 3 sessions before the window
+        self.assertEqual(rc.entry_results_ahead(None, "KGC", "support_bounce_swing", "long", "2027-02-09",
+                                                {**cal, "as_of": "2027-02-09"}), "2027-02-17")
+
+    def test_an_overdue_date_and_a_company_without_reports_get_yahoos(self):
+        cal = self.build([(date(2025, 4, 17), True)], {"TSM": self.yahoo("2027-01-14", False), "TXR": self.yahoo("2027-02-17")},
+                         ticker="TSM")
+        self.assertEqual(cal["symbols"]["TSM"]["exit_source"], "yahoo_confirmed")
+        self.assertEqual(self.aside(cal, "TSM", "2027-01-06"), date(2027, 1, 14))
+        self.assertEqual(rc.step_aside(cal, "TXR", "support_bounce_swing", "long", self.TODAY), None)   # known, still far
+        self.assertEqual(rc.exit_date(cal, "txr", self.TODAY), date(2027, 2, 17))
+        self.assertIsNone(rc.expected_date(cal, "TXR", self.TODAY))
+
+    def test_a_date_from_the_companys_own_release_stays(self):
+        events = [(date(2026, 2, 20), True), (date(2026, 10, 30), False)]
+        cal = self.build(events, {"ABC": self.yahoo("2027-01-20")}, {"1": [date(2026, 2, 12), date(2026, 10, 29)]}, "ABC")
+        self.assertTrue(cal["symbols"]["ABC"]["from_release"])
+        self.assertNotIn("exit_date", cal["symbols"]["ABC"])
+        self.assertEqual(rc.exit_date(cal, "ABC", self.TODAY), date(2027, 2, 11))
+
+    def test_without_yahoo_everything_is_as_before(self):
+        events, announced = [(date(2026, 3, 26), True)], date(2026, 10, 28)
+        cal = self.build(events, {}, announced=announced)
+        self.assertEqual(cal["symbols"], rc.build({"1": events, "_tickers": {"1": ["KGC"]}, "_announced": {"1": announced}},
+                                                  self.TODAY)["symbols"])
+        self.assertEqual(rc.exit_date(cal, "KGC", self.TODAY), date(2027, 3, 25))
+
+    def test_yahoo_never_delays_an_exit(self):
+        events = [(date(2026, 2, 18), True)]                                   # our window opens 2027-01-20
+        cal = self.build(events, {"PAAS": self.yahoo("2027-02-17")}, ticker="PAAS", announced=date(2026, 11, 4))
+        self.assertEqual(cal["symbols"]["PAAS"]["window_start"], "2027-01-20")
+        self.assertNotIn("exit_date", cal["symbols"]["PAAS"])
+        self.assertEqual(self.aside(cal, "PAAS", "2027-01-15"), date(2027, 2, 17))
+
+    def test_an_estimate_that_just_passed_is_pending_until_the_release_is_known(self):
+        late = self.build([(date(2025, 4, 17), True)], {"TSM": self.yahoo("2026-12-23")}, ticker="TSM")
+        self.assertEqual(self.aside(late, "TSM", "2026-12-28"), date(2026, 12, 23))
+        out = self.build([(date(2025, 4, 17), True)], {"TSM": self.yahoo("2026-12-23")}, ticker="TSM",
+                         announced=date(2026, 12, 21))                                  # out two days early
+        self.assertNotIn("exit_date", out["symbols"]["TSM"])
+
+    def test_a_share_class_is_found_with_a_dot_for_the_exit_only(self):
+        cal = calendar("2026-11-05", ticker="BRK-B")
+        for name in ("BRK.B", "brk-b"):
+            self.assertEqual(rc.step_aside(cal, name, "support_bounce_swing", "long", TODAY), date(2026, 11, 5), name)
+            self.assertEqual(rc.entry_results_ahead(None, name, "support_bounce_swing", "long", "2026-11-03", cal),
+                             "2026-11-05", name)
+        self.assertIsNone(rc.results_catalyst(cal, "BRK.B", "gap_fade", "short", TODAY))   # opens nothing new
+
+    def test_a_short_that_would_close_at_once_is_not_opened(self):
+        cal = {**self.build([(date(2025, 4, 17), True)], {"TSM": self.yahoo("2027-01-14")}, ticker="TSM"),
+               "as_of": "2027-01-08"}
+        gates = {"as_of": "2027-01-08", "symbols": {"TSM": {"expected_results_date": None, "results_window_start": None}}}
+        for playbook, expected in (("pre_run_breakout_confirmation", "2027-01-14"), ("gap_fade", None)):
+            self.assertEqual(rc.entry_results_ahead(gates, "TSM", playbook, "short", "2027-01-08", cal), expected)
+        self.assertIsNone(rc.entry_results_ahead(gates, "TSM", "pre_run_breakout_confirmation", "short", "2027-01-08"))
+
+    def test_the_catalyst_of_a_short_never_reads_yahoos_date(self):
+        cal = self.build([(date(2025, 4, 17), True)], {"TSM": self.yahoo("2027-01-14")}, ticker="TSM")
+        self.assertIsNone(rc.results_catalyst(cal, "TSM", "gap_fade", "short", self.TODAY))
+        self.assertIsNone(rc.expected_date(cal, "TSM", self.TODAY))
+        self.assertIsNone(rc.window_start(cal, "TSM", self.TODAY))
+
+    def test_only_a_recent_answer_with_a_coming_date_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def put(symbol, read, day):
+                results = {"start": day, "end": day, "estimate": True, "read": read} if day else None
+                (Path(folder) / f"{symbol.replace('.', '_')}.json").write_text(json.dumps(
+                    {"symbol": symbol, "fetched_date_et": "2026-12-27", **({"results_date": results} if results else {})}), encoding="utf-8")
+            put("KGC", "2026-12-27", "2027-02-17")
+            put("BF.B", "2026-12-20", "2027-03-04")
+            put("OLD", "2026-12-10", "2027-02-17")     # read too long ago
+            put("PAST", "2026-12-27", "2026-11-05")    # the last results, not the next
+            put("LATE", "2026-12-27", "2026-12-14")    # an estimate 14 days past: still pending, like the SEC's
+            put("LATER", "2026-12-27", "2026-12-13")
+            put("SAMEDAY", "2026-12-24", "2026-12-24")
+            put("WEEKLY", "2026-12-23", "2026-12-24")  # read before the day: it cannot say whether the results came
+            (Path(folder) / "OUT.json").write_text(json.dumps({"symbol": "OUT", "results_date": {
+                "start": "2026-12-27", "estimate": False, "read": "2026-12-26"}}), encoding="utf-8")  # confirmed: it is out
+            put("FAR", "2026-12-27", "2027-09-01")
+            put("NONE", "2026-12-27", None)
+            put("BAD", "2026-12-27", "soon")
+            (Path(folder) / "BROKEN.json").write_text("{", encoding="utf-8")
+            found = rc.yahoo_dates(Path(folder), self.TODAY)
+        self.assertEqual(set(found), {"KGC", "BF-B", "LATE", "SAMEDAY"})
+        self.assertEqual(found["KGC"], {"date": date(2027, 2, 17), "estimate": True})
+
+
 class SupportBounceLongStepsAsideTests(unittest.TestCase):
     """Owner 2026-11-06, after MNTN -45.59%: the support bounce long is out before results, not opened near them."""
 

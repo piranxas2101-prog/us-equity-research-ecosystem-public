@@ -1430,7 +1430,7 @@ def fetch_snapshot(
     info: dict[str, Any] = {}
     fast_info: dict[str, Any] = {}
     info_source: dict[str, Any] = {"source": "yfinance"}
-    cached_info = None
+    cached_info, decision = None, {}
     if company_fundamental_eligible and info_cache is not None:
         try:
             close_today = to_float(pd.to_numeric(history["Close"], errors="coerce").dropna().iloc[-1])
@@ -1466,6 +1466,13 @@ def fetch_snapshot(
             if carried:
                 info_source["carried_fields"] = carried
             info_cache.store(symbol, info, carried)
+        elif not info and decision.get("reason") == "held_position":
+            # held companies are asked every night only for their next results date: when Yahoo gives nothing, the copy
+            # that would have been used is used, and the refusal stays recorded
+            kept, provenance = info_cache.decide(symbol, close_today, yahoo_failed=True)
+            if kept is not None:
+                info, fast_info = kept, {}
+                info_source = {**provenance, **{k: info_source[k] for k in ("status", "detail") if k in info_source}}
     else:
         info_source = {"source": "skipped_not_a_company"}
 
@@ -3484,13 +3491,14 @@ def run_pipeline(args: argparse.Namespace, config: dict[str, Any]) -> int:
     )
     info_cache = None
     if str((pipeline_cfg.get("stage1_info_cache") or {}).get("mode", "off")) != "off":
-        from stage1_info_cache import Stage1InfoCache
+        from stage1_info_cache import Stage1InfoCache, held_symbols as stage1_held_symbols
         info_cache = Stage1InfoCache.from_config(pipeline_config, load_sec_ticker_cik_map(stage1_data_sources_cfg))
         print(f"[PIPELINE] Stage-1 info cache mode={info_cache.mode} news_watchlist={len(info_cache.news_watchlist)}")
     # companies whose valuation has no meaning yet (owner 2026-10-22): looked at afresh every night until filled
     valuation_gap_state = valuation_gaps.Gaps()
     if info_cache is not None:
         info_cache.always_fresh = valuation_gap_state.open_tickers()
+        info_cache.held = stage1_held_symbols()  # their next results date must be tonight's (owner 2026-12-27)
     sec_ratio_source = None
     if bool(pipeline_cfg.get("babis_sec_first", False)):
         sec_ratio_source = sec_fundamental_ratios.SecRatioSource()

@@ -10,7 +10,7 @@ import pandas as pd
 
 import us_equity_monitor
 from research_registry import sec_filing_index as sfi
-from stage1_info_cache import Stage1InfoCache, scale_to_price
+from stage1_info_cache import Stage1InfoCache, held_symbols, scale_to_price
 
 INFO = {"currentPrice": 100.0, "marketCap": 1000.0, "enterpriseValue": 1200.0, "trailingPE": 20.0,
         "forwardPE": 16.0, "priceToBook": 4.0, "priceToSalesTrailing12Months": 5.0, "pegRatio": 1.5,
@@ -71,6 +71,68 @@ class DecideTests(unittest.TestCase):
         self.assertAlmostEqual(merged["priceToBook"], 4.4)                # rescaled to today's price
         self.assertEqual(carried, {"returnOnEquity": "2026-09-25", "priceToBook": "2026-09-25"})
         self.assertEqual(cache.fill_gaps("ABC", INFO), (INFO, {}))         # nothing missing: unchanged
+
+    def test_the_next_results_date_is_kept_beside_the_fields_never_among_them(self):
+        cache = Stage1InfoCache(self.root / "s", self.filing_db, {"ABC": 1}, mode="reuse", today=date(2026, 9, 25))
+        # 2027-01-14 01:00 in New York: the day there, not on this machine's clock
+        cache.store("ABC", {**INFO, "earningsTimestampStart": 1799906400, "earningsTimestampEnd": 1799906400,
+                            "isEarningsDateEstimate": False})
+        record = json.loads((self.root / "s" / "ABC.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["results_date"], {"start": "2027-01-14", "end": "2027-01-14", "estimate": False,
+                                                  "read": "2026-09-25"})
+        self.assertFalse([k for k in record["info"] if "arnings" in k])
+        for wrong in ({"earningsTimestampStart": 0}, {"earningsTimestampStart": None}, {"earningsTimestampStart": "soon"}, {"earningsTimestampStart": 1e30},
+                      {"earningsTimestampStart": True}, {"earningsTimestampStart": float("nan")}):
+            self.assertTrue(cache.store("NEW", {**INFO, **wrong}), wrong)
+            self.assertNotIn("results_date", json.loads((self.root / "s" / "NEW.json").read_text(encoding="utf-8")), wrong)
+
+    def test_a_held_company_yahoo_refuses_keeps_the_copy_it_would_have_used(self):
+        days = pd.date_range("2026-01-01", periods=260, freq="D")
+        frame = pd.DataFrame({c: [90.0] * 260 for c in ("Open", "High", "Low", "Close", "Volume")}, index=days)
+        for failure, status in ((RuntimeError("Too Many Requests"), "provider_error"),
+                                (us_equity_monitor.ProviderCallTimeout("get_info ABC"), "provider_timeout"),
+                                (None, None)):                          # refused, too slow, or answered with nothing
+            cache = self.cache()
+            before = (self.root / "s" / "ABC.json").read_text(encoding="utf-8")
+            cache.held = frozenset({"ABC"})
+            ticker = mock.Mock(fast_info={"lastPrice": 1.0}, news=[])
+            ticker.get_info.side_effect = failure
+            ticker.get_info.return_value = {}
+            with mock.patch.object(us_equity_monitor, "fetch_history_with_routing", return_value=(frame, "alpaca", [])), \
+                    mock.patch.object(us_equity_monitor.yf, "Ticker", return_value=ticker), \
+                    mock.patch.object(us_equity_monitor, "fetch_sec_recent_filings", return_value=[]):
+                snapshot = us_equity_monitor.fetch_snapshot("ABC", 30, 5, data_sources_cfg={}, info_cache=cache)
+            source = snapshot["source_base"]["fundamentals_source"]
+            self.assertEqual((source["source"], source["fetched_date_et"]), ("cached_info_price_scaled", "2026-09-25"))
+            self.assertEqual(source.get("status"), status)                                     # the refusal is still counted
+            self.assertEqual((self.root / "s" / "ABC.json").read_text(encoding="utf-8"), before)   # never stored as fresh
+
+    def test_an_answer_without_the_date_keeps_the_last_one_with_the_day_it_was_read(self):
+        for day in (date(2026, 9, 25), date(2026, 9, 26), date(2026, 9, 27)):
+            info = {**INFO, "earningsTimestampStart": 1799906400} if day.day == 25 else INFO
+            Stage1InfoCache(self.root / "s", self.filing_db, {"ABC": 1}, mode="reuse", today=day).store("ABC", info)
+        record = json.loads((self.root / "s" / "ABC.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["fetched_date_et"], record["results_date"]["start"], record["results_date"]["read"]),
+                         ("2026-09-27", "2027-01-14", "2026-09-25"))
+
+    def test_a_date_yahoo_does_not_label_counts_as_an_estimate(self):
+        cache = Stage1InfoCache(self.root / "s", self.filing_db, {"ABC": 1}, mode="reuse", today=date(2026, 9, 25))
+        cache.store("ABC", {**INFO, "earningsTimestampStart": 1799906400})
+        record = json.loads((self.root / "s" / "ABC.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["results_date"], {"start": "2027-01-14", "end": "2027-01-14", "estimate": True,
+                                                  "read": "2026-09-25"})
+
+    def test_a_held_company_is_asked_every_night(self):
+        cache = self.cache()
+        self.assertEqual(cache.decide("ABC", 90.0)[1]["source"], "cached_info_price_scaled")
+        cache.held = frozenset({"ABC"})
+        self.assertEqual(cache.decide("abc", 90.0)[1]["reason"], "held_position")
+        (self.root / "data").mkdir()
+        self.assertEqual(held_symbols(self.root), frozenset())
+        (self.root / "data" / "paper_positions.json").write_text('{"KGC": {}, "abc": {}}', encoding="utf-8")
+        self.assertEqual(held_symbols(self.root), frozenset({"KGC", "ABC"}))
+        (self.root / "data" / "paper_positions.json").write_text("[", encoding="utf-8")
+        self.assertEqual(held_symbols(self.root), frozenset())
 
     def test_no_carry_after_a_filing_or_without_identity(self):
         self.file("10-Q", "2026-09-26")

@@ -2589,3 +2589,62 @@ MBRX, NFE, REVB and SKIN are now right back to 2026-01-02 and wrong before it. A
   weekly refresh of the curve reads the store as it is.
 
 Tests: `tests/test_price_history_basis.py`.
+
+## 50. Results dates of companies whose own release does not date them (2026-12-27; prepared, waits for the owner's yes)
+
+**Why.** `support_bounce_swing` long and three shorts leave 3 sessions before the results window (F5, sections 4 and 5). For 23 of the 188
+positions open on 2026-12-27 there was no usable date, so they would have sat through results: 19 had a date more than 14 days past, 4 had none.
+Nearly all are foreign companies: they release results on a 6-K, which carries no items, so the estimate rests on the 20-F/40-F. "13 weeks
+after a 20-F" means nothing, and a date that has passed is not moved to the next year. In the whole market 808 of 5,140 companies had
+a date more than 14 days past.
+
+**The dates that looked usable were late too.** For 23 more positions the date rests on a report and not on a release. Compared with
+the next results date Yahoo gives: for 9 of them our window would open only after the results (AEM, AG, AGI, FSM, KGC, MNDY, OPRA, YMM, ZTO),
+typically because a 40-F follows the results by about five weeks.
+
+**Source.** The yfinance answer Babis already reads every night carries `earningsTimestampStart` and whether it is an estimate. For the 23
+positions it had a date for all 23, 5 of them confirmed (ABEV, ARM, ASML, AU, TSM). Of 22 other positions 15 agreed with our own date to the day; of
+the other seven, four are foreign (29-36 days apart) and three differ by 1, 2 and 7 days. The TSM date (2027-01-14) is the one on the company's own site. An estimate can move, so held companies are
+asked every night (about 160 more requests a night). When Yahoo refuses, a held company keeps the stored copy it would have used before, and
+the refusal stays in the run's count. How accurate Yahoo's estimates turn out to be was not measured: there is no history of them here.
+
+**Rule.**
+- `stage1_info_cache.py` keeps the date as `results_date` beside the stored fields; no score reads it. An answer that leaves it out keeps
+  the last one with the day it was read; after 10 days it no longer counts. Being asked every night, held companies also get fresher
+  fundamentals than the rest, so their scores can move a little earlier than before.
+- An estimate that has just passed counts as pending for up to 14 days, like the SEC's, but only while Yahoo still gave it on its day or
+  later, and unless a results release is known within the 7 days before it or later. Foreign releases are mostly unknown to us, so Yahoo moving
+  to its next date is what ends it; an answer read before the day says nothing and is dropped.
+- `results_calendar.py` writes `exit_date` only where the SEC's date is long past or missing, or rests on no release and its window opens
+  later than Yahoo's. **Yahoo's date never delays an exit** and never replaces a date from the company's own release.
+- `exit_date` decides the exit before results and the entry block of the same strategies, nothing else. `expected_date` stays the SEC's, so a
+  short's catalyst (`catalyst_timing`) opens for no new order.
+- A share class written with a dot (BRK.B) now finds its date, which the calendar keeps with a dash; for the exit and the entry block only.
+- Koulis now reads the calendar for shorts too. Before, a short could have been opened that the monitor would close at once.
+
+**Effect on the 188 positions** (simulated day by day with the stored dates; an independent recount gave the same for every one): 34 get an earlier or a first exit date, none a later one, none
+leaves on the first day, no position stays without a date. For 21 of the 34 the position's own horizon ends first, so 13 can really change:
+ASML 2027-01-19, ARM 01-26, TSEM 02-02, AEM 02-03, DRD, FSM and OGC 02-09, AU, BRC and GFI 02-10, OPRA and VTEX 02-17, SE 02-22. The TSM position
+ends on 2027-01-04, ten days before its results. New positions in these strategies are not opened inside the same window.
+
+**How well our own estimate works** (independent backtest without look-ahead, 2026-12-27): a position would have left before the results in
+91.6% of 26,923 releases of domestic companies (2024-12-27 to 2026-12), but in 2.5% of 404 foreign 6-K results (October to December 2026, one
+season, only companies whose 6-K our reader recognised).
+
+**Known limits.**
+- A date from the company's own release is kept even when Yahoo's is earlier. One held company has such a gap: PGY, ours 2027-02-08 (exit
+  01-29), Yahoo's estimate 2027-01-28; its February releases of 2025 and 2026 support ours.
+- The entry block fills up over about 7 nights: held companies the first night, about 1/7 of the rest each night.
+- 45 companies still have a false early date (13 weeks after a 20-F/40-F). It can only close or block too early, but it also counts as a short's
+  catalyst. Making it unknown would loosen exits, so it needs its own decision. No open position is affected.
+- `stage1_info_cache.py` now writes a field that can close a position, but the list of `release_manifest.json` stays as it is inside P2. Add it
+  after 2027-01-22. `results_calendar.py`, which judges the field, is in the list.
+- The accuracy of Yahoo's dates can be measured after a season: every run's archive keeps that night's calendar with `exit_date` and `exit_source`.
+
+**Release freeze.** `results_calendar.py` is in `release_manifest.json`. This is a bug fix (a date that cannot be right) and only a
+stricter limit: it can close earlier or not open, never the opposite. It goes in only with the owner's yes. Read the results of `support_bounce_swing`
+before and after the installation separately.
+
+**To go back:** revert the commit; the extra field in the stored answers is then ignored.
+
+Tests: `tests/test_results_calendar.py`, `tests/test_stage1_info_cache.py`.

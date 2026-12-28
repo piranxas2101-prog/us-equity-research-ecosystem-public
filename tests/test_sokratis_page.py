@@ -104,6 +104,10 @@ class WordsTest(unittest.TestCase):
         self.assertIn("8 πενθήμερα, χρειάζονται 10", text)
         self.assertIn("κράτηση 5 συνεδριών", text)
 
+    def test_a_results_lesson_says_whom_it_is_compared_with(self):
+        row = {"action": "avoid", "windows": 8, "mean_pct": -1.5, "beta_mean_pct": -1.2, "results_only": True}
+        self.assertIn("από τις άλλες που έβγαλαν αποτελέσματα την ίδια εβδομάδα", page._numbers(row))
+
     def test_shorts_are_never_listed_as_working(self):
         market = [{"strategy_side": "gap_fade short", "edge_vs_random_pct_points": 5.8, "horizon_days": 3,
                    "signals": 16651, "verdict": "works_in_state"},

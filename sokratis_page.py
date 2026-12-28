@@ -171,6 +171,8 @@ def _numbers(row: dict[str, Any]) -> str:
     if row.get("mean_pct") is None:
         return "άγνωστο ακόμα στις υποψήφιές του"
     text = COMPARED[row["action"]].format(gap=_gap(row["mean_pct"]))
+    if row.get("results_only"):
+        text += " που έβγαλαν αποτελέσματα την ίδια εβδομάδα"
     if row["action"] in ("avoid", "prefer", "one_slot"):
         text += " σε κράτηση 5 συνεδριών"
     text += (" (χωρίς την κίνηση της αγοράς: "
@@ -211,6 +213,9 @@ def _row(kind: str, lesson_id: str, text: str | None, suggestion: dict[str, Any]
                            "action": suggestion["action"] if suggestion else None,
                            **{k: record.get(k) for k in ("windows", "mean_pct", "beta_mean_pct")},
                            "periods": periods.get(lesson_id) or [], "sends_orders": None}
+    condition = (suggestion or {}).get("condition") or {}
+    row["results_only"] = (row["action"] in trader_advice.FOLLOWABLE and "results_this_week" in condition
+                           and len(condition) > 1)  # as ``ss.comparable``
     scope = (suggestion or {}).get("scope") or {}
     if no_orders is not None and scope.get("playbook") and scope.get("direction"):
         row["sends_orders"] = f"{scope['playbook']}:{scope['direction']}" not in no_orders

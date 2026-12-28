@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import giannis_review
+import sokratis_suggestions
 
 ROOT = Path(__file__).resolve().parent
 AGENTS = ("yankos", "periklis", "koulis", "miltos", "sokratis", "sectors")
@@ -121,15 +122,17 @@ def sokratis_review(evaluation: dict[str, Any] | None, *, history: list[dict[str
     e = evaluation or {}
     avoid, prefer = e.get("avoid"), e.get("prefer")
     critique = []
+
+    def said(action: str, cell: dict[str, Any]) -> str:
+        v = sokratis_suggestions.verdict(action, cell)
+        return {"right": "σωστή πρόταση", "wrong": "η πρόταση δεν βγαίνει σωστή"}.get(v) or sokratis_suggestions.VERDICT_GR[v]
+
     if avoid and avoid.get("mean_daily_difference_pct") is not None:
-        right = avoid["mean_daily_difference_pct"] < 0
         critique.append(f"Όσα είπα «απόφυγε» πήγαν {avoid['mean_daily_difference_pct']:+.2f} μονάδες τη μέρα έναντι των "
-                        f"υπολοίπων ({avoid.get('sessions')} συνεδρίες): "
-                        + ("σωστή πρόταση." if right else "η πρόταση δεν βγαίνει σωστή."))
+                        f"υπολοίπων της ίδιας στρατηγικής ({avoid.get('sessions')} συνεδρίες): {said('avoid', avoid)}.")
     if prefer and prefer.get("mean_daily_difference_pct") is not None:
-        right = prefer["mean_daily_difference_pct"] > 0
         critique.append(f"Όσα είπα «προτίμησε» πήγαν {prefer['mean_daily_difference_pct']:+.2f} μονάδες τη μέρα έναντι "
-                        f"των υπολοίπων: " + ("σωστή πρόταση." if right else "η πρόταση δεν βγαίνει σωστή."))
+                        f"των υπολοίπων της ίδιας στρατηγικής: {said('prefer', prefer)}.")
     for key, title in (("hold_week", "«κράτα μια εβδομάδα»"), ("close_same_day", "«κλείσε την ίδια μέρα»")):
         cell = e.get(key) or {}
         if cell.get("sessions"):

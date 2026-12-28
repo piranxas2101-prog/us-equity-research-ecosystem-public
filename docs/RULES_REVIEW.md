@@ -2669,3 +2669,37 @@ or order file changes, and nothing in `release_manifest.json`.
 
 Checked on a copy of the registry with a next-night snapshot: the old code opens 2 items, the new one none, and no symbol's category differs
 from today. TRLN and QUIT were decided before the fix, so they need one confirmation again after it is installed.
+
+## 52. Owner's decision, 2026-12-28: Sokratis's proposals are compared with their like
+
+(«Ναι, διόρθωσέ τη».) Jarvis's report said the "avoid" proposals came out reversed: the avoided candidates did +0.54 points a day better
+than the rest over 40 sessions, while the avoided watch ideas did -0.30 over 14. A read-only check on the data to 2026-12-18 found:
+
+- **Luck was not ruled out.** Over 5-session windows the difference was +0.52, and its 95% interval held zero. On the 14 sessions both groups
+  share, the candidates read -0.20.
+- **It compared strategies, not stocks.** Most avoided ideas belong to a strategy that was flagged whole that day.
+- **Results lessons were compared with companies that announced nothing.** Any long in a week with results did +0.91 better
+  (interval +0.22 to +1.61), whatever the results said. The traders' own test had the same flaw.
+
+**What changed.**
+
+1. **The traders' test** (`trader_advice.TEST` version 3, which replaces version 2 of section 38). An `avoid` / `prefer` lesson about a company's
+   results is compared only with ideas that also have `results_this_week = yes` (`sokratis_suggestions.comparable`). An idea whose results
+   week is unknown is in neither group. A lesson about having results at all still reads every idea. The short page reads the same figures
+   and says whom they compare.
+2. **Jarvis's figures and the weekend self-review.** Flagged and other ideas are compared inside the same trader, strategy, side and
+   results-week state (`fair_days`). The text says right or wrong only when the 95% interval over windows excludes zero and there are at
+   least 10 windows; otherwise "luck" or "little sample". It also says how many flagged ideas had one like them. The rehearsal's own
+   measurement (`trader_advice.evaluate`) uses the same comparison.
+
+**Decided after seeing data.** This change to a pre-registered test was made with the holds to 2026-12-18 in view. The minimum of 10 windows,
+the 0.5 margin, alpha 0.05, Holm and the beta condition are the same. Among the effects: Periklis's "prefer improving gross margin" goes from
++1.06 to -0.38, and his "avoid decelerating revenue" from -0.19 to -2.01, so the change also helps some lessons. Nothing is proven under
+either version for December. A stored judgement of an older version is made again on the next morning pass.
+
+**What it cannot say.** A lesson that flags a whole strategy has nothing to be compared with inside it. On this data 1,950 of 8,636 avoided
+candidates could be compared.
+
+No order, limit, score or lesson status changes, and no `release_manifest.json` file.
+
+Tests: `tests/test_trader_advice.py`, `tests/test_sokratis_suggestions.py`, `tests/test_sokratis_page.py`, `tests/test_agent_reviews.py`.

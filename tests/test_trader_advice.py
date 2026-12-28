@@ -141,6 +141,41 @@ class TrackRecordTests(unittest.TestCase):
         self.assertEqual(ta.track_record("periklis", [AVOID], unknown_exit, set(), before=before)["L1"]["windows"], 0)
 
 
+class ResultsWeekTests(unittest.TestCase):
+    """Owner 2026-12-28 («Ναι, διόρθωσέ τη»): a lesson about a company's results is compared only with the other
+    companies that also announced that week, not with those that announced nothing."""
+
+    LESSON = {**AVOID, "lesson_id": "R1", "condition": {"results_gross_margin": "worsening", "results_this_week": "yes"}}
+
+    @staticmethod
+    def week(n: int, bad: float, good: float, none: float) -> list[dict]:
+        out = []
+        for i, d in enumerate(days(n)):
+            for k, (week, margin, base) in enumerate((("yes", "worsening", bad), ("yes", "improving", good),
+                                                      ("no", "worsening", none), ("unknown", "improving", 50.0))):
+                out.append({**idea(d, "normal", base + i % 2, ticker=f"T{k}"),
+                            "categories": {"results_this_week": week, "results_gross_margin": margin}})
+        return out
+
+    def test_only_ideas_with_results_that_week_are_compared(self) -> None:
+        values, _ = ta.window_effects("periklis", self.LESSON, self.week(5, 1.0, 2.0, -3.0), set())
+        self.assertEqual(values, [-1.0])  # 1 against 2; not against the -3 without results or the unknown
+
+    def test_a_results_week_that_only_lifts_everyone_proves_nothing(self) -> None:
+        lesson = {**self.LESSON, "action": "prefer"}
+        rec = ta.track_record("periklis", [lesson], self.week(60, 3.0, 3.0, 0.0), set())["R1"]
+        self.assertEqual((rec["windows"], rec["mean_pct"], rec["proven"]), (12, 0.0, False))
+
+    def test_a_lesson_about_having_results_at_all_still_reads_everyone(self) -> None:
+        lesson = {**self.LESSON, "condition": {"results_this_week": "yes"}}
+        values, _ = ta.window_effects("periklis", lesson, self.week(5, 1.0, 3.0, 0.0), set())
+        self.assertEqual(values, [2.0])
+
+    def test_the_test_is_a_new_version_so_the_months_judgement_is_made_again(self) -> None:
+        self.assertEqual(ta.TEST["version"], 3)
+        self.assertEqual((ta.TEST["min_windows"], ta.TEST["margin_pct"], ta.TEST["alpha"]), (10, 0.5, 0.05))
+
+
 class DecideAndEvaluateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

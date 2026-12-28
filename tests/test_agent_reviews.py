@@ -83,6 +83,10 @@ class SokratisAndSectorTests(unittest.TestCase):
         text = " ".join(review["self_critique"])
         self.assertIn("«απόφυγε»", text)  # what he said to avoid did better: wrong
         self.assertIn("«προτίμησε»", text)
+        self.assertNotIn("σωστή πρόταση", text)  # no interval stored: not known whether luck explains it
+        lucky = {"avoid": {**SOKRATIS["avoid"], "windows": 9, "interval_95_pct": [-0.4, 1.4]}}
+        self.assertIn("δεν ξεχωρίζει από την τύχη",
+                      " ".join(ar.sokratis_review(lucky, history=[], today=date(2026, 12, 5))["self_critique"]))
         self.assertIsNone(ar.sokratis_review(None, history=[], today=date(2026, 12, 5))["avoid"])
 
     def test_sectors_read_their_coverage_and_the_kpi_lab(self):

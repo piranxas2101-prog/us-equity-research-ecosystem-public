@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import sokratis_suggestions
+
 SECTIONS = ("Τι περιμένει από σένα", "Νυχτερινό run", "Συνεδρία", "Τι πήγε στραβά", "Έλεγχοι", "Η εικόνα του οικοσυστήματος", "Τι έμαθα",
             "Τι άλλαξα μόνος μου (AUTO)", "Αποφάσεις σου που εφάρμοσα", "Προτάσεις που περιμένουν απόφαση")
 RESULTS_TITLE = "Αποτελέσματα εταιρειών"  # after the session; apart, because SECTIONS is read by position
@@ -203,11 +205,21 @@ def _sokratis_lines(section: dict[str, Any] | None) -> list[str]:
         if diff is None:
             lines.append(f"- Προτάσεις {word} του Sokratis: δεν έχουν μετρηθεί ακόμα.")
             continue
-        right = (diff < 0) if action == "avoid" else (diff > 0)
-        lines.append(f"- Όσα ο Sokratis θα έλεγε {word} πήγαν {diff:+.2f} μονάδες τη μέρα έναντι των υπολοίπων "
-                     f"({m.get('sessions')} συνεδρίες, {m.get('ideas')} ιδέες): "
-                     + (f"η πρόταση βγαίνει σωστή (πήγαν {good})." if right else "η πρόταση δεν βγαίνει σωστή ως τώρα."))
+        verdict = sokratis_suggestions.verdict(action, m)
+        lines.append(f"- Όσα ο Sokratis θα έλεγε {word} πήγαν {diff:+.2f} μονάδες τη μέρα έναντι των υπολοίπων της ίδιας στρατηγικής "
+                     f"({m.get('sessions')} συνεδρίες, {_compared(m)}): "
+                     + (f"η πρόταση βγαίνει σωστή (πήγαν {good})." if verdict == "right" else
+                        "η πρόταση δεν βγαίνει σωστή ως τώρα." if verdict == "wrong" else
+                        sokratis_suggestions.VERDICT_GR[verdict] + "."))
     return lines + _watch_lines(section.get("measured_watch"))
+
+
+def _compared(cell: dict[str, Any]) -> str:
+    """How many of the flagged ideas had one like them to be compared with (owner 2026-12-28): a proposal that flags a
+    whole strategy leaves nothing to compare inside it."""
+    if cell.get("ideas_compared") is None:
+        return f"{cell.get('ideas')} ιδέες"
+    return f"{cell['ideas_compared']} από {cell.get('ideas')} ιδέες είχαν όμοιες για σύγκριση"
 
 
 def _watch_lines(watch: dict[str, Any] | None) -> list[str]:
@@ -225,9 +237,10 @@ def _watch_lines(watch: dict[str, Any] | None) -> list[str]:
     for action, word, good in (("avoid", "«απόφυγε»", "χειρότερα"), ("prefer", "«προτίμησε»", "καλύτερα")):
         diff = (watch.get(action) or {}).get("mean_daily_difference_pct")
         if diff is not None:
-            right = (diff < 0) if action == "avoid" else (diff > 0)
+            verdict = sokratis_suggestions.verdict(action, watch[action])
             parts.append(f"{word} {diff:+.2f} μονάδες/μέρα σε {(watch.get(action) or {}).get('sessions')} συνεδρίες "
-                         + (f"(σωστή, πήγαν {good})" if right else "(όχι σωστή ως τώρα)"))
+                         + (f"(σωστή, πήγαν {good})" if verdict == "right" else "(όχι σωστή ως τώρα)"
+                            if verdict == "wrong" else f"({sokratis_suggestions.VERDICT_GR[verdict]})"))
     return [head + ("; " + "; ".join(parts) if parts else "; δεν έχουν μετρηθεί ακόμα (θέλουν 5 συνεδρίες)") + "."]
 
 

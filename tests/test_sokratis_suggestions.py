@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 import agent_learning_control_plane as learning
 import market_intel_db
@@ -259,7 +259,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual((result["watch"]["recorded"], result["watch"]["measured"]), (2, 2))
         md, _ = render({"day": "2026-11-30", "sections": {"sokratis": {"measured_watch": result["watch"]}}})
         self.assertIn("Ιδέες watch (χωριστά): καταγεγραμμένες 2 σε 1 συνεδρίες, μετρημένες 2", md)
-        self.assertIn("«απόφυγε» +3.00 μονάδες/μέρα σε 1 συνεδρίες (όχι σωστή ως τώρα)", md)
+        self.assertIn("«απόφυγε» +3.00 μονάδες/μέρα σε 1 συνεδρίες (άγνωστο ακόμα αν ξεχωρίζει από την τύχη)", md)
 
     def test_the_traders_rehearsal_reads_the_candidates_only(self) -> None:
         import trader_advice as ta
@@ -270,13 +270,71 @@ class RunTests(unittest.TestCase):
     def test_the_report_says_whether_the_proposals_were_right(self) -> None:
         section = {"today": {"session_date": "2026-12-01", "candidates": 250, "with_suggestions": 40,
                              "pending_on_later_data": 900},
-                   "measured": {"avoid": {"ideas": 10, "sessions": 5, "mean_daily_difference_pct": 0.7},
-                                "prefer": {"ideas": 10, "sessions": 5, "mean_daily_difference_pct": 0.4}}}
+                   "measured": {"avoid": {"ideas": 10, "sessions": 5, "mean_daily_difference_pct": 0.7,
+                                          "windows": 12, "interval_95_pct": [0.1, 1.3], "ideas_compared": 3},
+                                "prefer": {"ideas": 10, "sessions": 5, "mean_daily_difference_pct": 0.4,
+                                           "windows": 12, "interval_95_pct": [0.1, 0.7]}}}
         md, _ = render({"day": "2026-12-01", "sections": {"sokratis": section}})
         self.assertIn("Ο Sokratis προτείνει για τη συνεδρία 2026-12-01: 40 από 250", md)
         self.assertIn("«απόφυγε» πήγαν +0.70", md)
+        self.assertIn("3 από 10 ιδέες είχαν όμοιες για σύγκριση", md)
         self.assertIn("η πρόταση δεν βγαίνει σωστή ως τώρα", md)
         self.assertIn("η πρόταση βγαίνει σωστή (πήγαν καλύτερα)", md)
+
+
+class FairComparisonTests(unittest.TestCase):
+    """Owner 2026-12-28 («Ναι, διόρθωσέ τη»): the proposals are measured inside the same strategy, side and
+    results-week state, and a difference that luck explains is said so."""
+
+    AVOID = {"lesson_id": "A", "action": "avoid", "created": "2026-06-01", "text": "t", "scope": {"agent": "yankos"},
+             "condition": {"volatility": "high"}}
+
+    @staticmethod
+    def idea(day: str, playbook: str, vol: str, excess: float, results: str = "no") -> dict:
+        return {"record_id": f"{day}{playbook}{vol}{results}{excess}", "session_date": day, "agent": "yankos",
+                "playbook": playbook, "direction": "long", "excess_pct": excess,
+                "categories": {"volatility": vol, "results_this_week": results}}
+
+    def test_a_better_strategy_does_not_make_an_avoid_look_wrong(self) -> None:
+        day = "2026-07-01"
+        ideas = [self.idea(day, "good", "high", 9.0), self.idea(day, "good", "calm", 10.0),
+                 self.idea(day, "bad", "calm", -5.0)]
+        cell = ss.measure([self.AVOID], ideas, set())["avoid"]
+        self.assertEqual((cell["mean_daily_difference_pct"], cell["ideas"], cell["ideas_compared"]), (-1.0, 1, 1))
+
+    def test_results_weeks_are_compared_with_results_weeks(self) -> None:
+        day = "2026-07-01"
+        ideas = [self.idea(day, "p", "high", 3.0, "yes"), self.idea(day, "p", "calm", 4.0, "yes"),
+                 self.idea(day, "p", "calm", 0.0, "no")]
+        self.assertEqual(ss.measure([self.AVOID], ideas, set())["avoid"]["mean_daily_difference_pct"], -1.0)
+
+    def test_a_flagged_idea_with_nothing_like_it_is_counted_as_not_compared(self) -> None:
+        cell = ss.measure([self.AVOID], [self.idea("2026-07-01", "p", "high", 3.0),
+                                         self.idea("2026-07-01", "q", "calm", 0.0)], set())["avoid"]
+        self.assertEqual((cell["ideas"], cell["ideas_compared"], cell["sessions"], cell["mean_daily_difference_pct"]),
+                         (1, 0, 0, None))
+
+    def test_the_interval_is_over_windows_not_sessions(self) -> None:
+        ideas = []
+        for n in range(20):  # four windows: -1, -2, -1, -2, the same inside each
+            day = (date(2026, 7, 1) + timedelta(days=n)).isoformat()
+            ideas += [self.idea(day, "p", "high", -1.0 - (n // 5) % 2), self.idea(day, "p", "calm", 0.0)]
+        cell = ss.measure([self.AVOID], ideas, set())["avoid"]
+        self.assertEqual((cell["sessions"], cell["windows"]), (20, 4))
+        low, high = cell["interval_95_pct"]
+        self.assertAlmostEqual((low + high) / 2, -1.5)
+        self.assertAlmostEqual(high - low, 2 * 3.18245 * 0.57735 / 2, places=2)
+
+    def test_the_verdict(self) -> None:
+        def v(action: str, mean: float | None, interval: list | None, windows: int = 12) -> str:
+            return ss.verdict(action, {"mean_daily_difference_pct": mean, "interval_95_pct": interval,
+                                       "windows": windows})
+        self.assertEqual(v("avoid", 0.5, [-0.3, 1.4]), "luck")
+        self.assertEqual(v("avoid", 0.5, [0.1, 0.9]), "wrong")
+        self.assertEqual(v("avoid", -0.5, [-0.9, -0.1]), "right")
+        self.assertEqual(v("prefer", 0.5, [0.1, 0.9]), "right")
+        self.assertEqual(v("prefer", 0.5, [0.1, 0.9], windows=4), "small_sample")
+        self.assertEqual(v("prefer", 0.5, None), "unknown")
 
 
 class HoldRuleTests(unittest.TestCase):

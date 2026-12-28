@@ -472,20 +472,81 @@ def load_ideas(db: Path, root: Path | None = None) -> list[dict[str, Any]]:
     return out
 
 
-def _daily(flagged: list[dict[str, Any]], rest: list[dict[str, Any]]) -> dict[str, Any]:
-    by: dict[str, tuple[list[float], list[float]]] = {}
-    for idea in flagged:
-        by.setdefault(idea["session_date"], ([], []))[0].append(idea["excess_pct"])
-    for idea in rest:
-        by.setdefault(idea["session_date"], ([], []))[1].append(idea["excess_pct"])
-    diffs = [statistics.fmean(a) - statistics.fmean(b) for a, b in by.values() if a and b]
-    return {"ideas": len(flagged), "sessions": len(diffs),
+def comparable(idea: dict[str, Any], suggestion: dict[str, Any]) -> bool:
+    """Whether the idea may stand on either side of an ``avoid`` / ``prefer`` comparison (owner 2026-12-28, RULES_REVIEW
+    section 52). A lesson about a company's results ("weak results this week") is compared only with the companies that
+    also announced that week: a week with results moves a stock by itself, whatever the results said. A lesson about
+    having results at all has no other condition and still reads every idea."""
+    wanted = suggestion["condition"].get("results_this_week")
+    if wanted is None or len(suggestion["condition"]) == 1:
+        return True
+    return _value(idea, "results_this_week") == str(wanted)
+
+
+def fair_days(flagged: list[dict[str, Any]], rest: list[dict[str, Any]]) -> tuple[dict[str, float], int]:
+    """({session: flagged minus rest}, how many flagged ideas had something to be compared with). Compared only inside
+    the same trader, strategy, side and results-week state (owner 2026-12-28): against everything else, the difference
+    was mostly one strategy against another. A session's figure weighs each group by a*b/(a+b)."""
+    groups: dict[tuple[Any, ...], tuple[list[float], list[float]]] = {}
+    for side, ideas in enumerate((flagged, rest)):
+        for idea in ideas:
+            key = (idea["session_date"], idea.get("agent"), idea.get("playbook"), idea.get("direction"),
+                   _value(idea, "results_this_week"))
+            groups.setdefault(key, ([], []))[side].append(idea["excess_pct"])
+    days: dict[str, list[tuple[float, float]]] = {}
+    compared = 0
+    for key, (a, b) in groups.items():
+        if a and b:
+            compared += len(a)
+            days.setdefault(key[0], []).append((statistics.fmean(a) - statistics.fmean(b), len(a) * len(b) / (len(a) + len(b))))
+    return {day: sum(d * w for d, w in parts) / sum(w for _, w in parts) for day, parts in sorted(days.items())}, compared
+
+
+def _daily(flagged: list[dict[str, Any]], rest: list[dict[str, Any]], windows: dict[str, int]) -> dict[str, Any]:
+    days, compared = fair_days(flagged, rest)
+    diffs = list(days.values())
+    by_window: dict[int, list[float]] = {}
+    for day, diff in days.items():
+        by_window.setdefault(windows[day], []).append(diff)
+    means = [statistics.fmean(v) for v in by_window.values()]
+    interval = None
+    if len(means) >= 3 and (sd := statistics.stdev(means)) > 0:
+        from scipy import stats
+
+        half = float(stats.t.ppf(0.975, len(means) - 1)) * sd / len(means) ** 0.5
+        interval = [round(statistics.fmean(means) - half, 3), round(statistics.fmean(means) + half, 3)]
+    return {"ideas": len(flagged), "ideas_compared": compared, "sessions": len(diffs),
             "mean_daily_difference_pct": round(statistics.fmean(diffs), 3) if diffs else None,
-            "sessions_below_rest": sum(1 for d in diffs if d < 0)}
+            "sessions_below_rest": sum(1 for d in diffs if d < 0),
+            # consecutive 5-session holds overlap, so luck is judged on 5-session windows, not on sessions
+            "windows": len(means), "interval_95_pct": interval}
+
+
+VERDICT_GR = {"luck": "δεν ξεχωρίζει από την τύχη", "small_sample": "λίγο δείγμα ακόμα",
+              "unknown": "άγνωστο ακόμα αν ξεχωρίζει από την τύχη"}
+
+
+def verdict(action: str, cell: dict[str, Any]) -> str:
+    """What a measured ``avoid`` / ``prefer`` cell may be called: "luck" while its 95% interval holds zero,
+    "small_sample" under the traders' test's own minimum of windows, else "right" or "wrong"; "unknown" without an
+    interval."""
+    import trader_advice
+
+    interval = cell.get("interval_95_pct")
+    if cell.get("mean_daily_difference_pct") is None or not interval:
+        return "unknown"
+    if interval[0] <= 0 <= interval[1]:
+        return "luck"
+    if (cell.get("windows") or 0) < trader_advice.TEST["min_windows"]:
+        return "small_sample"
+    return "right" if (interval[0] > 0) == (action == "prefer") else "wrong"
 
 
 def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swing: set[str]) -> dict[str, Any]:
-    """The suggestions measured on these ideas (out of sample, one observation per session)."""
+    """The suggestions measured on these ideas (out of sample, one observation per session, ``fair_days``)."""
+    import trader_advice
+
+    windows = trader_advice.windows_of(ideas)
     flags: dict[str, set[str]] = {"avoid": set(), "prefer": set()}
     hold_gains: dict[str, list[tuple[str, float]]] = {"hold_week": [], "close_same_day": []}
     unknown = 0
@@ -513,7 +574,7 @@ def measure(suggestions: list[dict[str, Any]], ideas: list[dict[str, Any]], swin
     for action in ("avoid", "prefer"):
         flagged = [i for i in ideas if i["record_id"] in flags[action]]
         rest = [i for i in ideas if i["record_id"] not in flags[action]]
-        result[action] = _daily(flagged, rest)
+        result[action] = _daily(flagged, rest, windows)
     for action, pairs in hold_gains.items():
         by: dict[str, list[float]] = {}
         for day, gain in pairs:
@@ -538,7 +599,8 @@ def evaluate(root: Path) -> dict[str, Any]:
     swing = swing_longs(root)
     result: dict[str, Any] = {"schema": "ecosystem.sokratis_suggestions_eval.v1",
                               "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                              "measure": "excess over SPY of a fixed 5-session hold, one observation per session",
+                              "measure": "excess over SPY of a fixed 5-session hold, one observation per session; avoid / prefer "
+                                         "inside the same trader, strategy, side and results-week state",
                               **measure(suggestions, load_ideas(root / "data" / "paper_learning.db", root), swing)}
     try:
         sokratis_watch.fill(root)

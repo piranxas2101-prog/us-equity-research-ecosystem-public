@@ -48,9 +48,12 @@ LIVE_FROM = date(2026, 12, 21)
 #   measured but never followed. Since 2026-12-13 (owner: «να γίνουν κι αυτά») each is measured as following it would
 #   act: a week hold against the hold it replaces (``ss.versus``: the same day, or the month for week_vs_month; never
 #   the same day for a swing long), one slot as the ideas after the strategy's first that day against the first.
-TEST = {"version": 2, "min_windows": 10, "window_sessions": 5, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm",
+# - Compared with its like (owner 2026-12-28, «Ναι, διόρθωσέ τη», RULES_REVIEW section 52; version 3): a lesson about a
+#   company's results is compared only with companies that also announced that week (``ss.comparable``). Decided after
+#   seeing the data to 2026-12-18; the sample, margin and correction did not change.
+TEST = {"version": 3, "min_windows": 10, "window_sessions": 5, "margin_pct": 0.5, "alpha": 0.05, "correction": "holm",
         "unit": "ticker within a 5-session window", "judged": "monthly, on holds ended before the 1st",
-        "followable": ["avoid", "prefer"]}
+        "results_lessons": "against ideas of a results week only", "followable": ["avoid", "prefer"]}
 FOLLOWABLE = frozenset(TEST["followable"])
 # Second condition (owner 2026-12-10, docs/HIGH_52W_BREAKOUT_REVIEW_2026-12.md section 5B): the same test passed again
 # on the beta-adjusted yardstick (stock minus beta x SPY, ``beta_excess_pct``), with its own Holm. Against SPY alone a
@@ -131,6 +134,8 @@ def window_effects(trader: str, suggestion: dict[str, Any], ideas: list[dict[str
                 by.setdefault(key, ([], []))[0].append((ticker, gain))
                 sessions.add(idea["session_date"])
             continue
+        if not ss.comparable(idea, suggestion):
+            continue  # a results lesson: a company without results that week is no comparison
         by.setdefault(key, ([], []))[0 if state == "met" else 1].append((ticker, idea[field]))
         sessions.add(idea["session_date"])
     if action == "one_slot":
@@ -341,14 +346,15 @@ def evaluate(root: Path) -> dict[str, Any]:
     accepted *before* that session (stored by ``decide``) are applied to that day's ideas with everything known at the
     entry (pre-market gap, results...), as the live wiring will: the ideas he would have skipped against the ones he
     would have kept, the ones he would have ranked higher against the rest, and the hold he would have planned
-    against the other - one observation per session."""
+    against the other - one observation per session. Skipped and ranked ideas are compared with their like
+    (``ss.fair_days``)."""
     suggestions = {s["lesson_id"]: s for s in ss.load_suggestions(root / "data" / "market_intel.db")[0]}
     ideas = ss.load_ideas(root / "data" / "paper_learning.db", root)
     swing = ss.swing_longs(root)
     by_day: dict[str, list[dict[str, Any]]] = {}
     for idea in ideas:
         by_day.setdefault(idea["session_date"], []).append(idea)
-    out: dict[str, Any] = {t: {"avoid": {}, "prefer": {}, "hold": []} for t in ss.TRADERS}
+    out: dict[str, Any] = {t: {"avoid": ([], []), "prefer": ([], []), "hold": []} for t in ss.TRADERS}
     days_seen = 0
     for path in sorted((root / OUT).glob("decisions_2*.json")):
         try:
@@ -369,7 +375,7 @@ def evaluate(root: Path) -> dict[str, Any]:
                 hit = {s["action"] for s in accepted
                        if ss.in_scope(idea, s, swing) and ss.condition_state(idea, s) == "met"}
                 for action in ("avoid", "prefer"):
-                    out[trader][action].setdefault(day, ([], []))[0 if action in hit else 1].append(idea["excess_pct"])
+                    out[trader][action][0 if action in hit else 1].append(idea)
                 held = next((s for s in sorted(accepted, key=lambda s: s["action"] != "hold_week")
                              if s["action"] in ("hold_week", "close_same_day")
                              and ss.in_scope(idea, s, swing) and ss.condition_state(idea, s) == "met"), None)
@@ -380,7 +386,7 @@ def evaluate(root: Path) -> dict[str, Any]:
     for trader, parts in out.items():
         row: dict[str, Any] = {}
         for action in ("avoid", "prefer"):
-            diffs = [statistics.fmean(a) - statistics.fmean(b) for a, b in parts[action].values() if a and b]
+            diffs = list(ss.fair_days(*parts[action])[0].values())
             row[action] = {"sessions": len(diffs),
                            "acted_minus_rest_pct": round(statistics.fmean(diffs), 3) if diffs else None}
         hold: dict[str, list[float]] = {}

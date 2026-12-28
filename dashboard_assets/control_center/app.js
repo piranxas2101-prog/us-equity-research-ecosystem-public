@@ -201,7 +201,8 @@ function ownerZone(d) {
   const review = d.review || { open: 0, lanes: {} }, lanes = review.lanes || {};
   const proposals = find("proposals"), labs = find("labs"), models = find("models");
   const restart = d.owner && d.owner.restart && d.owner.restart.text;  // the weekly restart, a reminder (owner 2026-12-07)
-  const kinds = groups.filter((g) => g.count > 0).length;
+  const desks = (d.pending && d.pending.waiting) || 0;  // the desks' questions (owner 2026-12-28)
+  const kinds = groups.filter((g) => g.count > 0).length + (desks ? 1 : 0);
   const checks = (d.jarvis && d.jarvis.checks) || [];
   const waitingChecks = checks.filter((c) => c.state === "waiting").length;
   const readyChecks = checks.filter((c) => c.state && c.state !== "waiting");
@@ -227,6 +228,7 @@ function ownerZone(d) {
         <div class="card ${proposals.count ? "waiting" : "quiet"}"><h2>Προτάσεις Jarvis</h2>
           <p class="${proposals.count ? "" : "muted"}">${proposals.count ? `${fmt(proposals.count, 0)} περιμένουν Ναι / Όχι / Αργότερα` : "Καμία δεν περιμένει απόφαση."}</p>
           <div class="small muted">Τελευταίο πέρασμα: ${d.jarvis && d.jarvis.finished_at ? `${d.jarvis.kind === "after-session" ? "μετά τη συνεδρία" : "μετά το nightly"}, ${when(d.jarvis.finished_at)}` : "άγνωστο"} · <a class="more" href="#/jarvis">σελίδα Jarvis</a></div></div>
+        ${desks ? `<div class="card waiting"><h2>Εκκρεμότητες</h2><p>${fmt(desks, 0)} ${desks === 1 ? "περιμένει" : "περιμένουν"} την απάντησή σου</p><a class="more" href="#/pending">Άνοιγμα</a></div>` : ""}
         ${restart ? `<div class="card waiting"><h2>Επανεκκίνηση</h2><p>${esc(restart)}</p></div>` : ""}
         ${labs.count ? `<div class="card waiting"><h2>Εργαστήρια</h2><p>${labs.items.map(esc).join("<br>")}</p><div class="small muted">${esc(labs.where || "")}</div></div>` : ""}
         ${models.count ? `<div class="card waiting"><h2>Μοντέλα για προαγωγή</h2><p>${fmt(models.count, 0)} αξίζουν μια ματιά</p><div class="small muted">${esc(models.where || "")}</div></div>` : ""}
@@ -714,11 +716,43 @@ async function pageReview(lane) {
   render();
 }
 
+// ------------------------------------------------------------ Εκκρεμότητες
+// What each agent's desk has open (owner 2026-12-28), from data/pending_board. Read-only: he answers in the conversation.
+const PENDING_KINDS = [["yes", "Περιμένουν την απάντησή σου"], ["date", "Επόμενες ημερομηνίες"], ["doing", "Είπες ναι, ετοιμάζονται"],
+  ["later", "Για αργότερα"], ["open", "Ανοιχτά, χωρίς να χρειάζεται κάτι από εσένα"], ["next", "Τι προτείνουν μετά"]];
+async function pagePending() {
+  const d = await api("/api/pending");
+  setActive("pending");
+  const pick = d.desks.some((k) => k.key === state.pendingDesk) ? state.pendingDesk : "";
+  const desks = d.desks.filter((k) => !pick || k.key === pick);
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const talk = (k) => /^local_[0-9a-f-]{36}$/.test(k.session || "") ? `<a class="more" href="claude://claude.ai/epitaxy/${k.session}">Άνοιγμα συνομιλίας</a>` : "";
+  const zone = ([kind, label]) => {
+    const rows = desks.flatMap((k) => k.items.filter((i) => i.kind === kind).map((i) => ({ ...i, desk: k })));
+    if (kind === "date") rows.sort((a, b) => (a.day || "9999").localeCompare(b.day || "9999"));
+    if (!rows.length && kind !== "yes") return "";
+    return `<section class="zone"><div class="zone-head"><h2>${label}</h2><span class="zone-note ${kind === "yes" && rows.length ? "wait" : ""}">${rows.length || ""}</span></div>
+      <div class="card ${kind === "yes" && rows.length ? "waiting" : "quiet"}">${rows.map((i) => `<div class="pending-row">
+        <div class="pending-who">${i.when ? `<b>${esc(i.when)}</b>` : ""}<span>${esc(i.desk.label)}</span>${kind === "date" && i.day && i.day < today ? pill("πέρασε", "warn") : ""}</div>
+        <div><b>${esc(i.title)}</b>${i.note ? `<div class="muted">${esc(i.note)}</div>` : ""}</div>
+        <div>${kind === "yes" ? talk(i.desk) : ""}</div></div>`).join("") || `<p class="muted">Τίποτα στις λίστες που έχουν γραφτεί.</p>`}</div></section>`;
+  };
+  const stamp = (k) => k.state === "ok" ? when(k.updated_at) : k.state === "missing" ? "δεν έχει γράψει λίστα" : "η λίστα δεν διαβάζεται";
+  app.innerHTML = `<h1>Εκκρεμότητες</h1><p class="muted">Τι έχει ανοιχτό ο ορχηστρωτής κάθε agent. Απαντάς στη συνομιλία του, όχι εδώ.</p>
+    <div class="actions pending-filter" role="group" aria-label="Φίλτρο ανά agent">${[{ key: "", label: "Όλα" }, ...d.desks].map((k) => `<button data-desk="${esc(k.key)}" aria-pressed="${k.key === pick}" class="${k.key === pick ? "primary" : ""}">${esc(k.label)}</button>`).join("")}</div>
+    ${PENDING_KINDS.map(zone).join("")}
+    <section class="zone"><div class="zone-head"><h2>Πότε γράφτηκε κάθε λίστα</h2></div><div class="card quiet">${desks.map((k) => `<div class="lane-row"><span class="label">${esc(k.label)}</span>
+      <span class="${k.state === "ok" ? "muted" : "pending-gap"}">${stamp(k)}</span>${talk(k)}</div>`).join("")}</div></section>`;
+  app.querySelectorAll("button[data-desk]").forEach((b) => b.addEventListener("click", async () => {
+    state.pendingDesk = b.dataset.desk; await pagePending(); app.querySelector(`button[data-desk="${b.dataset.desk}"]`)?.focus();
+  }));
+}
+
 // ------------------------------------------------------------ router
 // The strip at the top of every page (owner 2026-11-18): the nightly, today's session, Ollama; and the menu's counts.
-const health = { proposals: 0, review: 0 };
+const health = { proposals: 0, review: 0, pending: 0 };
 function updateTodayBadge() {
-  const kinds = (health.review > 0 ? 1 : 0) + (health.proposals > 0 ? 1 : 0);
+  const kinds = (health.review > 0 ? 1 : 0) + (health.proposals > 0 ? 1 : 0) + (health.pending > 0 ? 1 : 0);
   const b = document.getElementById("today-badge");
   b.textContent = kinds || ""; b.classList.toggle("hidden", !kinds);
   b.title = kinds ? `${kinds} ${kinds === 1 ? "είδος απόφασης περιμένει" : "είδη αποφάσεων περιμένουν"}` : "";
@@ -746,6 +780,9 @@ async function refreshHealth() {
     health.review = h.review_open || 0;
     const b = document.getElementById("review-badge");
     b.textContent = h.review_open ? fmt(h.review_open, 0) : ""; b.classList.toggle("hidden", !h.review_open);
+    health.pending = h.pending_waiting || 0;
+    const w = document.getElementById("pending-badge");
+    w.textContent = health.pending || ""; w.classList.toggle("hidden", !health.pending);
     updateTodayBadge();
   } catch (e) { /* the page still works without the strip */ }
 }
@@ -1029,6 +1066,7 @@ async function route() {
     else if (page === "sectors") await pageSectors(arg);
     else if (page === "agents") await pageAgents();
     else if (page === "review") await pageReview(arg);
+    else if (page === "pending") await pagePending();
     else if (page === "reports") await pageReports(arg);
     else if (page === "trading") await pageTrading(arg);
     else if (page === "jarvis") await pageJarvis(arg);

@@ -53,6 +53,21 @@ sign-in, say so in one line and go on without it.
 - **Another agent's work** goes to that agent's desk: tell the owner and link it, don't do it here.
 - **The owner decides**: collect the open questions and ask them together, in Greek and in plain words.
 
+## Your list on the Control Center
+
+The page "Εκκρεμότητες" shows every desk's open items from `data/pending_board/<desk>.json` in the main checkout. Before
+ending a turn that opened, answered or finished an item, rewrite your own list, and only yours:
+
+`.\.venv-next\Scripts\python.exe pending_board.py write <desk> <file.json>` (from a worktree, use the main checkout's Python; the
+main checkout's data folder is found by itself; `show` prints all lists)
+
+`{"session": "local_...", "items": [{"kind": "yes", "title": "...", "note": "...", "when": "22/1", "day": "2027-01-22"}]}`
+
+Kinds: `yes` waits for the owner's answer now, `doing` he said yes and it is being prepared, `date` something comes on a day
+(`when` is required, `day` sorts it), `later` a decision put off, `open` runs without him, `next` your proposal. Greek, plain
+words, one thing per item. The list replaces the old one, so take out what is finished. A list is a note for the owner:
+it approves nothing, and his yes is given in the conversation.
+
 ## Limits a desk never crosses
 
 - It starts no research run, launcher, daemon or scheduled task, and nothing that talks to Alpaca,

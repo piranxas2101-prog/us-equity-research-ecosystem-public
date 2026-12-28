@@ -688,6 +688,12 @@ class Views:
                 "chat": chat, "owner": owner,
                 "results_md": results.read_text(encoding="utf-8") if results.is_file() else None}
 
+    def pending(self) -> dict[str, Any]:
+        """What each agent's desk has open (owner 2026-12-28). Read-only: the answers go to the desk's conversation."""
+        import pending_board
+
+        return pending_board.read(self.root)
+
     def health(self, today: date | None = None) -> dict[str, Any]:
         """The strip at the top of every page (owner 2026-11-18): the nightly run, today's session files, Ollama and
         what waits for the owner. Light and read-only: file stamps, the run state and one local Ollama probe."""
@@ -714,7 +720,8 @@ class Views:
                             "last_write": datetime.fromtimestamp(last).astimezone().isoformat() if last else None,
                             "fresh": bool(last and time.time() - last <= LIVE_FRESH_SECONDS
                                           and any(key not in ("preopen", "koulis") for key, _m in written_today))},
-                "ollama": self._ollama_probe(), "review_open": self._review_open_count()}
+                "ollama": self._ollama_probe(), "review_open": self._review_open_count(),
+                "pending_waiting": self.pending()["waiting"]}
 
     def today(self, today: date | None = None) -> dict[str, Any]:
         """The home page (owner 2026-11-18): what waits for the owner, how the paper sessions went, what runs.
@@ -772,6 +779,7 @@ class Views:
         status.pop("runs", None)
         return {"generated_at": now(), "status": status,
                 "owner": jarvis_owner.pending(self.root), "review": self.review_lanes(),
+                "pending": {"waiting": self.pending()["waiting"]},
                 "jarvis": {"day": jarvis_pass.get("day"), "kind": jarvis_pass.get("kind"),
                            "finished_at": jarvis_pass.get("finished_at"), "problems": jarvis_pass.get("problems"),
                            "problem_lines": jarvis_pass.get("problem_lines") or [], "checks": checks},
@@ -941,6 +949,7 @@ def make_handler(views: Views, actions: Actions, token: str, port: int, assets: 
         "/api/trading": lambda q: views.trading(q.get("session")),
         "/api/trading/live": lambda q: views.trading_live(),
         "/api/jarvis": lambda q: views.jarvis(q.get("day")),
+        "/api/pending": lambda q: views.pending(),
     }
     post_routes = {
         "/api/actions/review-decision": actions.review_decision,

@@ -255,3 +255,13 @@ figure.card, figure { margin: 0; }  /* the browser's default figure margins sque
 details.reading > summary { cursor: pointer; color: var(--link); font-size: 13px; margin-top: 10px; }
 details.reading p { line-height: 1.6; }
 .row-wrap { align-items: flex-start; }  /* a short card keeps its own height instead of stretching next to a tall column */
+
+/* Εκκρεμότητες (owner 2026-12-28) */
+.pending-filter { margin: 14px 0 22px; }
+.pending-row { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 4px 18px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pending-row:first-child { border-top: 0; }
+.pending-row .muted { max-width: 80ch; margin-top: 2px; }
+.pending-who { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pending-who span:not(.pill) { color: var(--muted); font-size: 13px; }
+.pending-gap { color: var(--wait); }
+@media (max-width: 800px) { .pending-row { grid-template-columns: minmax(0, 1fr); } }

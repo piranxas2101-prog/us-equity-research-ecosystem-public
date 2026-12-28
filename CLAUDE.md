@@ -30,6 +30,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe filing_llm_extractor.py run --limit 5         # local-Ollama evidence pilot on cached 10-Ks (model in filing_llm_extraction_config.json)
 .\.venv-next\Scripts\python.exe filing_llm_extractor.py review                # review CSV/MD under output/
 .\start_control_center.ps1                                                    # Κέντρο Ελέγχου at http://127.0.0.1:8770 (localhost only)
+.\.venv-next\Scripts\python.exe pending_board.py show|write <desk> <file.json>  # each desk's open items (data/pending_board), shown on the Control Center page Εκκρεμότητες (owner 2026-12-28)
 .\start_full_research_with_notify.ps1                                         # research-only full run in background, notifies on end or failure
 .\.venv-next\Scripts\python.exe -m research_registry.classification_reassessment [--apply]  # multi-source classification reassessment
 .\.venv-next\Scripts\python.exe -m research_registry.sec_evidence_refresh plan|run|preview  # SEC code, type and filing list for companies without a record (at most 200 requests; `run` feeds the next nightly reassessment: ask first; nightly switch `universe.sec_evidence_refresh`, on since 2026-12-28)

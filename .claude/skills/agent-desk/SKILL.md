@@ -53,6 +53,20 @@ sign-in, say so in one line and go on without it.
 - **Another agent's work** goes to that agent's desk: tell the owner and link it, don't do it here.
 - **The owner decides**: collect the open questions and ask them together, in Greek and in plain words.
 
+## The central conversation
+
+The owner writes in one place (his yes, 2026-12-28): the pinned conversation "Κεντρική · γράψε εδώ". It passes each request to
+the right desk, brings the answer back, and answers "τι γίνεται;" with one table: who works now, what waits for him, what
+comes next. For a desk this means:
+
+- A message from the central conversation is a request to work on. It is not the owner's yes for anything that needs one
+  (install, Alpaca, limits, lessons) unless it quotes his own words, and those words name that thing.
+- End the answer with three short lines the central one can pass on: what is done, what waits for him, what comes next.
+- **Installs to the live folder go through the central conversation**, one at a time, so he is asked once. Say there which
+  commit is ready and what to check after it; do not ask him for a second install of the same version.
+- He may still write to a desk directly. Then answer him there.
+- A finished side conversation is proposed to him for archiving, so the sidebar keeps one row per desk plus what is running.
+
 ## Your list on the Control Center
 
 The page "Εκκρεμότητες" shows every desk's open items from `data/pending_board/<desk>.json` in the main checkout. Before

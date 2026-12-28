@@ -1903,11 +1903,11 @@ what happens to an intent without a plan. Jarvis reminder: `thymios_koulis_after
 
 Tests: `tests/test_thymios_order_intent.py`, `tests/test_paper_session_report.py`.
 
-## 45. Proposal, 2026-12-22: SEC records for new listings, and a second official SPAC and fund signal (waits for the owner)
+## 45. Proposal, 2026-12-22: SEC records for new listings, and a second official SPAC and fund signal (nightly since 2026-12-28)
 
 **Problem.** The SEC catalogue was read once, on 2026-09-16. On 2026-12-22, of 5,216 company listings, 116 distinct companies had no record under their ticker, and 7 tickers had a record of another company. They get no SEC vote on the classification desk.
 
-**Refresh.** `research_registry/sec_evidence_refresh.py`: one request per company, open desk items first, at most 200 a run, no retries, stop after three network failures in a row or at the first rate limit. It writes evidence only; the nightly reassessment then applies what its rules allow. Nightly switch `universe.sec_evidence_refresh.enabled`, off. Records that are only old are read when `--stale-days` is given: about 5,000 companies, so not during P2.
+**Refresh.** `research_registry/sec_evidence_refresh.py`: one request per company, open desk items first, at most 200 a run, no retries, stop after three network failures in a row or at the first rate limit. It writes evidence only; the nightly reassessment then applies what its rules allow. Nightly switch `universe.sec_evidence_refresh.enabled`, on since 2026-12-28 (below). Records that are only old are read when `--stale-days` is given: about 5,000 companies, so not during P2.
 
 **Rules added to `instrument_decision`.** All use the filing list in the same SEC answer. "Open shell" means: the list was read at most 30 days ago and is complete, it has an S-1 and a 424B4, no 8-K with item 2.01 or 5.06 (merger closed), and no 6-K, 20-F or 40-F (foreign filers report no 8-K items, so a closed merger would not show). Anything else stays unknown.
 - Code 6770 without a SPAC word in the name, plus open shell: SPAC (FFM, RACV, XIII).
@@ -1917,6 +1917,10 @@ Tests: `tests/test_thymios_order_intent.py`, `tests/test_paper_session_report.py
 **Lookup.** A share class is also looked up with the SEC's spelling (BF.B is BF-B there).
 
 **Checked 2026-12-22, nothing applied.** With the 154 records read into a temporary folder: 22 of 31 open items close (20 SPACs, 1 fund, SGRX keeps its class), 3 approved ones open for review (OIG, QUIT, TRLN), no other listing changes. "Open shell" was false for all 13 former SPACs found that have merged, and true for 24 of 25 active SPACs drawn at random; the other stays unknown. Thirteen is a small sample.
+
+**Turned on, 2026-12-28 (owner: «Ναι, άναψέ τη»).** The one manual read he had approved ran on 2026-12-26 (148 of 148 answered) and the
+nightly of 12-27 applied it as in the dry run: 20 SPACs and 1 fund. A plan on 2026-12-28 needs 2 companies (FMND, SYY). Same limits as
+above; records that are only old are still not read. It can change a category, no score rule, limit or order file. To turn it off: `enabled: false`.
 
 Tests: `tests/test_sec_evidence_refresh.py`, `tests/test_prepare_full_research_universe.py`.
 

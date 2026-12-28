@@ -53,9 +53,14 @@ class SecEvidenceSwitchTests(unittest.TestCase):
             (root / "scanner_config.json").write_text(json.dumps({"universe": settings}), encoding="utf-8")
             return prepare_module.refresh_sec_evidence(root), refresh
 
-    def test_off_in_the_project_config_and_when_missing(self) -> None:
+    def test_on_in_the_project_config_with_its_limit(self) -> None:
+        """Owner 2026-12-28: «Ναι, άναψέ τη»; at most 200 requests a night."""
         config = json.loads((prepare_module.ROOT / "scanner_config.json").read_text(encoding="utf-8-sig"))
-        for settings in (config["universe"], {}):
+        _, refresh = self.run_with(config["universe"], return_value={"status": "finished"})
+        self.assertEqual(refresh.call_args.kwargs, {"max_requests": 200})
+
+    def test_off_when_missing_or_not_true(self) -> None:
+        for settings in ({}, {"sec_evidence_refresh": {"enabled": False, "max_requests": 200}}):
             result, refresh = self.run_with(settings)
             self.assertEqual(result, {"status": "off"})
             refresh.assert_not_called()

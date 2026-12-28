@@ -32,7 +32,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\start_control_center.ps1                                                    # Κέντρο Ελέγχου at http://127.0.0.1:8770 (localhost only)
 .\start_full_research_with_notify.ps1                                         # research-only full run in background, notifies on end or failure
 .\.venv-next\Scripts\python.exe -m research_registry.classification_reassessment [--apply]  # multi-source classification reassessment
-.\.venv-next\Scripts\python.exe -m research_registry.sec_evidence_refresh plan|run|preview  # SEC code, type and filing list for companies without a record (at most 200 requests; `run` feeds the next nightly reassessment: ask first; nightly switch `universe.sec_evidence_refresh`, off)
+.\.venv-next\Scripts\python.exe -m research_registry.sec_evidence_refresh plan|run|preview  # SEC code, type and filing list for companies without a record (at most 200 requests; `run` feeds the next nightly reassessment: ask first; nightly switch `universe.sec_evidence_refresh`, on since 2026-12-28)
 .\.venv-next\Scripts\python.exe -m research_registry.instrument_links build   # link warrants/preferreds/units/rights to their issuer (rerun after a universe build)
 .\.venv-next\Scripts\python.exe -m research_registry.sec_filing_index sync    # read missing days of the SEC daily form index (also run by the universe preparation)
 .\.venv-next\Scripts\python.exe companyfacts_cache.py status|shadow           # SEC companyfacts store; mode in scanner_config (off/populate/reuse)

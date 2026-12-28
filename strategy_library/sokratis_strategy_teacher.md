@@ -68,7 +68,9 @@ Sokratis lessons may act as advisory filters or questions. They must not merge t
 `sokratis_strategy_teacher.py` writes:
 
 - `output/sokratis_strategy_teacher_latest.json`
-- `output/sokratis_strategy_teacher_latest.md`
+- `output/sokratis_strategy_teacher_latest.md`: one short page in Greek (`sokratis_page.py`, owner 2026-12-28), at most
+  five lessons per trader with sample, direction and certainty; where two measures point opposite ways it says so
+- `output/sokratis_strategy_teacher_details_latest.md`: the long lists (every lesson, assignment and proposal)
 
 These outputs are training and review artifacts only.
 

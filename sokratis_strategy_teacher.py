@@ -973,16 +973,39 @@ def render_markdown(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def build_short_page(key_lessons: dict[str, Any], root: Path = Path(".")) -> dict[str, Any]:
+    """The one-page report (owner 2026-12-28, ``sokratis_page``). A measurement that cannot be made is said on the
+    page; it never stops the nightly report."""
+    import sokratis_page
+
+    try:
+        shown = {str(item.get("lesson_id")) for view in (key_lessons.get("traders") or {}).values()
+                 for name in ("proven_for_him", "confirmed_in_shadow") for item in view.get(name) or []}
+        measured = sokratis_page.measure(root, shown)
+    except Exception as exc:  # noqa: BLE001 - the page then says the measurement was not read
+        print(f"[WARN] Sokratis page measurement failed: {type(exc).__name__}: {str(exc)[:200]}")
+        measured = None
+    return sokratis_page.build(key_lessons, measured, periods=sokratis_page.period_verdicts(root),
+                               no_orders=sokratis_page.strategies_without_orders(root))
+
+
 def command_build(args: argparse.Namespace) -> None:
+    import sokratis_page
+
     payload = build_payload(args)
+    payload["short_page"] = build_short_page(payload.get("key_lessons") or {})
     out_prefix = Path(args.out_prefix)
     out_json = Path(f"{out_prefix}_latest.json")
     out_md = Path(f"{out_prefix}_latest.md")
+    out_details = Path(f"{out_prefix}_details_latest.md")
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(as_json(payload), encoding="utf-8")
-    out_md.write_text(render_markdown(payload), encoding="utf-8")
+    out_details.write_text(render_markdown(payload), encoding="utf-8")
+    out_md.write_text(sokratis_page.render(payload["short_page"], details=out_details.as_posix(),
+                                           generated_at=payload.get("generated_at")), encoding="utf-8")
     print(f"[OUTPUT] JSON: {out_json}")
     print(f"[OUTPUT] MD: {out_md}")
+    print(f"[OUTPUT] Details: {out_details}")
 
 
 def build_parser() -> argparse.ArgumentParser:

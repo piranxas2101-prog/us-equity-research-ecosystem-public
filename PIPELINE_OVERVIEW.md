@@ -147,7 +147,7 @@ The important outputs are:
 - `output/fundamental_research_packet_latest.json`
 - `output/yankos_strategy_latest.json`
 - `output/periklis_strategy_latest.json`
-- `output/sokratis_strategy_teacher_latest.md`
+- `output/sokratis_strategy_teacher_latest.md` (short page in Greek; the long lists: `output/sokratis_strategy_teacher_details_latest.md`)
 - `output/today_action_report.md`
 - `output/team_decision_latest.md`
 

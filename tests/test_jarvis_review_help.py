@@ -112,6 +112,11 @@ class ClassificationSuggestionTests(unittest.TestCase):
         s = jc.suggest(item("would_contradict_prior_approval", [("profile", "explicit_provider_alias", "a.b")],
                             current="c.d"))
         self.assertEqual((s["decision"], s["node"]), ("confirm", "c.d"))
+        # 2026-12-28, TRLN and QUIT: "keep it" was called strong while two sources contradicted it and the company had
+        # changed its business; Jarvis has not checked that, so it says so
+        self.assertEqual(s["confidence"], "weak")
+        self.assertIn("δύο πηγές", s["reason"])
+        self.assertIn("άλλαξε", s["reason"])
 
     def test_spac_waits_for_a_second_signal(self):
         s = jc.suggest(item("probable_spac_needs_second_signal", [("profile", "explicit_provider_alias", "financials.spac")]))

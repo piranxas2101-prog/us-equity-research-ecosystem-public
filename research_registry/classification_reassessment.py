@@ -606,9 +606,10 @@ def owner_decision(db: sqlite3.Connection, venue_code: str, ticker: str, *, node
     write_json(batch_folder / "owner_approval.json", approval)
     result = apply_batch(db, batch_folder, batch_folder / "owner_approval.json")
     with db:
-        db.execute("UPDATE classification_review_item SET status='resolved', resolved_at=?, resolution=? "
+        # the item keeps the node the owner left, so the same votes do not ask again (_owner_already_kept)
+        db.execute("UPDATE classification_review_item SET status='resolved', resolved_at=?, resolution=?, current_node=? "
                    "WHERE venue_code=? AND ticker=?", (stamp, "owner_confirmed_current" if confirm else "owner_chose_node",
-                                                      venue_code, ticker))
+                                                      target, venue_code, ticker))
     return {"batch_id": result["batch_id"], "ticker": ticker, "node": target, "confirmed_current": confirm}
 
 

@@ -178,6 +178,25 @@ class ClassificationGovernanceTests(unittest.TestCase):
         self.assertEqual([(row["ticker"], row["new_base"]) for row in result["base_changed_needs_review"]],
                          [("CAPS", specialty), ("MOVED", "industrials")])
 
+    def test_carry_forward_keeps_approval_when_the_base_moved_to_a_broader_node_above_it(self):
+        # 2026-12-23, AATD: approved as biotech, then the base became "medicines", the group biotech belongs to. That
+        # says less than the owner, not something else.
+        medicines = "healthcare.therapeutics.medicines"
+        db = self._carry_db()
+        self._approved_listing(db, "AATD", approved=medicines + ".biotech", old_base=None, new_base=medicines)
+        self._approved_listing(db, "DEEP", approved=medicines, old_base=None, new_base=medicines + ".pharma")  # says more
+        self._approved_listing(db, "NAME", approved="technology.hardware_services", old_base=None,
+                               new_base="technology.hardware")  # a similar name is not a node above
+        self._approved_listing(db, "FUND", approved="financials.markets", old_base=None, new_base="financials",
+                               new_type="fund_candidate")
+        result = carry_forward_overrides(db, "new")
+        self.assertEqual(sorted(row["ticker"] for row in result["base_changed_needs_review"]),
+                         ["DEEP", "FUND", "MOVED", "NAME"])
+        effective = "SELECT node_id,status FROM effective_listed_symbol WHERE snapshot_id='new' AND ticker='AATD'"
+        self.assertEqual(tuple(db.execute(effective).fetchone()), (medicines + ".biotech", "approved_provisional"))
+        rollback_batch(db, result["batch_id"], "tester")
+        self.assertEqual(tuple(db.execute(effective).fetchone()), (medicines, "provisional"))
+
     def test_carry_forward_reopens_when_the_instrument_type_changed_with_the_approved_node(self):
         db = self._carry_db()
         self._approved_listing(db, "TYPE", approved="financials", old_base=None, new_base="financials",

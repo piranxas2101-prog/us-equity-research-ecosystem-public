@@ -5,7 +5,8 @@ call, 2026-11-17, from how reliable each source has been): the provider's explic
 directory crosswalk 2, a SEC SIC that only knows the sector 1, the local model's reading of the description 1
 (advisory). Votes count per sector; a suggestion needs a single leading sector backed by two sources or by twice the
 runner-up's weight, and names the most specific node of the strongest vote in that sector. A prior owner approval is
-kept; a probable SPAC waits for its second signal. The suggestion is only shown: applying it is the owner's click,
+kept, but only as a weak suggestion: two sources contradict it and nothing here can tell whether the company changed its
+business (2026-12-28, TRLN and QUIT); a probable SPAC waits for its second signal. The suggestion is only shown: applying it is the owner's click,
 through the existing review decision.
 """
 from __future__ import annotations
@@ -26,8 +27,9 @@ def _weight(vote: dict[str, Any]) -> int:
 def suggest(item: dict[str, Any]) -> dict[str, Any]:
     reason = item.get("reason")
     if reason == "would_contradict_prior_approval" and item.get("current_node"):
-        return {"decision": "confirm", "node": item["current_node"], "confidence": "strong",
-                "reason": "το είχες ήδη εγκρίνει· οι νέες ψήφοι δεν φέρνουν δεύτερη πηγή που να το αλλάζει"}
+        return {"decision": "confirm", "node": item["current_node"], "confidence": "weak",
+                "reason": "το είχες ήδη εγκρίνει, αλλά δύο πηγές δεν συμφωνούν με αυτό· δες πρώτα αν η εταιρεία άλλαξε "
+                          "δουλειά ή όνομα (δεν το έχω ελέγξει)"}
     if reason == "probable_spac_needs_second_signal":
         return {"decision": None, "node": None, "confidence": None,
                 "reason": "πιθανό SPAC: δεν προτείνω πριν φανεί η δεύτερη ένδειξη"}

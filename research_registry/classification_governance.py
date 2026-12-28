@@ -346,7 +346,7 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
     listing, the most recent approved override is carried to ``target_snapshot``
     only when the listing's base classification there is the same one the
     override was approved against, has since become unknown, or has moved to the
-    approved node itself. If the provider data changed to anything else in between, the
+    approved node itself or to a broader node above it. If the provider data changed to anything else in between, the
     override is not applied blindly; it is reported for review instead. The
     carry is recorded as its own batch, so ``rollback`` undoes it.
     """
@@ -386,7 +386,10 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
         withdrawn = base["node_id"] is None and base["instrument_type"] == row["base_type"]
         # A base that moved to the approved node agrees with the approval, but only as provisional: without the
         # carried override the review desk asks the owner again (2026-12-22, NTZ).
-        agrees = base["node_id"] == row["node_id"] and base["instrument_type"] == row["base_type"]
+        # Nor does a base that moved to a broader node above the approved one (2026-12-23, AATD: "medicines" after the
+        # owner had chosen biotech): it says less, not something else.
+        agrees = base["instrument_type"] == row["base_type"] and base["node_id"] is not None and (
+            str(row["node_id"] or "") + ".").startswith(base["node_id"] + ".")
         if (base["instrument_type"], base["node_id"]) != (row["base_type"], row["base_node"]) and not (withdrawn or agrees):
             base_changed.append({"venue_code": venue, "ticker": ticker, "approved_node": row["node_id"],
                                  "approved_against": row["base_node"], "new_base": base["node_id"],

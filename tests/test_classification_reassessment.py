@@ -244,6 +244,27 @@ class OwnerDecisionTests(unittest.TestCase):
         desk = r.update_review_desk(self.db, "next", rows)
         self.assertEqual((desk["open"], desk["opened"]), (0, 0))
 
+    def test_a_chosen_node_the_sources_still_contradict_is_not_asked_again_the_next_night(self):
+        # 2026-12-28, TRLN and QUIT: the desk remembered the node from before the choice, so the same votes reopened it
+        def night(snapshot, old_node, sec="industrials.transport"):
+            votes = [{"source": "directory", "node": "industrials.business_services.commercial", "basis": "x"},
+                     {"source": "sec", "node": sec, "basis": "x"}]
+            return r.update_review_desk(self.db, snapshot, [{
+                "venue_code": "Q", "ticker": "ABNB", "name": "Airbnb", "status": "reassessment_review",
+                "reason": "would_contradict_prior_approval", "old_node": old_node,
+                "source_ref": {"details": {"votes": votes, "advisory_votes": []}}}])
+
+        old, node = "industrials.business_services.commercial", "consumer_discretionary.services_housing.leisure.travel"
+        night("s", old)
+        self.decide(node=node, note="Online travel marketplace")
+        same = night("next", node)
+        self.assertEqual((same["open"], same["owner_kept"]), (0, 1))
+        moved = night("later", old)  # not the node the owner left: ask
+        self.assertEqual((moved["open"], moved["owner_kept"]), (1, 0))
+        self.decide(node=node, note="Online travel marketplace")
+        new = night("after", node, sec="industrials.business_services.staffing")  # the sources agree on something new
+        self.assertEqual((new["open"], new["owner_kept"]), (1, 0))
+
     def test_owner_decision_needs_a_reason_and_a_real_node(self):
         with self.assertRaisesRegex(ValueError, "reason"):
             self.decide(node="technology", note=" ")

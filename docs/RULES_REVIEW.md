@@ -2648,3 +2648,20 @@ before and after the installation separately.
 **To go back:** revert the commit; the extra field in the stored answers is then ignored.
 
 Tests: `tests/test_results_calendar.py`, `tests/test_stage1_info_cache.py`.
+
+## 51. The owner's category answers stay answered (bug fixes, 2026-12-28)
+
+Three weaknesses of the review desk, found on the six symbols the owner decided that day. Classification only: no score rule, limit
+or order file changes, and nothing in `release_manifest.json`.
+
+- **A chosen category was asked again the next night.** The desk item kept the category from before the choice, so the same votes looked
+  like news (TRLN, QUIT). `owner_decision` now stores the category the owner left. The item still opens when that category changes or when the
+  sources agree on something new.
+- **An approval was dropped when the base became a broader category above it** (AATD: biotech approved, then the base said "medicines").
+  `carry_forward_overrides` now carries it: the base says less, not something else. A deeper or different base, or another instrument type,
+  still goes to the owner.
+- **Jarvis called "keep it" a strong suggestion while two sources contradicted it.** He cannot see that a company changed its business
+  (TRLN after its merger), so the suggestion is weak and says so.
+
+Checked on a copy of the registry with a next-night snapshot: the old code opens 2 items, the new one none, and no symbol's category differs
+from today. TRLN and QUIT were decided before the fix, so they need one confirmation again after it is installed.

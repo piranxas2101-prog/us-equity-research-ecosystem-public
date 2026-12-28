@@ -578,8 +578,8 @@ const SOURCE_GR = { directory: "Κατάλογος Nasdaq", profile: "Προφί
 // symbols are grouped by what Jarvis proposes; the owner unticks what does not fit and accepts the rest. Every symbol
 // still goes through the same governed, reversible decision (one batch each, one line in the action log).
 const LANE_INFO = {
-  strong: ["Ισχυρή πρόταση Jarvis", "η πρόταση στηρίζεται σε προηγούμενη έγκρισή σου ή σε συμφωνία πηγών"],
-  weak: ["Αδύναμη πρόταση Jarvis", "στηρίζεται σε μία μόνο πηγή: ρίξε μια ματιά στη λίστα"],
+  strong: ["Ισχυρή πρόταση Jarvis", "η πρόταση στηρίζεται σε συμφωνία πηγών"],
+  weak: ["Αδύναμη πρόταση Jarvis", "μία μόνο πηγή, ή παλιά έγκρισή σου με την οποία δύο πηγές διαφωνούν: ρίξε μια ματιά στη λίστα"],
   none: ["Χωρίς πρόταση", "θέλουν εσένα, ένα ένα"],
 };
 const laneOf = (i) => !(i.suggestion && i.suggestion.decision) ? "none" : i.suggestion.confidence === "strong" ? "strong" : "weak";

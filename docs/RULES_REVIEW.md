@@ -2776,6 +2776,6 @@ about 730 to 1,020 companies a month. Report: `output/strategy_lab/petros_model_
 **What it does not say.** Catalysts, short interest, insider counts and institutional ownership have no history here and were not tested. In the live rows the
 catalysts alone were weak (0.536 on the next block of dates, 0.497 on the last).
 
-**Open, the owner's call:** stop the nightly training of this model. It is in shadow and changes nothing meanwhile.
+**Owner's decision, 2026-12-29 («Άσ' την να τρέχει»):** the nightly training goes on, in shadow, with the new check. It changes no score, verdict or order.
 
 Tests: `tests/test_petros_matured_check.py`, `tests/test_petros_model_lab.py`. **To go back:** revert the commits; the registry keeps every night's figures.

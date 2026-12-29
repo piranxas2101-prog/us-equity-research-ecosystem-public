@@ -43,6 +43,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe run_performance_log.py backfill|record --run-id <id>  # per-run performance history: output/run_performance_history.csv (+ .md), written at the end of every run
 .\.venv-next\Scripts\python.exe exit_lab.py --horizon-curve                 # evidence for the agents' holding horizons (output/strategy_lab/horizon_curve_latest.json, read-only, ~5 min)
 .\.venv-next\Scripts\python.exe fundamental_lab.py [--paper-positions]      # fundamental rules + factors point in time (output/strategy_lab/fundamental_factors_latest.md, read-only; docs/FUNDAMENTAL_FACTORS_PLAN.md)
+.\.venv-next\Scripts\python.exe petros_model_lab.py                      # five-year test of Petros's fundamental-only model (judged 2026-12-29: failed, RULES_REVIEW s.54; read-only, ~7 min)
 .\.venv-next\Scripts\python.exe tier_beta_check.py                       # Giannis tiers: SPY vs beta-adjusted outcomes (output/strategy_lab/giannis_tier_beta_latest.md, read-only, ~5 min)
 .\.venv-next\Scripts\python.exe insider_transactions.py sync|build|daily|status   # Form 4 open-market trades: SEC quarterly data sets + daily filings (cache/sec_insider; needs SEC_USER_AGENT; nightly in the universe preparation); fundamental_lab + Giannis shadow tag
 .\.venv-next\Scripts\python.exe flip_shadow.py                            # the opposite position after a direction flip, in shadow (output/paper_learning/flip_shadow_latest.md)

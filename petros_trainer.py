@@ -5,11 +5,13 @@ import csv
 import hashlib
 import json
 import math
+import random
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, roc_auc_score
@@ -36,6 +38,14 @@ FEATURE_SETS = {
 }
 POSITIVE_FEEDBACK = {"agree", "interested", "watch"}
 NEGATIVE_FEEDBACK = {"disagree", "reject"}
+# The check of the fundamental-only model (owner's yes 2026-12-29, RULES_REVIEW section 54).
+MARKET_TIMEZONE = ZoneInfo("America/New_York")
+MIN_TRAIN_ROWS = 1000  # matured rows before the first test date
+MIN_DATE_ROWS = 200  # companies on a date before its AUC counts
+MIN_TEST_DATES = 10
+MAX_REFITS = 20  # the test dates are split in at most this many consecutive blocks, one fit each
+CI_BLOCK_DATES = 10  # neighbouring dates share most of their 20 sessions
+CI_DRAWS = 2000
 
 
 def as_json(value: Any) -> str:
@@ -66,7 +76,8 @@ def outcome_examples(
             pd.ticker,
             pd.payload_json AS petros_payload,
             po.horizon_days,
-            po.return_pct
+            po.return_pct,
+            po.target_session_date
         FROM petros_decisions pd
         JOIN candidate_setups cs
           ON cs.source_run_timestamp = pd.source_run_timestamp
@@ -96,6 +107,7 @@ def outcome_examples(
                 "label": 1 if return_pct >= target_return_pct else 0,
                 "return_pct": return_pct,
                 "horizon_days": row["horizon_days"],
+                "target_session_date": row["target_session_date"],
                 "payload": payload,
             }
         )
@@ -226,6 +238,102 @@ def evaluate_model(x_rows: list[list[float]], y_rows: list[int]) -> dict[str, An
     return metrics
 
 
+def market_day(example: dict[str, Any]) -> str:
+    """New York date of the example's run."""
+    moment = datetime.fromisoformat(str(example["source_run_timestamp"]))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(MARKET_TIMEZONE).date().isoformat()
+
+
+def unique_rows(examples: list[dict[str, Any]]) -> list[int]:
+    """One row per company and target session, the latest run's; a row without a target session is left out.
+    ``examples`` are in time order."""
+    latest: dict[tuple[str, str], int] = {}
+    for index, example in enumerate(examples):
+        if example.get("target_session_date"):
+            latest[(str(example.get("ticker")), str(example["target_session_date"]))] = index
+    return sorted(latest.values())
+
+
+def matured_splits(examples: list[dict[str, Any]]) -> list[tuple[list[int], list[int]]]:
+    """(train, test) index pairs: a label trains only if its target session was before the block's first test day."""
+    rows = unique_rows(examples)
+    by_target: dict[str, list[int]] = {}
+    for index in rows:
+        by_target.setdefault(str(examples[index]["target_session_date"]), []).append(index)
+    # from each date's earliest run: a Friday, Saturday and Sunday run share one target session
+    first_day: dict[str, str] = {}
+    for example in examples:
+        target = str(example.get("target_session_date") or "")
+        if target:
+            day = market_day(example)
+            first_day[target] = min(first_day.get(target, day), day)
+    targets = sorted(by_target)
+    testable = [t for t in targets if len(by_target[t]) >= MIN_DATE_ROWS
+                and sum(len(by_target[s]) for s in targets if s < first_day[t]) >= MIN_TRAIN_ROWS]
+    if not testable:
+        return []
+    size = math.ceil(len(testable) / MAX_REFITS)
+    out = []
+    for start in range(0, len(testable), size):
+        block = testable[start:start + size]
+        limit = min(first_day[t] for t in block)
+        out.append(([i for t in targets if t < limit for i in by_target[t]], [i for t in block for i in by_target[t]]))
+    return out
+
+
+def date_block_interval(values: list[float], block: int = CI_BLOCK_DATES, seed: int = 11) -> list[float]:
+    """95% interval of the mean from blocks of consecutive dates."""
+    rng, size = random.Random(seed), min(block, len(values))
+    means = []
+    for _ in range(CI_DRAWS):
+        sample: list[float] = []
+        while len(sample) < len(values):
+            start = rng.randrange(len(values) - size + 1)
+            sample += values[start:start + size]
+        means.append(sum(sample[:len(values)]) / len(values))
+    means.sort()
+    return [round(means[int(0.025 * CI_DRAWS)], 4), round(means[int(0.975 * CI_DRAWS)], 4)]
+
+
+def evaluate_matured(examples: list[dict[str, Any]], x_rows: list[list[float]], y_rows: list[int]) -> dict[str, Any]:
+    """AUC inside each date, averaged over the dates, from models that saw only labels known on the test day."""
+    metrics: dict[str, Any] = {
+        "status": "too_few_matured_dates",
+        "validation_scheme": "matured_labels_within_date",
+        "rows_without_target_session": sum(1 for e in examples if not e.get("target_session_date")),
+    }
+    by_date: dict[str, float] = {}
+    evaluated = refits = 0
+    companies: set[str] = set()
+    for train, test in matured_splits(examples):
+        train_y = [y_rows[i] for i in train]
+        if len(set(train_y)) < 2:
+            continue
+        scaler = StandardScaler()
+        model = LogisticRegression(class_weight="balanced", max_iter=1000, random_state=42)
+        model.fit(scaler.fit_transform([x_rows[i] for i in train]), train_y)
+        scores = model.predict_proba(scaler.transform([x_rows[i] for i in test]))[:, 1]
+        refits += 1
+        groups: dict[str, list[tuple[int, float]]] = {}
+        for index, score in zip(test, scores):
+            groups.setdefault(str(examples[index]["target_session_date"]), []).append((y_rows[index], float(score)))
+            companies.add(str(examples[index].get("ticker")))
+        for target, pairs in groups.items():
+            if len({y for y, _ in pairs}) == 2:
+                by_date[target] = float(roc_auc_score([y for y, _ in pairs], [p for _, p in pairs]))
+                evaluated += len(pairs)
+    metrics["test_dates"] = len(by_date)
+    if len(by_date) < MIN_TEST_DATES:
+        return metrics
+    values = [by_date[t] for t in sorted(by_date)]
+    return {**metrics, "status": "walk_forward_validated", "refits": refits, "evaluated_rows": evaluated,
+            "companies": len(companies), "roc_auc": round(sum(values) / len(values), 4),
+            "roc_auc_ci95": date_block_interval(values),
+            "dates_below_half": sum(1 for v in values if v < 0.5)}
+
+
 def train_model(
     examples: list[dict[str, Any]],
     horizon_days: int,
@@ -245,7 +353,8 @@ def train_model(
     x_scaled = scaler.fit_transform(x_rows)
     model = LogisticRegression(class_weight="balanced", max_iter=1000, random_state=42)
     model.fit(x_scaled, y_rows)
-    metrics = evaluate_model(x_rows, y_rows)
+    metrics = (evaluate_matured(examples, x_rows, y_rows) if feature_set == "fundamental_only"
+               else evaluate_model(x_rows, y_rows))
 
     coefficients = [float(value) for value in model.coef_[0].tolist()]
     intercept = float(model.intercept_[0])

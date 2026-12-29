@@ -2718,3 +2718,64 @@ can be repeated). "Jarvis's report is ready" is shown only when Jarvis ran. One 
 The file is in `release_manifest.json`: a bug fix inside P2. No order, limit, monitor or start time changes.
 
 Tests: `tests/test_session_watch.py` (`AfterCloseTests`).
+
+## 54. Petros's fundamental-only model: a fair check and a five-year test (owner's yes, 2026-12-29)
+
+**Written before the five-year results.** The commit that adds this text holds no result of the lab.
+
+**Why.** The model's nightly ROC AUC fell from 0.61 (2026-11-17) to 0.54 (2026-12-29). A read-only diagnosis that day found:
+
+- The fall is real. On the newer dates the model does not order companies: 0.511 [0.478, 0.539] within the same date, against 0.597 on dates up to 10-19.
+- The check was too kind. Its folds trained on labels that did not exist yet on the day of the test: a 20-session label ends 20 sessions later. All
+  test days of the first 0.61 were at or before 10-19, and the first large batch of labels matured on 10-20. With matured labels only: 0.484 [0.454, 0.517].
+- Pooling dates and repeated weekend runs moved the "no skill" level to about 0.535 (company-shuffled features), not 0.50.
+- What the model had learned reversed: low-liquidity companies did better in early autumn and no longer in November.
+
+**The nightly check, from now on (`petros_trainer.evaluate_matured`, fundamental-only model).** One row per company and target session. Every test
+date is scored by a model trained only on labels whose target session was before that date. The AUC is measured inside each date and averaged over the dates,
+with an interval from blocks of dates. The final fit, the features, the target (+2% in 20 sessions) and the shadow are unchanged. No score, verdict or order reads it.
+The thresholds of section 14 (0.60 now, never below 0.55) stay, and the earlier nights' figures still count for the 0.55: a new measure does not erase a failure.
+
+**The five-year test (`petros_model_lab.py`), run once.**
+
+- *Data:* the month-start observations of `fundamental_lab.py`, point in time. Companies with a rule score of at least 55 that day (the shortlist's stay level).
+- *Features:* those of the live model that have a history: Giannis's rebuildable partial score, its tier, the risk level, the four balance-sheet flags and their
+  count, each with a known/unknown flag. **Not covered:** catalysts, short interest, insider counts, institutional ownership, instrument type.
+- *Model:* the live one (standardised logistic regression, balanced classes), the live target: +2% or more in 20 sessions.
+- *Order in time:* refitted every month on all earlier months whose 20 sessions ended before that day; first test after 12 such months.
+- *Primary measure:* the AUC inside each month, averaged over the months; 95% interval from 3-month blocks.
+- **Passes** only if all hold: mean AUC >= 0.53; the interval's lower end above 0.50; mean AUC above 0.50 in at least two thirds of the calendar years
+  with six or more test months; and better than Giannis's partial score alone in the same months (interval of the difference above 0).
+- *If it passes:* it is worth designing a new model, with its own test and the owner's yes. The current one is not promoted by it.
+- *If it fails:* no evidence that this kind of model adds anything; the proposal to the owner is to stop training it.
+
+**Second question, does the market explain the reversal?** Per month, the AUC of the low-liquidity flag alone against SPY's return over the same 20 sessions.
+Rank correlation, 95% interval from 3-month blocks. Interval clear of 0: supported. Otherwise: not shown.
+
+**Descriptive only, no verdict:** the same with 60 sessions and with "above that month's median" as the target; a model trained on the last three matured months only
+(closer to what the live model has had), and how often it reverses.
+
+**Known before the run:** the 60-session five-year result of each flag (babis review, 2026-12-04), so the test is not blind to their direction; the walk-forward
+uses none of it. Today's surviving companies only. The history of shortlist membership is not rebuilt, only its stay level.
+
+**Result (one run, 2026-12-29, after the text above was committed): failed, on all four conditions.** 5,241 companies, 49 test months (2022-11 to 2026-11),
+about 730 to 1,020 companies a month. Report: `output/strategy_lab/petros_model_lab_latest.md`.
+
+| | AUC inside the month | 95% |
+|---|---|---|
+| the model | 0.500 | 0.488 / 0.511 |
+| Giannis's partial score alone | 0.521 | 0.510 / 0.534 |
+| the model minus the score | -0.022 | -0.040 / -0.007 |
+
+- By year: 2023 0.484, 2024 0.498, 2025 0.516, 2026 0.503. Two of four above 0.50, two thirds were needed.
+- **The market does not explain the reversal, as far as five years can show:** rank correlation of the low-liquidity flag's AUC with SPY -0.15 [-0.42, 0.10], 61 months.
+  The good early-autumn figures look like the pattern of one period, not a rule that switches with the market.
+- Descriptive: above the month's median 0.513 [0.506, 0.520], 60 sessions 0.497, three months of memory 0.506 [0.491, 0.519]. None reaches 0.53.
+- The nightly check on the live rows (copy, 2026-12-29): 0.486 [0.461, 0.519], 26 dates, below 0.50 on 16 of them. The old check said 0.540.
+
+**What it does not say.** Catalysts, short interest, insider counts and institutional ownership have no history here and were not tested. In the live rows the
+catalysts alone were weak (0.536 on the next block of dates, 0.497 on the last).
+
+**Open, the owner's call:** stop the nightly training of this model. It is in shadow and changes nothing meanwhile.
+
+Tests: `tests/test_petros_matured_check.py`, `tests/test_petros_model_lab.py`. **To go back:** revert the commits; the registry keeps every night's figures.

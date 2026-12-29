@@ -88,6 +88,63 @@ class WatchTests(unittest.TestCase):
                           and not x.startswith("LOG")])
 
 
+@unittest.skipUnless(POWERSHELL and sys.platform == "win32", "needs Windows PowerShell")
+class AfterCloseTests(unittest.TestCase):
+    """2026-12-28: every step after the close ended with 0xC0000142 and the day was still marked as done, so a second
+    start would have said "nothing to resume" and left the day without a report, ledger, learning and Jarvis."""
+
+    def after_close(self, *, report_written: bool = True, **codes: int) -> tuple[bool, list[str]]:
+        """Whether Invoke-AfterClose marked the day as done, and what it said, with stand-ins for the programs."""
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            session = folder / "output" / "paper_session"
+            session.mkdir(parents=True)
+            day = "2026-12-28" if report_written else "2026-12-24"  # the report of the session before is still there
+            (session / "session_report_latest.json").write_text(
+                json.dumps({"session_date": day, "day_result": {"positions": 1, "average_result_pct": 0.5}}), encoding="utf-8")
+            table = "; ".join(f'"{step.replace("_", " ")}" = {code}' for step, code in codes.items())
+            harness = folder / "h.ps1"
+            harness.write_text(
+                f'$ErrorActionPreference = "Stop"\n$projectRoot = "{folder}"\n$python = "py"\n$log = "x.log"\n'
+                f'$codes = @{{ {table} }}\n'
+                'function Write-Log([string]$Text) { Write-Host "LOG $Text" }\n'
+                'function Show-Notice([string]$Title, [string]$Text) { Write-Host "NOTICE $Title | $Text" }\n'
+                'function Test-Registry([string]$When) { }\n'
+                'function Invoke-Retried([string]$Name, [scriptblock]$Block) {\n'
+                '    Write-Host "STEP $Name"; if ($codes.ContainsKey($Name)) { return $codes[$Name] }; return 0 }\n'
+                'function Get-Eastern { [datetime]"2026-12-28T16:12:00" }\n'
+                f'{function("Invoke-AfterClose")}\nInvoke-AfterClose $false\n', encoding="utf-8")
+            done = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
+                                  capture_output=True, text=True, errors="replace", timeout=120)
+            marked = (session / "after_close_done_20261228.txt").exists()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        out = done.stdout.splitlines()
+        self.assertEqual([x for x in out if x.startswith("STEP")],  # one that failed never keeps the next from running
+                         ["STEP Session report", "STEP Ledger", "STEP Learning evaluation", "STEP Jarvis"])
+        return marked, out
+
+    def test_a_day_whose_steps_all_ran_is_done(self):
+        marked, out = self.after_close()
+        self.assertTrue(marked)
+        self.assertTrue([x for x in out if x.startswith("NOTICE Jarvis")])
+        self.assertFalse([x for x in out if "PROSOCHI" in x])
+
+    def test_a_step_that_did_not_run_leaves_the_day_open_and_is_named(self):
+        for step in ("Session report", "Ledger", "Learning evaluation", "Jarvis"):
+            for code in (-1073741502, 1):
+                with self.subTest(step=step, code=code):
+                    marked, out = self.after_close(**{step.replace(" ", "_"): code})
+                    self.assertFalse(marked)
+                    self.assertTrue([x for x in out if x.startswith("NOTICE") and "PROSOCHI" in x and step in x])
+                    self.assertTrue([x for x in out if x.startswith("LOG") and "not done" in x and step in x])
+
+    def test_a_report_of_another_day_is_not_todays(self):
+        self.assertFalse(self.after_close(report_written=False)[0])
+
+    def test_jarvis_is_not_announced_as_ready_when_it_did_not_run(self):
+        self.assertFalse([x for x in self.after_close(Jarvis=1)[1] if x.startswith("NOTICE Jarvis")])
+
+
 class FlowTests(unittest.TestCase):
     def test_every_way_the_orders_can_stop_leads_to_the_watch(self):
         failed = SESSION.index("if ($tradeExit -ne 0)")

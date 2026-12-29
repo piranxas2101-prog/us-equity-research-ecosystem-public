@@ -211,8 +211,19 @@ function Invoke-AfterClose([bool]$Wait) {
     $learnExit = Invoke-Retried "Learning evaluation" { & $python -W ignore "paper_learning.py" "evaluate" }
     Write-Log "Ledger exit $ledgerExit, evaluation exit $learnExit."
     $jarvisExit = Invoke-Retried "Jarvis" { & $python -W ignore "jarvis.py" "after-session" }; Write-Log "Jarvis ended with exit code $jarvisExit."  # Jarvis: daily report (owner 2026-11-15)
-    Show-Notice "Jarvis" "I anafora tis imeras einai etoimi: Kentro Elegxou -> Jarvis"  # Jarvis notice
-    # the day's last step is done: a second start the same day has nothing left to resume
+    if ($jarvisExit -eq 0) { Show-Notice "Jarvis" "I anafora tis imeras einai etoimi: Kentro Elegxou -> Jarvis" }  # Jarvis notice
+    # The day is done only when every step ran: a second start the same day has nothing left to resume. On 2026-12-28 no
+    # step could start and the day was marked all the same.
+    $missed = @()
+    if ($reportExit -ne 0 -or $null -eq $day) { $missed += "Session report" }
+    if ($ledgerExit -ne 0) { $missed += "Ledger" }
+    if ($learnExit -ne 0) { $missed += "Learning evaluation" }
+    if ($jarvisExit -ne 0) { $missed += "Jarvis" }
+    if ($missed.Count -gt 0) {
+        Write-Log "The day is not done, these steps did not finish: $($missed -join ', '). Started again today, this script repeats them."
+        Show-Notice "Paper trading: PROSOCHI" "Den oloklirothikan meta to kleisimo: $($missed -join ', '). Na ginoun prin to nychterino. Log: $log"
+        return
+    }
     try { Set-Content -LiteralPath (Join-Path $projectRoot ("output\paper_session\after_close_done_{0}.txt" -f (Get-Eastern).ToString("yyyyMMdd"))) -Value (Get-Date).ToString("s") } catch { }
 }
 

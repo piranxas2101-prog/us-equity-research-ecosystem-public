@@ -2703,3 +2703,18 @@ candidates could be compared.
 No order, limit, score or lesson status changes, and no `release_manifest.json` file.
 
 Tests: `tests/test_trader_advice.py`, `tests/test_sokratis_suggestions.py`, `tests/test_sokratis_page.py`, `tests/test_agent_reviews.py`.
+
+## 53. A session whose last steps failed is not marked as done (bug fix, 2026-12-28; waits for the owner's yes)
+
+On 2026-12-28 the charger was unplugged at 19:07 and Windows ended the task "Ecosystem Preopen Check", which was set to stop on battery. The
+orders and the monitors worked to the close. After it the report, the ledger, the learning evaluation and Jarvis all ended with 0xC0000142
+(Windows could not start them), and `start_trader_afternoon_session.ps1` still wrote `after_close_done_20261228.txt`. A second start would
+have said "nothing to resume". The four steps were run by hand the same night and the task no longer depends on the charger.
+
+**What changed.** `Invoke-AfterClose` marks the day as done only when all four steps ended with exit code 0 and the report on disk is the
+day's. Otherwise it names in the log and in a notification the steps that did not finish, and a second start the same day repeats them (all four
+can be repeated). "Jarvis's report is ready" is shown only when Jarvis ran. One failed step still never keeps the next from running.
+
+The file is in `release_manifest.json`: a bug fix inside P2. No order, limit, monitor or start time changes.
+
+Tests: `tests/test_session_watch.py` (`AfterCloseTests`).

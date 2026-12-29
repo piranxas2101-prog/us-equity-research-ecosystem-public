@@ -2594,7 +2594,7 @@ MBRX, NFE, REVB and SKIN are now right back to 2026-01-02 and wrong before it. A
 
 Tests: `tests/test_price_history_basis.py`.
 
-## 50. Results dates of companies whose own release does not date them (2026-12-27; prepared, waits for the owner's yes)
+## 50. Results dates of companies whose own release does not date them (2026-12-27; owner's yes the same day, installed)
 
 **Why.** `support_bounce_swing` long and three shorts leave 3 sessions before the results window (F5, sections 4 and 5). For 23 of the 188
 positions open on 2026-12-27 there was no usable date, so they would have sat through results: 19 had a date more than 14 days past, 4 had none.
@@ -2704,7 +2704,7 @@ No order, limit, score or lesson status changes, and no `release_manifest.json` 
 
 Tests: `tests/test_trader_advice.py`, `tests/test_sokratis_suggestions.py`, `tests/test_sokratis_page.py`, `tests/test_agent_reviews.py`.
 
-## 53. A session whose last steps failed is not marked as done (bug fix, 2026-12-28; waits for the owner's yes)
+## 53. A session whose last steps failed is not marked as done (bug fix, 2026-12-28; owner's yes and installed 2026-12-29)
 
 On 2026-12-28 the charger was unplugged at 19:07 and Windows ended the task "Ecosystem Preopen Check", which was set to stop on battery. The
 orders and the monitors worked to the close. After it the report, the ledger, the learning evaluation and Jarvis all ended with 0xC0000142

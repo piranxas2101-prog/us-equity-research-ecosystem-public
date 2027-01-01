@@ -144,6 +144,33 @@ KPI_PHRASES: dict[str, tuple[tuple[str, ...], bool]] = {
     "yield": (("yield", "passenger revenue per", "revenue per available"), True),
 }
 
+# Capital ratios (owner's yes 2026-12-29, RULES_REVIEW section 55): most sentences that name one quote the rule's minimum
+# or a loan covenant. Only a sentence that states the company's own ratio is kept: a percentage, a statement about a
+# date or the past, and no word of a requirement. A true sentence may be lost; a rule is never shown as a ratio.
+OWN_RATIO_FIGURE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|percent)", re.IGNORECASE)
+OWN_RATIO_STATED = re.compile(r"\b(?:as of|at)\s+(?:year[- ]end|(?:january|february|march|april|may|june|july|august|september|"
+                              r"october|november|december)\b)|\b(?:was|were|had|stood at|remained|increased|decreased|improved|"
+                              r"declined)\b", re.IGNORECASE)
+NOT_OWN_RATIO = re.compile(r"\bminimums?\b|\bmaximum\b|\brequir\w+|\bmust\b|\bat least\b|\bbuffer\b|\btarget\w*|\bcovenants?\b|"
+                           r"\bcredit agreement\b|\bcredit facility\b|\bnot (?:to )?exceed\b|\bbasel\b|\bproposed?\b|\bor (?:more|greater|"
+                           r"higher)\b|\bin excess of\b|\b(?:less|greater|more) than\b|\bexceed(?:s|ed)? \d|\bsubject to\b|\bphase",
+                           re.IGNORECASE)
+
+
+def states_own_ratio(sentence: str) -> bool:
+    return bool(OWN_RATIO_FIGURE.search(sentence) and OWN_RATIO_STATED.search(sentence)
+                and not NOT_OWN_RATIO.search(sentence))
+
+
+KPI_FILTERS = {"capital_ratios": states_own_ratio}
+
+
+def usable(kpi: str, sentence: str) -> bool:
+    """Whether a sentence that names the KPI also says something about it for this company."""
+    rule = KPI_FILTERS.get(kpi)
+    return rule is None or rule(sentence)
+
+
 INDUSTRY_WORDS = re.compile(r"\b(industry|industries|market conditions|economic|economy|competition|competitive|"
                             r"regulat\w*|legislation|government|interest rates?|inflation|tariffs?|commodity|"
                             r"pandemic|geopolitical|climate|macroeconomic|customers? demand)\b", re.IGNORECASE)
@@ -212,7 +239,8 @@ def kpi_sentences(sentences: list[tuple[str, str]]) -> dict[str, list[dict[str, 
         for section, sentence in sentences:
             if len(found.get(kpi, [])) >= MAX_PER_FIELD:
                 break
-            if any(p.search(sentence) for p in patterns) and (not numeric or NUMBER.search(sentence)):
+            if any(p.search(sentence) for p in patterns) and (not numeric or NUMBER.search(sentence)) \
+                    and usable(kpi, sentence):
                 found.setdefault(kpi, []).append({"text": sentence, "section": section,
                                                   "basis": "names_kpi_with_number" if numeric else "names_kpi"})
     return found

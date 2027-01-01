@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from symbol_research_dashboard import LocalPacketReader, build_dashboard, load_run
+from symbol_research_dashboard import LocalPacketReader, build_dashboard, build_symbol_records, load_run
 
 
 class SymbolResearchDashboardTests(unittest.TestCase):
@@ -63,6 +63,12 @@ class SymbolResearchDashboardTests(unittest.TestCase):
         self.assertEqual(data["symbols"][0]["giannis"]["giannis_tier"], "Watchlist")
         self.assertEqual([row["trade_direction"] for row in data["symbols"][0]["other_agents"]["yankos"]], ["long", "short"])
         self.assertEqual(data["symbols"][1]["giannis"]["control_status"], "not_in_run")
+
+    def test_sokratis_links_are_counted_for_each_company(self) -> None:
+        records = build_symbol_records({"babis": {"shortlist": [{"ticker": "ABC", "rank": 1}, {"ticker": "XYZ", "rank": 2}]},
+                                        "sokratis": {"decision_links": [{"ticker": "abc"}, {"ticker": "ABC"}, {"ticker": None}, "broken"]}},
+                                       LocalPacketReader(None, "r"))
+        self.assertEqual([row["other_agents"]["sokratis_link_count"] for row in records], [2, 0])
 
     def test_changed_snapshot_and_cross_run_payload_are_rejected(self) -> None:
         self.artifact("babis_shortlist_latest.json", {"run_id": self.run_id, "shortlist": [{"ticker": "ABC"}]})

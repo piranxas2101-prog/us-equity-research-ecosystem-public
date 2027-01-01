@@ -24,13 +24,18 @@ or full read stayed for good, and a split carried back later than a week left a 
 and a step of the last sessions waits, unstored, until Yahoo settles. Nothing is corrected or filled in; what was left
 out is listed in ``_basis_unknown.json``. Faults stored earlier are not touched by the update: ``price_history_repair.py``
 lists them and, on the owner's yes, reads those symbols again.
+
+The nightly update waits for Yahoo's last close (bug fix, 2026-12-30): Yahoo fills the last session's close hours after
+the bell. The nightly became faster on 2026-12-28 and asked at 20:20 New York, so on 12-29 and 12-30 the whole shortlist
+missed the last close and no daily strategy was judged. ``wait_for_last_close`` asks for a small sample every ten minutes,
+until 23:00 New York at the latest; then the update runs as before.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
-from functools import lru_cache
+from functools import lru_cache, partial
 import json
 import math
 import os
@@ -67,6 +72,11 @@ SAME_LEVEL = 2.0      # ... when the price comes back to within this much of whe
 QUIET_VOLUME = 3.0    # a real jump trades many times the usual shares; a change of basis divides them by the split
 SPLIT_DAYS = 5        # a split event so many calendar days from the jump can explain it
 FAULTS = ("other_basis", "not_carried_back", "carried_back_twice")
+
+WAIT_SAMPLE = 20      # symbols asked, spread over the list, to see whether Yahoo has the last close
+WAIT_SHARE = 0.9      # ... and how many of them must have it (on 2026-12-18 a third of the list still had none)
+WAIT_SECONDS = 600
+WAIT_UNTIL_HOUR = 23  # New York, on the day of the session; seen filled between about 22:00 and 22:20
 
 
 def company_symbols(routes_path: Path) -> list[str]:
@@ -442,6 +452,40 @@ def update(symbols: list[str], directory: Path = DEFAULT_DIR, *, batch: int = 40
     return status
 
 
+def wait_for_last_close(symbols: list[str], directory: Path = DEFAULT_DIR, *,
+                        download: Callable[[list[str], date], dict[str, pd.DataFrame]] = _download,
+                        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                        sleep: Callable[[float], None] = time.sleep,
+                        progress: Callable[[str], None] = partial(print, flush=True)) -> dict[str, Any]:
+    """Wait until Yahoo has the last session's close for a sample of ``symbols``; those that have it stored count as
+    ready. Stores nothing: after ``not_ready`` (waited to the limit) or ``past_limit`` (too late to wait, not asked) the
+    update runs and counts what is missing as it always did."""
+    began = clock()
+    closed = tc.last_closed_session(began)
+    step = max(1, math.ceil(len(symbols) / WAIT_SAMPLE))
+    sample = symbols[::step] if closed is not None else []
+    asked = [s for s in sample if (stored := load(s, directory)) is None or stored.index.max().date() < closed]
+    enough = WAIT_SHARE * len(sample)
+    have = len(sample) - len(asked)
+    if have >= enough:
+        return {"result": "not_needed", "waited_minutes": 0}
+    limit = datetime(closed.year, closed.month, closed.day, WAIT_UNTIL_HOUR, tzinfo=tc.EASTERN)
+    result = "not_ready" if began < limit else "past_limit"
+    while clock() < limit:
+        try:
+            frames = download(asked, closed - timedelta(days=OVERLAP_DAYS))
+        except Exception as exc:  # noqa: BLE001 - a failed read is no answer: ask again
+            progress(f"[WAIT] read failed: {type(exc).__name__}")
+            frames = {}
+        ready = have + sum(any(day == closed for day in frame.index.date) for frame in frames.values())
+        progress(f"[WAIT] {ready} of {len(sample)} symbols have the close of {closed}")
+        if ready >= enough:
+            result = "ready"
+            break
+        sleep(max(0.0, min(WAIT_SECONDS, (limit - clock()).total_seconds())))
+    return {"result": result, "waited_minutes": round((clock() - began).total_seconds() / 60)}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--routes", type=Path, default=DEFAULT_ROUTES)
@@ -457,8 +501,10 @@ def main(argv: list[str] | None = None) -> int:
         symbols = company_symbols(args.routes)
     if args.limit > 0:
         symbols = symbols[:args.limit] + [s for s in BENCHMARKS if s not in symbols[:args.limit]]
+    waited = wait_for_last_close(symbols, args.dir) if args.shortlist else None  # the nightly, before the traders
     status = update(symbols, args.dir, batch=args.batch)
-    print(json.dumps({"counts": status["counts"], "seconds": status["seconds"]}))
+    print(json.dumps({"counts": status["counts"], "seconds": status["seconds"],
+                      **({"waited_for_close": waited} if waited else {})}))
     return 0
 
 

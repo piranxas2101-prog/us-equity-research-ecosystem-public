@@ -971,7 +971,7 @@ Open: the classification desk has 69 open items, 32 of them since September (see
 
 ("ωραία, ξεκίνα με τους agents των κλάδων"; then "ναι, δοκίμασέ τα".)
 
-**What they do and who reads it.** For each shortlist company the sector agents publish a Sector Context Packet with the business model, risks and catalysts (verbatim 10-K sentences), sector KPIs from SEC XBRL and a same-SIC peer group. On the 2026-12-04 nightly 1,170 packets were published and 49 companies were unroutable. Evidence tiers: 7 complete, 891 adequate, 181 partial, 91 insufficient. 945 companies had SEC KPIs and 1,005 had a peer group. In September every field was empty.
+**What they do and who reads it.** For each shortlist company the sector agents publish a Sector Context Packet with the business model, risks and catalysts (verbatim 10-K sentences), sector KPIs from SEC XBRL and a same-SIC peer group. On the 2026-12-04 nightly 1,170 packets were published and 49 companies were unroutable. Evidence tiers: 7 complete, 891 adequate, 181 partial, 91 insufficient. 945 companies had sector KPIs (corrected 2026-12-29: that count includes sentences of the 10-K; about 263 had a figure) and 1,005 had a peer group. In September every field was empty.
 
 Nothing downstream reads them for a decision: not Giannis's score, Petros's verdict, the readiness gate or the traders. Giannis keeps only the packet id, and its KPI reconciliation is "pending"; Petros takes his DCF peers from Giannis's own sector rows. Their work had no job and no measurement.
 
@@ -979,11 +979,15 @@ Nothing downstream reads them for a decision: not Giannis's score, Petros's verd
 
 | KPI | coverage | rank IC (t), 60 sessions | best - worst fifth | within subcategory | verdict |
 |---|---|---|---|---|---|
-| Stock-based pay / revenue (less is better) | 55% | +0.112 (5.0) | +4.8% [0.9, 7.6] 6/6; large caps +6.5% | +0.088 (5.6) | passes |
-| Cash runway of companies burning cash (more is better) | 32% | +0.114 (15.2) | +8.7% [7.3, 10.3] 6/6; large caps +13.4% | +0.103 (13.3) | passes |
+| Stock-based pay / revenue (less is better) | 55% | +0.112 (5.0) | +4.8% [0.9, 7.6] 6/6; large caps +3.5% [-0.6, 6.7] 5/6 (*) | +0.088 (5.6) | passes |
+| Cash runway of companies burning cash (more is better) | 32% | +0.114 (15.2) | +8.7% [7.3, 10.3] 6/6; large caps +3.2% [1.3, 5.5] 4/6 (*) | +0.103 (13.3) | passes |
 | Inventory growth minus sales growth (less is better) | 35% | -0.002 | +0.8% [-0.3, 1.9] 3/6 | -0.004 | no edge |
-| Growth of remaining performance obligations | 12% | +0.037 (2.2) | +2.2% [0.2, 4.5] 3/6 | +0.039 (3.0) | passes, weakly |
+| Growth of remaining performance obligations | 12% | +0.037 (2.2) | +2.2% [0.2, 4.5] 3/6 | +0.039 (3.0) | does not pass (**) |
 | Premium growth (insurers) | 2% | +0.011 | +2.0% [-0.6, 4.8] | -0.004 | no edge |
+
+(*) Corrected 2026-12-29 from the review of 2026-12-12: the first figures (+6.5%, +13.4%) sorted companies by today's size; these use the size of the day.
+For stock-based pay the large-company interval contains zero.
+(**) Corrected 2026-12-29: written as "passes, weakly" with t >= 2 alone. With Holm over the ten looks p is 0.14 (0.10 within subcategory).
 
 Notes:
 - Stock-based pay holds in most subcategories (for example capital goods +0.156, consumer staples products +0.195, healthcare care +0.157).
@@ -2779,3 +2783,95 @@ catalysts alone were weak (0.536 on the next block of dates, 0.497 on the last).
 **Owner's decision, 2026-12-29 («Άσ' την να τρέχει»):** the nightly training goes on, in shadow, with the new check. It changes no score, verdict or order.
 
 Tests: `tests/test_petros_matured_check.py`, `tests/test_petros_model_lab.py`. **To go back:** revert the commits; the registry keeps every night's figures.
+
+## 55. The sector packets say what they really hold (owner's yes, 2026-12-29)
+
+("προχώρα με τον καθαρισμό στα πακέτα των τομέων".) From the review of 2026-12-12 (`docs/agent_reviews/2026-12-12/sector_agents.md`, findings 3-5 and 9-11).
+Nobody reads the packets for a decision: no score, verdict, limit or order changes, and no file of `release_manifest.json`.
+
+**What was wrong.** A 10-K sentence that contains a KPI's name counted as the KPI. Of 895 "adequate" packets on 2026-12-29, 649 had no figure at all.
+Of the 136 sentences kept as banks' capital ratios, most quoted the minimum of the rules.
+
+**Now.**
+- **A sentence is description.** It stays in the packet and in the coverage, but only a figure (reported in XBRL or calculated from it) makes a packet
+  adequate or complete. `sector_kpi_counts` says how many KPIs are figures and how many only sentences. This narrows the tier the owner approved on 2026-10-06.
+- **A bank's capital ratio must be its own.** Kept: a percentage, stated for a date or in the past, with no word of a requirement or a covenant
+  (`filing_sector_text.states_own_ratio`). Some true sentences are lost (FFIN); the KPI is then unknown.
+- **Dollar levels** (inventory, remaining obligations, loss reserves, investment income) carry `comparable_across_companies: false`: facts, not something to rank by.
+- The daily report counts figures and sentences apart. Section 21 is corrected where the review found it wrong.
+
+**Effect, the 1,174 packets of 2026-12-29 recomputed:** adequate 895 -> 246, partial 180 -> 830, complete 9 -> 8, insufficient 90 as before. The fall is the new
+counting, not lost data. Bank sentences on capital ratios 136 -> 14, read one by one; 61 banks go back to unknown.
+About 650 more `sector_evidence_partial` records a night: that reason is tracked and never asks for action (`research_run_receipt.TRACKED_NOT_ACTIONABLE`).
+
+**Not done.** The stored sentences are filtered when read, and the extractor's version stays, so no 10-K is downloaded again; a bank whose two stored
+sentences were both rules gets its own ratio, if it states one, with its next 10-K. The other text KPIs still match by keyword. `confidence` still reads
+"low" wherever a field is unknown, which is everywhere. Bank KPIs from XBRL would need their own five-year test first.
+
+Tests: `tests/test_sector_packet_cleanup.py`. **To go back:** revert the commit; published packets are never rewritten.
+
+## 57. The nightly waits for Yahoo's last close (bug fix, 2026-12-30; owner's yes the same day)
+
+**What was wrong.** Yahoo fills the last session's daily close hours after the bell. Bulk price bars made the nightly faster, so since the night of
+2026-12-28/29 the price update runs at about 20:20 New York instead of 21:10 or later. On 12-29 and 12-30 all but a handful of the 1,236 shortlisted symbols had
+no last close, the second read minutes later changed nothing, and no daily strategy of Yankos or Periklis was judged. At 01:12 New York on 12-30
+Yahoo had the close. The paper session of 12-29 approved 44 ideas, 42 of them `support_bounce_swing`; the day before that strategy had 14 of 43.
+
+**When the close comes** (nights since the second read exists, 2026-12-16): missing at 20:29, 21:10, 21:37, 21:47 and 21:56 New York, partly there at 21:37 on
+12-17, complete at 21:37 on 12-16, 22:09 on 12-24 and 22:22 on 12-18. A few nights only, so the hour is not a rule.
+
+**Now.** Before the shortlist update, `price_history_store.wait_for_last_close` asks for 20 symbols spread over the list every ten minutes and goes on when 90% of
+them have the close, or at 23:00 New York. Nothing is stored or filled in while it waits. If the close never comes, the update runs as before and
+Jarvis reports it. The nightly becomes up to about 2 hours 40 minutes longer. Later runs (after 23:00) and the full update do not wait.
+The nightly's fallback (about 17:45 New York) and a manual evening run with `--shortlist` can wait longer, over 5 hours. Symbols that already have the close
+stored count as ready, so a resumed run does not wait for one that Yahoo never fills. The 90% is a sign, not a measurement: with 20 symbols it can go on
+while 15-25% of the list is still missing; Jarvis reports a share above 20% (code review, 2026-12-30).
+
+`price_history_store.py` is in `release_manifest.json`: a bug fix inside period P2. No score, limit, strategy or order rule changes, but the daily strategies get
+judged again, so other ideas can reach the traders than on the two broken nights.
+
+Tests: `tests/test_price_store_wait.py`. **To go back:** revert the commit.
+
+## 58. A company that moved to a new SEC number is followed, not failed (bug fix, 2027-01-01; waits for the owner's yes to install)
+
+**What was wrong.** The control plane binds each listing to one SEC number and refuses a second one, because a ticker can pass to an unrelated company. Its key
+never changes: the stored company profiles date from 2026-09-17. So a company that moves to a new legal entity failed every night: NVGS (Navigator Holdings ->
+Navigator Gas plc) and PBT (Permian Basin Royalty Trust -> PBT Land & Minerals), and the step `control_plane_batch` ended with code 1.
+
+**Now** (`issuer_succession.py`).
+- The new number is accepted when the SEC filing index holds a merger filing (425, S-4, F-4) that names both companies. The listing gets a second key; the old
+  binding stays untouched.
+- Otherwise nothing is bound. The company is counted as `identity_gap` with the reason `issuer_changed_not_confirmed`, and the daily report names it.
+
+**Trial on a temporary copy of the 2026-12-31 bindings:** 3 listings get a second key (NVGS, PBT, CDLR: Cadeler A/S -> Cadeler plc), 1,430 keep theirs, none is
+unconfirmed.
+
+**What it does not do.** It does not bring the old company's figures: the new number of NVGS has no reported financials yet, so I expect "blocked" until the
+new company reports. The filing index starts on 2026-05-14; an older move is reported as unconfirmed. A shared merger filing shows a deal between the two
+companies, not that one replaced the other; the ticker itself comes from the SEC's own list.
+
+No file of `release_manifest.json` changes; no score, limit or order. Tests: `tests/test_issuer_succession.py`. **To go back:** revert the commit; the added
+bindings stay and the guard refuses again.
+
+## 59. When a nightly reads "needs a look" (owner's yes 2027-01-01, «Ναι, να μπει»)
+
+**What is wrong.** A run is `completed` only with zero open evidence gaps. There are always about 240, so all 85 finished runs since 2026-10-03 read
+"needs a look", the good ones and those on which Yankos could judge almost no symbol.
+
+**Now** (`run_status_rule.py`, asked last by the nightly's launcher). A night needs a look when any of these holds, and the daily report names it:
+- technical errors, failed checks, a failed audit, a failed step after the research, or a company whose analysis failed;
+- more than 20% of Yankos's symbols had no close of the last session (the share at which Jarvis reports the price store as failed);
+- open gaps per shortlisted company more than 10% above the median of the previous 14 runs.
+A figure that was not recorded is unknown and asks for a look. If the rule itself fails, the label stays "needs a look".
+
+**Replay.** The closes figure exists in the archived trader files since 2026-12-12: 18 of the 85 runs. The other 67 stay unknown, so "needs a look".
+Failed companies are counted as after section 58 (since 2026-11-09 every failure was a company with a new SEC number).
+- 9 of the 18 become `completed`: 12-12, 12-13, 12-14, 12-15, 12-17, 12-25, 12-27, 12-28, 12-31.
+- 7 lacked closes: 12-16, 12-18, 12-22, 12-23, 12-24, 12-29, 12-30. 2 had technical errors: 12-19 (2), 12-21 (9).
+- The gap margin (5, 10, 15 or 20%) changes nothing on these 18. On the older runs 10% also marks 11-04, 11-05 and 11-06, a step up to a new level.
+
+**What it does not see.** A slow night (12-31 waited for the SEC because an index day was missing, and reads `completed`), and gaps that grow slowly.
+The 20% and 10% are chosen, not fitted; 18 nights are few.
+
+It changes a label only: no score, limit, strategy or order, and no file of `release_manifest.json`. Tests: `tests/test_run_status_rule.py`.
+**To go back:** revert the commit.

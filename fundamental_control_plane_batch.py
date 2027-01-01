@@ -23,6 +23,7 @@ from giannis_fundamental_agent import (
     load_financial_packet_from_control_plane,
     publish_fundamental_analysis_control_plane,
 )
+from issuer_succession import IssuerChangeUnconfirmed
 from provider_rate_limiter import SharedProviderRateLimiter
 from sector_context_handoff import (
     build_from_profile, publish_sector_context, record_unroutable_sector_context,
@@ -190,7 +191,7 @@ def run_batch(
     results: list[dict[str, Any]] = []
     counts = {"completed": 0, "reused": 0, "blocked": 0, "identity_gap": 0, "failed": 0,
               "sector_context_published": 0, "sector_context_unroutable": 0,
-              "companyfacts_from_store": 0, "sector_kpis_from_sec": 0, "sector_peer_groups": 0,
+              "companyfacts_from_store": 0, "sector_kpis_from_sec": 0, "sector_kpis_text_only": 0, "sector_peer_groups": 0,
               "business_descriptions": 0}
     start_index = 0
     if checkpoint_path.is_file():
@@ -217,7 +218,7 @@ def run_batch(
             profile = _stored_profile(registry_db, ticker) or _fallback_profile(row, run_id)
             profile = {**with_current_classification(profile, current_classification), "run_id": run_id}
             profile_control = publish_profile_to_control_plane(
-                profile, flow_db, canonical_subject_id=subject_id
+                profile, flow_db, canonical_subject_id=subject_id, registry_db=registry_db
             )
             sec_evidence = sector_evidence_sec.build_evidence(
                 ticker=ticker, cik=cik, leaf_node=str(profile.get("taxonomy_node") or ""),
@@ -244,7 +245,9 @@ def run_batch(
                     profile_control_packet_id=profile_control["control_packet_id"],
                 )
                 counts["sector_context_published"] += 1
-                counts["sector_kpis_from_sec"] += int(bool(sector_packet.get("sector_kpis")))
+                kpi_counts = sector_packet["sector_kpi_counts"]  # a figure, or only the 10-K's sentences
+                counts["sector_kpis_from_sec"] += int(kpi_counts["numeric"] > 0)
+                counts["sector_kpis_text_only"] += int(kpi_counts["numeric"] == 0 and kpi_counts["text_only"] > 0)
                 counts["sector_peer_groups"] += int(bool(sector_packet.get("peer_group")))
                 counts["business_descriptions"] += int(any(
                     source.get("provider") == "sec_10k" for source in sector_packet.get("source_references") or []))
@@ -287,6 +290,10 @@ def run_batch(
                 "sector_evidence_tier": (sector_packet or {}).get("evidence_tier"),
                 "fundamental_analysis_control": analysis_control,
             })
+        except IssuerChangeUnconfirmed as exc:  # a company we cannot identify, not a broken step
+            counts["identity_gap"] += 1
+            results.append({"ticker": ticker, "status": "identity_gap", "reason": "issuer_changed_not_confirmed",
+                            "canonical_subject_id": subject_id, "previous_subject_ids": exc.previous})
         except Exception as exc:
             counts["failed"] += 1
             results.append({

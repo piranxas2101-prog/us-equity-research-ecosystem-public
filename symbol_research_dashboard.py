@@ -6,6 +6,7 @@ HTML contains only selected research fields and works directly from disk.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import csv
 from datetime import datetime, timezone
 import hashlib
@@ -238,7 +239,9 @@ def build_symbol_records(artifacts: dict[str, dict[str, Any]], reader: LocalPack
     control = _by_ticker(artifacts.get("control", {}), "results")
     yankos = _group_by_ticker(artifacts.get("yankos", {}), "results")
     periklis = _group_by_ticker(artifacts.get("periklis", {}), "results")
-    sokratis_links = artifacts.get("sokratis", {}).get("decision_links") or []
+    # counted once for every company: a search of the whole list for each one took seconds on a full run
+    sokratis_links = Counter(str(link.get("ticker") or "").upper()
+                             for link in artifacts.get("sokratis", {}).get("decision_links") or [] if isinstance(link, dict))
     records = []
     for ticker, b in babis.items():
         g, p, thesis = giannis.get(ticker, {}), petros.get(ticker, {}), theses.get(ticker, {})
@@ -282,7 +285,7 @@ def build_symbol_records(artifacts: dict[str, dict[str, Any]], reader: LocalPack
                 "control_status": c.get("status") or "not_in_run",
                 "financial_blockers": _items(financial.get("blockers")),
                 "sec_analysis_available": analysis is not None,
-                "sec_analysis": _fields(analysis, ("confidence", "periods", "currency", "growth_analysis", "margin_analysis", "balance_sheet_analysis", "earnings_quality", "cash_flow_analysis", "capital_allocation", "dilution_analysis")),
+                "sec_analysis": _fields(analysis, ("confidence", "periods", "currency", "growth_analysis", "margin_analysis", "balance_sheet_analysis", "earnings_quality", "cash_flow_analysis", "capital_allocation", "dilution_analysis", "stale_items")),
                 "sec_sources": _sources((analysis or {}).get("source_references")),
                 "unknown_fields": _items(g.get("unknown_fields")),
             },
@@ -305,7 +308,7 @@ def build_symbol_records(artifacts: dict[str, dict[str, Any]], reader: LocalPack
             "other_agents": {
                 "yankos": [trader(row) for row in yankos.get(ticker, [])],
                 "periklis": [trader(row) for row in periklis.get(ticker, [])],
-                "sokratis_link_count": sum(1 for link in sokratis_links if isinstance(link, dict) and str(link.get("ticker") or "").upper() == ticker),
+                "sokratis_link_count": sokratis_links[ticker],
             },
         }
         records.append(record)

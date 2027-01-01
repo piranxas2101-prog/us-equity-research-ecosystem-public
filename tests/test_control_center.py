@@ -137,14 +137,20 @@ class ControlCenterHttpTests(unittest.TestCase):
         self.assertEqual(progress["lanes"], {"etf_lane": 1, "issuer_card": 1})
         self.assertEqual(views.lanes()["by_ticker"]["FUND"], {"lane": "etf_lane", "issuer_ticker": None})
 
-    def test_step_timings_are_shown_only_for_the_current_run(self):
-        timings = {"run_id": "full_research_x", "current_step": "giannis_triage", "updated_at": "t",
-                   "steps": [{"key": "babis_refresh", "agent": "babis", "started_at": "a", "finished_at": "b", "seconds": 5},
-                             {"key": "giannis_triage", "agent": "giannis", "started_at": "b", "finished_at": None}]}
-        (self.root / "output" / "pipeline_step_timings_latest.json").write_text(json.dumps(timings), encoding="utf-8")
+    def test_steps_and_the_scan_are_read_from_the_run_of_the_pointer(self):
+        folder = self.root / "output" / "pipeline_runs" / "full_research_x"
+        folder.mkdir(parents=True)
+        (folder / "pipeline_state.json").write_text(json.dumps({"status": "running", "stages": [
+            {"name": "gate_unknown_data", "status": "completed", "seconds": 1}]}), encoding="utf-8")
+        (self.root / "logs").mkdir()
+        (self.root / "logs" / "full_research_control_plane_1.out.log").write_text("start\n", encoding="utf-8")
+        (self.root / "logs" / "daily_pipeline_full_research_x_babis.log").write_text("[OK] ABC | x\n[SKIP] XYZ | y\n", encoding="utf-8")
         views = cc.Views(self.root)
         steps = views._steps({"run_id": "full_research_x"})
-        self.assertEqual((steps["current_step"], [s["agent"] for s in steps["steps"]]), ("giannis_triage", ["babis", "giannis"]))
+        self.assertEqual((steps["current_step"], steps["steps"][0]["status"]), ("gate_personality", "completed"))
+        self.assertEqual(views._progress({"run_id": "full_research_x"})["babis_scanned"], 2)
+        self.assertEqual(views._progress({"run_id": "another_run"})["babis_scanned"], 0)
+        self.assertIsNone(views._steps({"run_id": "../full_research_x"}))
         self.assertIsNone(views._steps({"run_id": "another_run"}))
 
     def test_an_interrupted_run_is_a_finished_state_not_a_stalled_one_and_a_new_run_may_start(self):
@@ -154,6 +160,23 @@ class ControlCenterHttpTests(unittest.TestCase):
         self.assertEqual((status["status"], status["stalled"], status["process_alive"]), ("interrupted", False, False))
         response, body = self.action("/api/actions/start-research-run", {})
         self.assertEqual(response.status, 200, body)
+
+    def test_reports_view_gives_the_four_reports_of_one_day(self):
+        out = self.root / "output"
+        for name in ("daily_reports", "jarvis", "paper_session"):
+            (out / name).mkdir(parents=True, exist_ok=True)
+        (out / "daily_reports" / "full_research_20261231_003501.md").write_text("# α", encoding="utf-8")
+        (out / "daily_reports" / "full_research_20261231_120000.md").write_text("# β", encoding="utf-8")
+        (out / "jarvis" / "report_2026-12-30.md").write_text("# j", encoding="utf-8")
+        (out / "paper_session" / "session_report_20261230.md").write_text("# s", encoding="utf-8")
+        views = cc.Views(self.root)
+        latest = views.reports(None)
+        self.assertEqual((latest["days"], latest["day"]), (["2026-12-31", "2026-12-30"], "2026-12-31"))
+        self.assertEqual((latest["research"]["markdown"], latest["sokratis"], latest["session"], latest["jarvis"]), ("# β", None, None, None))
+        before = views.reports("2026-12-30")
+        self.assertIsNone(before["research"])
+        self.assertEqual((before["session"]["markdown"], before["jarvis"]["markdown"]), ("# s", "# j"))
+        self.assertEqual(views.reports("../../.env")["day"], "2026-12-31")
 
     def test_trading_view_reads_the_session_reports_and_never_writes(self):
         response, body = self.request("GET", "/api/trading")
@@ -174,6 +197,10 @@ class ControlCenterHttpTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/trading")[1])
         self.assertEqual((data["session"], data["sessions"]), ("20261110", ["20261110", "20261109"]))
         self.assertEqual(data["history"][0]["held_average_pct"], 1.0)        # the unknown result is not a zero
+        (folder / "session_report_20261015.json").write_text(json.dumps({"session_date": "2026-10-15"}), encoding="utf-8")
+        first = json.loads(self.request("GET", "/api/trading")[1])["history"][-1]
+        self.assertEqual((first["held"], first["entries"]), (None, None))    # an old report without the list: unknown
+        (folder / "session_report_20261015.json").unlink()
         self.assertNotIn("approved", data["report"]["koulis"])
         self.assertNotIn("cases", data["report"]["flip_shadow"])
         self.assertEqual((len(data["report"]["news"]["material"]), data["report"]["news"]["material_total"]), (60, 80))
@@ -188,8 +215,13 @@ class ControlCenterHttpTests(unittest.TestCase):
         quiet = json.loads(self.request("GET", "/api/trading/live")[1])
         self.assertEqual((quiet["active"], quiet["report"]), (False, None))
         self.assertTrue(all(s["updated_at"] is None for s in quiet["sources"]))     # no file: unknown, not a time
+        self.assertIsNone(quiet["held"])
         stamp = datetime.now().astimezone().isoformat()
         out = self.root / "output"
+        (out / "koulis_order_intents_latest.json").write_text(json.dumps({"generated_at": stamp, "approved_count": 1}), encoding="utf-8")
+        early = json.loads(self.request("GET", "/api/trading/live")[1])
+        self.assertEqual((early["active"], early["held"]), (True, None))             # not checked yet: unknown, not "none held"
+        (out / "koulis_order_intents_latest.json").unlink()
         (out / "multi_day_monitor_latest.json").write_text(json.dumps({
             "run_timestamp": stamp, "positions": 2, "holds_count": 2, "actions_count": 0,
             "holds": [{"ticker": "AEM", "agent": "yankos", "trade_direction": "long", "position_plpc": 0.0123},
@@ -204,6 +236,8 @@ class ControlCenterHttpTests(unittest.TestCase):
         self.assertTrue(live["active"])
         held = {h["ticker"]: h["result_pct"] for h in live["report"]["held_positions"]}
         self.assertEqual(held, {"AEM": 1.23, "NVDA": None})
+        self.assertEqual(live["held"], {"count": 2, "known": 1, "winners": 1, "losers": 0, "mean_pct": 1.23})
+        self.assertEqual((live["near_stop"], live["stop_unknown"]), ([], 2))
         self.assertIsNone(live["report"]["spy_open_to_close_pct"])                   # known only after the close
         self.assertEqual(live["miltos"]["still_waiting"][0]["ticker"], "MU")
         self.assertEqual(live["monitors"]["multi_day_monitor"]["positions"], 2)
@@ -347,9 +381,66 @@ class ControlCenterHttpTests(unittest.TestCase):
         yankos = next(g for g in today["held"]["groups"] if g["agent"] == "yankos")
         self.assertEqual((yankos["positions"], yankos["known"], yankos["mean_pct"]), (4, 3, -3.33))  # unknown is not a zero
         self.assertEqual((today["held"]["positions"], today["held"]["with_result"]), (5, 4))
-        self.assertEqual([h["excess_pct"] for h in today["history"]], [None, 1.36])            # SPY unknown: excess unknown
+        # the positions' own result and the market's day apart (owner 2027-01-01): one is not subtracted from the other
+        self.assertEqual([h["spy_open_to_close_pct"] for h in today["history"]], [None, -1.29])
+        self.assertTrue(all("excess_pct" not in h for h in today["history"]))
         self.assertEqual(list(today["session"]["koulis"]["top_reason"]), ["b", 5])
         self.assertEqual(sorted(p.name for p in (self.root / "output").rglob("*")), before)    # nothing written
+
+    # -- the home page in one screen (owner 2027-01-01)
+    def test_the_home_line_names_what_waits_and_never_turns_unknown_into_nothing(self):
+        def owner(**counts):
+            kinds = ("proposals", "classification", "models", "labs", "coder_review")
+            return {"groups": [{"kind": k, "count": counts.get(k, 0), "items": []} for k in kinds],
+                    "restart": {"text": counts.get("restart")}}
+
+        nothing = cc.waits_for_owner(owner(), desks=0)
+        self.assertEqual(nothing, {"items": [], "unknown": []})
+        one = cc.waits_for_owner(owner(restart="Κάνε επανεκκίνηση στον υπολογιστή μόλις μπορέσεις."), desks=0)
+        self.assertEqual([i["text"] for i in one["items"]], ["επανεκκίνηση του υπολογιστή"])
+        self.assertIn("μόλις μπορέσεις", one["items"][0]["detail"])
+        many = cc.waits_for_owner(owner(proposals=1, classification=12, models=2, coder_review=1), desks=3)
+        self.assertEqual([(i["text"], i["href"]) for i in many["items"]],
+                         [("1 πρόταση του Jarvis", "#/jarvis"), ("12 σύμβολα για κατηγοριοποίηση", "#/review"),
+                          ("2 μοντέλα για προαγωγή", "#/jarvis"), ("1 κώδικας του Jarvis για έλεγχο", "#/jarvis"),
+                          ("3 απαντήσεις σε εκκρεμότητες", "#/pending")])
+        self.assertEqual(cc.waits_for_owner(owner(labs=3), desks=0)["items"], [])   # built with Claude: not on the line
+        unread = cc.waits_for_owner(owner(classification=None, labs=None), desks=0)
+        self.assertEqual(unread, {"items": [], "unknown": ["κατηγοριοποίηση"]})
+
+    def test_the_symbol_page_reads_the_latest_session_and_says_the_day_of_the_research(self):
+        folder = self.root / "output" / "paper_session"
+        folder.mkdir()
+        for name, tickers in (("20261230", ["OLD"]), ("20261231", ["AMP"])):
+            (folder / f"session_report_{name}.json").write_text(json.dumps({"session_date": name, "held_positions": [
+                {"ticker": t, "agent": "yankos", "direction": "long"} for t in tickers]}), encoding="utf-8")
+        run = self.root / "output" / "runs" / "full_research_x"
+        run.mkdir(parents=True)
+        (run / "manifest.json").write_text(json.dumps({"captured_at": "2026-12-31T03:55:00+00:00"}), encoding="utf-8")
+        views = cc.Views(self.root)
+        with mock.patch.object(views, "run_records", return_value={"run_id": "full_research_x", "records": {}}), \
+                mock.patch.object(views, "lanes", return_value={"by_ticker": {}}):
+            amp, old = views.symbol("amp", None), views.symbol("OLD", None)
+        self.assertEqual((amp["captured_at"], amp["summary"]["held"]["session_date"]), ("2026-12-31T03:55:00+00:00", "20261231"))
+        self.assertEqual((len(amp["summary"]["held"]["positions"]), old["summary"]["held"]["positions"]), (1, []))
+
+    def test_the_list_of_symbols_knows_what_is_held_and_says_when_it_does_not(self):
+        record = {"company": "Ameriprise", "babis": {}, "giannis": {"score_final": 8.18}, "petros": {"petros_score": None},
+                  "other_agents": {"yankos": [], "periklis": []}}
+        views = cc.Views(self.root)
+        run = {"run_id": "r", "records": {"AMP": record}, "audit_status": None, "coverage": {}}
+        with mock.patch.object(views, "run_records", return_value=run), \
+                mock.patch.object(views, "registry_nodes", return_value={}):
+            unknown = views.symbols(None)
+            folder = self.root / "output" / "paper_session"
+            folder.mkdir()
+            (folder / "session_report_20261231.json").write_text(json.dumps({"session_date": "2026-12-31", "held_positions": [
+                {"ticker": "AMP", "result_pct": -2.85}, {"ticker": "AMP", "result_pct": 1.0}]}), encoding="utf-8")
+            known = views.symbols(None)
+        self.assertEqual((unknown["held_known"], unknown["rows"][0]["held"]), (False, None))
+        self.assertEqual((known["held_known"], known["rows"][0]["held"]), (True, [-2.85, 1.0]))
+        self.assertEqual((unknown["held_date"], known["held_date"]), (None, "2026-12-31"))
+        self.assertIsNone(known["rows"][0]["petros_score"])
 
     def test_health_asks_ollama_and_never_starts_it(self):
         asked = []
@@ -420,6 +511,15 @@ class JarvisPageTests(unittest.TestCase):
     def test_jarvis_view_without_files(self):
         data = self.get("/api/jarvis")
         self.assertEqual((data["proposals"], data["report_md"], data["dates"], data["chat"]), ([], None, [], []))
+        self.assertIsNone(data["problem_lines"])  # no pass was read: unknown, never "no problems"
+
+    def test_jarvis_view_says_what_went_wrong_and_what_waits_in_few_words(self):  # owner 2027-01-01
+        folder = self.root / "output" / "jarvis"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "report_latest.json").write_text(json.dumps({"problem_lines": ["έλειψε μία τιμή"]}), encoding="utf-8")
+        data = self.get("/api/jarvis")
+        self.assertEqual(data["problem_lines"], ["έλειψε μία τιμή"])
+        self.assertEqual(data["waits"], self.get("/api/today")["waits"])  # the same words as the home page
 
     def test_jarvis_view_shows_the_last_results_reading(self):  # owner 2026-12-23
         self.assertIsNone(self.get("/api/jarvis")["results_md"])

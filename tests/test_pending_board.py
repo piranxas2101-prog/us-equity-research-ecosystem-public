@@ -84,7 +84,7 @@ class PendingBoardTests(unittest.TestCase):
         views = cc.Views(self.root)
         self.assertEqual(views.pending()["waiting"], 1)
         self.assertEqual(views.health()["pending_waiting"], 1)
-        self.assertEqual(views.today()["pending"]["waiting"], 1)
+        self.assertIn("#/pending", [i["href"] for i in views.today()["waits"]["items"]])  # on the home page's line since 2027-01-01
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import sqlite3
 from typing import Any
 
 from control_plane_store import DEFAULT_CONTROL_PLANE_DB, connect as connect_control_plane
+import issuer_succession
 import research_control_plane
 from research_registry.core import DEFAULT_DB, PROJECT, connect, digest
 from sector_ecosystem_integration import schema as ecosystem_schema
@@ -143,8 +144,13 @@ def build_profile(listing: dict[str, Any], packet: dict[str, Any] | None,
 
 def publish_profile(
     db: sqlite3.Connection, profile: dict[str, Any], *, canonical_subject_id: str | None = None,
+    registry_db: Path | None = None,
 ) -> dict[str, Any]:
-    """Publish one stored profile as source-aware, resumable control-plane data."""
+    """Publish one stored profile as source-aware, resumable control-plane data.
+
+    With ``registry_db`` a listing whose issuer moved to a new SEC number is bound to it when a filing confirms it
+    (issuer_succession.py); without it a second issuer is refused, as before.
+    """
     research_control_plane.init_schema(db)
     run_id = str(profile.get("run_id") or "").strip()
     snapshot_id = str(profile.get("snapshot_id") or "").strip()
@@ -154,6 +160,8 @@ def publish_profile(
         raise ValueError("Company profile lacks run/listing identity for control-plane publishing.")
     listing_subject_id = f"listing:{snapshot_id}:{venue_code}:{ticker}"
     subject_id = str(canonical_subject_id or listing_subject_id).strip()
+    if registry_db is not None:
+        listing_subject_id = issuer_succession.listing_key(db, registry_db, listing_subject_id, subject_id)
     research_control_plane.register_subject_alias(
         db, alias_subject_id=listing_subject_id, canonical_subject_id=subject_id,
         alias_kind="listing", source="company_profile_agent",
@@ -230,12 +238,12 @@ def publish_profile(
 
 def publish_profile_to_control_plane(
     profile: dict[str, Any], db_path: Path = DEFAULT_CONTROL_PLANE_DB,
-    *, canonical_subject_id: str | None = None,
+    *, canonical_subject_id: str | None = None, registry_db: Path | None = None,
 ) -> dict[str, Any]:
     """Publish a profile to the ecosystem-wide packet store, not the registry DB."""
     db = connect_control_plane(db_path)
     try:
-        return publish_profile(db, profile, canonical_subject_id=canonical_subject_id)
+        return publish_profile(db, profile, canonical_subject_id=canonical_subject_id, registry_db=registry_db)
     finally:
         db.close()
 

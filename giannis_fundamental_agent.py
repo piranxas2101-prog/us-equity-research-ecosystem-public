@@ -7,12 +7,13 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from financial_evidence_packet import readiness_gate
 import research_control_plane
 from research_information_flow import ResearchPacketRegistry, digest
+from sec_fundamental_ratios import MAX_PERIOD_AGE_DAYS
 
 SCHEMA = "ecosystem.fundamental_analysis_packet.v2"
 
@@ -72,7 +73,7 @@ def publish_fundamental_analysis_control_plane(
             subject_id=subject_id,
             inputs=inputs,
             config={"analysis_schema": analysis.get("schema"), "input_signature": analysis.get("input_signature")},
-            implementation_version="giannis_fundamental_agent.v2",
+            implementation_version="giannis_fundamental_agent.v2-item-age",
         )
         checkpoint = research_control_plane.acquire_checkpoint(
             db,
@@ -161,21 +162,48 @@ def _value(packet: dict[str, Any], field: str) -> float | None:
     try: return float(raw) if raw is not None else None
     except (TypeError, ValueError): return None
 
+def _stale_items(packet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The items of the packet whose period ended more than MAX_PERIOD_AGE_DAYS before its ``as_of``.
+
+    The packet keeps the most recent fact of every item, however old (Ameriprise: long-term debt last in 2010 next to
+    the cash of 2026), and its readiness judges only the income statement. The analysis reads an old item as unknown
+    and lists it here with its value and date. An item without a period, or a packet without a date, is not judged.
+    """
+    try:
+        as_of = date.fromisoformat(str(packet.get("as_of"))[:10])
+    except ValueError:
+        return []
+    stale = []
+    for field, fact in sorted((packet.get("values") or {}).items()):
+        try:
+            end = date.fromisoformat(str(fact["period_end"])[:10])
+        except (KeyError, TypeError, ValueError):
+            continue
+        age = (as_of - end).days
+        if age > MAX_PERIOD_AGE_DAYS:
+            stale.append({"field": field, "value": fact.get("value"), "unit": fact.get("unit"),
+                          "period_end": end.isoformat(), "age_days": age})
+    return stale
+
 def analyze_financial_packet(packet: dict[str, Any], *, run_id: str,
                              sector_context_packet_id: str | None = None) -> dict[str, Any]:
     readiness = dict(packet.get("readiness") or readiness_gate(packet))
     if not readiness.get("ready_for_fundamental_synthesis"):
         raise ValueError("Financial readiness gate did not pass")
-    revenue, net_income = _value(packet, "revenue"), _value(packet, "net_income")
-    cash, debt, ocf = _value(packet, "cash"), _value(packet, "debt"), _value(packet, "operating_cash_flow")
-    equity = _value(packet, "stockholders_equity")
+    stale = _stale_items(packet)
+    stale_fields = {item["field"] for item in stale}
+    current = {field: fact for field, fact in (packet.get("values") or {}).items() if field not in stale_fields}
+    readings = {"values": current}  # the packet itself is immutable and keeps every item
+    revenue, net_income = _value(readings, "revenue"), _value(readings, "net_income")
+    cash, debt, ocf = _value(readings, "cash"), _value(readings, "debt"), _value(readings, "operating_cash_flow")
+    equity = _value(readings, "stockholders_equity")
     net_cash = cash - debt if cash is not None and debt is not None else None
     net_margin = net_income / revenue if revenue not in (None, 0) and net_income is not None else None
-    coverage = len(packet.get("values") or {})
+    coverage = len(current)
     confidence = "high" if coverage >= 8 and not packet.get("conflicts") else "medium" if coverage >= 5 else "low"
     source_refs = list(packet.get("source_references") or [])
     claim_links = [{"claim": f"reported_{ref.get('field')}", "source_reference": ref}
-                   for ref in source_refs]
+                   for ref in source_refs if ref.get("field") not in stale_fields]
     body = {
         "schema": SCHEMA, "run_id": run_id, "symbol": packet.get("ticker"),
         "sector_context_packet_id": sector_context_packet_id,
@@ -191,9 +219,13 @@ def analyze_financial_packet(packet: dict[str, Any], *, run_id: str,
         "dilution_analysis": {"status": "unknown", "reason": "share_history_not_in_packet"},
         "sector_kpi_reconciliation": {"status": "pending" if sector_context_packet_id else "not_available"},
         "financial_risks": list(readiness.get("warnings") or []),
-        "source_references": source_refs, "unknown_fields": list(packet.get("unknown_fields") or []),
+        "source_references": source_refs, "unknown_fields": [
+            *(packet.get("unknown_fields") or []),
+            *({"field": item["field"], "reason_code": "stale", "provider": "sec_edgar",
+               "period_end": item["period_end"]} for item in stale)],
+        "stale_items": stale,
         "evidence_gap_ids": [], "confidence": confidence, "claim_source_links": claim_links,
-        "input_packet_ids": [packet.get("packet_id")], "input_signature": digest({"packet": packet.get("payload_sha256"), "sector": sector_context_packet_id, "contract": "v2"}),
+        "input_packet_ids": [packet.get("packet_id")], "input_signature": digest({"packet": packet.get("payload_sha256"), "sector": sector_context_packet_id, "contract": "v2-item-age"}),
         "created_at": datetime.now(timezone.utc).isoformat(), "llm_calls": 0,
         "technical_inputs_used": False, "trade_instruction": False,
     }

@@ -22,13 +22,20 @@ def _has_value(value: Any) -> bool:
 
 # Evidence tiers, approved by the owner 2026-10-06 (docs/REDESIGN_NOTES_2026-10.md 4θ): coverage of the framework
 # (nine qualitative fields plus the required KPIs), with "adequate" also needing a sourced business model and a KPI.
+# Since 2026-12-29 (owner's yes, RULES_REVIEW section 55) that KPI is a number: a 10-K sentence that only names the KPI
+# stays in the packet as description and in the coverage, but does not make a packet adequate or complete.
 PARTIAL_MIN_COVERAGE = 0.20
 ADEQUATE_MIN_COVERAGE = 0.50
 
 
+def is_statement(kpi: Any) -> bool:
+    """A KPI answered only by the company's own sentences, not by a reported or calculated figure."""
+    return isinstance(kpi, dict) and kpi.get("basis") == "issuer_management_claim"
+
+
 def evidence_tier(answered: int, required: int, *, has_business_model: bool, kpi_count: int) -> str:
     share = answered / required if required else 0.0
-    if required and answered >= required:
+    if required and answered >= required and kpi_count >= 1:
         return "complete"
     if share >= ADEQUATE_MIN_COVERAGE and has_business_model and kpi_count >= 1:
         return "adequate"
@@ -75,6 +82,9 @@ def analyze_sector_evidence(expected_sector: str, identity: dict[str, Any], evid
         "answered": sum(_has_value(supplied[f]) for f in ANALYSIS_FIELDS if f != "sector_kpis")
         + sum(_has_value(sector_kpis.get(kpi)) for kpi in required_kpis),
         "required": len(ANALYSIS_FIELDS) - 1 + len(required_kpis)}
+    answered_kpis = [sector_kpis[kpi] for kpi in required_kpis if _has_value(sector_kpis.get(kpi))]
+    text_only = sum(is_statement(kpi) for kpi in answered_kpis)
+    kpi_counts = {"numeric": len(answered_kpis) - text_only, "text_only": text_only}
     stamp = datetime.now(timezone.utc).isoformat()
     identity_hash = [identity.get(key) for key in ("run_id", "snapshot_id", "venue_code", "symbol", "classification_id", "leaf_node")]
     packet = {
@@ -97,9 +107,10 @@ def analyze_sector_evidence(expected_sector: str, identity: dict[str, Any], evid
         "unknown_fields": sorted(unknown), "evidence_gap_ids": gaps,
         # how much of the framework is answered: the nine qualitative fields plus each required KPI
         "evidence_coverage": coverage,
+        "sector_kpi_counts": kpi_counts,
         "evidence_tier": evidence_tier(coverage["answered"], coverage["required"],
                                        has_business_model=_has_value(supplied["business_model"]),
-                                       kpi_count=sum(_has_value(sector_kpis.get(kpi)) for kpi in required_kpis)),
+                                       kpi_count=kpi_counts["numeric"]),
         "confidence": confidence,
         "status": "complete" if confidence in {"high", "medium"} else "review_required",
         "created_at": stamp,

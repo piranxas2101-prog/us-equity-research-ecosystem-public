@@ -235,11 +235,19 @@ def _attention_section(run_dir: Path, previous: Path | None, state: dict[str, An
     if state.get("after_run_warnings"):
         items.append("Απέτυχαν βήματα μετά την έρευνα (η έρευνα ολοκληρώθηκε κανονικά): "
                      + " · ".join(str(w) for w in state["after_run_warnings"]) + ".")
+    # the other reasons of run_status_rule.py have their own line above or below
+    items += [f"{str(r['text'])[:1].upper()}{str(r['text'])[1:]}." for r in state.get("status_reasons") or []
+              if isinstance(r, dict) and r.get("text") and (r.get("code") in ("missing_closes", "gaps", "failed_error_checks", "agent_audit")
+                                                             or str(r.get("code")).endswith("_unknown"))]
     art = run_dir / "artifacts"
-    counts = _load(art / "fundamental_control_plane_batch_latest.json").get("counts") or {}
+    batch = _load(art / "fundamental_control_plane_batch_latest.json")
+    counts = batch.get("counts") or {}
     old_counts = _load(previous / "artifacts" / "fundamental_control_plane_batch_latest.json").get("counts") or {} if previous else {}
     if counts.get("failed"):
         items.append(f"Η ανάλυση εταιρειών απέτυχε για {counts['failed']} εταιρείες.")
+    changed = [str(row.get("ticker")) for row in batch.get("results") or [] if row.get("reason") == "issuer_changed_not_confirmed"]
+    if changed:
+        items.append(f"Άλλαξε ο αριθμός SEC χωρίς έγγραφο που να συνδέει την παλιά με τη νέα εταιρεία: {', '.join(sorted(changed))}.")
     for key, label in (("blocked", "μπλοκαρισμένα οικονομικά SEC"), ("identity_gap", "εταιρείες χωρίς ταυτότητα SEC"),
                        ("sector_context_unroutable", "εταιρείες χωρίς τομέα")):
         now, before = counts.get(key), old_counts.get(key)
@@ -389,7 +397,8 @@ def build_report(run_dir: Path, timings: dict[str, Any] | None = None, state: di
         if coverage:
             answered = sum(int(c.get("answered") or 0) for c in coverage)
             required = sum(int(c.get("required") or 0) for c in coverage)
-            lines.append(f"- Τομεακά στοιχεία από τη SEC: δείκτες κλάδου σε {_v(counts.get('sector_kpis_from_sec'), 0)}, "
+            lines.append(f"- Τομεακά στοιχεία από τη SEC: αριθμητικοί δείκτες κλάδου σε {_v(counts.get('sector_kpis_from_sec'), 0)}, "
+                         f"μόνο προτάσεις του 10-K σε {_v(counts.get('sector_kpis_text_only'))}, "
                          f"ομάδα ομοειδών (ίδιο SIC) σε {_v(counts.get('sector_peer_groups'), 0)}, "
                          f"περιγραφή από το 10-K σε {_v(counts.get('business_descriptions'), 0)} εταιρείες· "
                          f"απαντημένα πεδία πλαισίου {answered} από {required} ({answered / required * 100:.1f}%).")

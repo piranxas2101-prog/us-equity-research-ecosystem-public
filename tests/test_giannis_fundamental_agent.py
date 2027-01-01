@@ -1,3 +1,4 @@
+import copy
 import unittest
 import sqlite3
 from pathlib import Path
@@ -10,6 +11,7 @@ from giannis_fundamental_agent import (
 )
 from research_information_flow import ObservationEnvelope, ResearchPacketRegistry
 from research_workflow_orchestrator import publish_financial_evidence_control_plane
+from sec_fundamental_ratios import MAX_PERIOD_AGE_DAYS
 
 class GiannisFundamentalAgentTests(unittest.TestCase):
     def packet(self):
@@ -27,6 +29,47 @@ class GiannisFundamentalAgentTests(unittest.TestCase):
         self.assertEqual(result["llm_calls"], 0)
         self.assertFalse(result["technical_inputs_used"])
         self.assertTrue(result["claim_source_links"])
+
+    def aged_packet(self, field, period_end, as_of="2026-12-31"):
+        packet = self.packet()
+        for name, fact in packet["values"].items():
+            fact["period_end"] = period_end if name == field else "2026-09-30"
+        packet["as_of"] = as_of
+        packet["readiness"] = readiness_gate(packet)
+        return packet
+
+    def test_an_old_item_is_unknown_and_listed_with_its_date(self):
+        packet = self.aged_packet("debt", "2010-06-30")
+        before = copy.deepcopy(packet)
+        result = analyze_financial_packet(packet, run_id="run-1")
+        self.assertIsNone(result["balance_sheet_analysis"]["debt"])
+        self.assertIsNone(result["balance_sheet_analysis"]["net_cash"])
+        self.assertEqual(result["balance_sheet_analysis"]["cash"], 30)
+        self.assertEqual(result["stale_items"], [{"field": "debt", "value": 5, "unit": "USD",
+                                                  "period_end": "2010-06-30", "age_days": 6028}])
+        self.assertIn({"field": "debt", "reason_code": "stale", "provider": "sec_edgar",
+                       "period_end": "2010-06-30"}, result["unknown_fields"])
+        self.assertNotIn("reported_debt", [link["claim"] for link in result["claim_source_links"]])
+        self.assertEqual(packet, before)  # the evidence packet keeps the item
+
+    def test_the_age_limit_itself_is_still_current(self):
+        self.assertEqual(MAX_PERIOD_AGE_DAYS, 456)
+        at_limit = analyze_financial_packet(self.aged_packet("debt", "2025-10-01"), run_id="run-1")
+        self.assertEqual(at_limit["balance_sheet_analysis"]["net_cash"], 25)
+        self.assertEqual(at_limit["stale_items"], [])
+        over = analyze_financial_packet(self.aged_packet("debt", "2025-09-30"), run_id="run-1")
+        self.assertIsNone(over["balance_sheet_analysis"]["net_cash"])
+
+    def test_old_items_do_not_count_as_coverage(self):
+        packet = self.aged_packet("debt", "2010-06-30")
+        packet["values"]["cash"]["period_end"] = "2012-06-30"
+        self.assertEqual(analyze_financial_packet(self.packet(), run_id="r")["confidence"], "medium")
+        self.assertEqual(analyze_financial_packet(packet, run_id="r")["confidence"], "low")
+
+    def test_an_item_without_a_period_is_not_judged(self):
+        packet = self.aged_packet("debt", "2026-09-30")
+        del packet["values"]["debt"]["period_end"]
+        self.assertEqual(analyze_financial_packet(packet, run_id="r")["balance_sheet_analysis"]["net_cash"], 25)
 
     def test_consumes_financial_evidence_by_control_packet_id_and_publishes_handoff(self):
         with tempfile.TemporaryDirectory() as folder:

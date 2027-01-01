@@ -159,9 +159,35 @@ def compute_ratios(raw: dict[str, Any], as_of: date) -> dict[str, Any]:
         "current_ratio": (_ratio(assets["val"], liabilities["val"])
                           if same_unit(assets, liabilities) and assets["end"] == liabilities["end"] else None),
     }
-    return {"values": values,
+    inputs = {"roe": (income, equity), "profit_margin": (income, revenue), "gross_margin": (gross, revenue),
+              "revenue_growth": (revenue,), "earnings_growth": (income,), "debt_to_equity": (debt, equity),
+              "current_ratio": (assets, liabilities)}
+    # the end of the oldest statement behind each value: ``fresh_values`` judges every ratio by its own inputs
+    oldest = {metric: min(part["end"] for part in parts if part)
+              for metric, parts in inputs.items() if values[metric] is not None}
+    return {"values": values, "oldest_input_end": oldest,
             "periods": {"income_statement_end": (income or revenue or {}).get("end"),
                         "balance_sheet_end": (equity or {}).get("end")}}
+
+
+MAX_PERIOD_AGE_DAYS = 456  # ~15 months: an older income statement or balance sheet is unknown, not current
+
+
+def fresh_values(computed: dict[str, Any], as_of: date) -> dict[str, float | None]:
+    """The values of ``compute_ratios`` with every ratio unknown when ONE of its inputs is older than
+    MAX_PERIOD_AGE_DAYS, so that the rules fall back to yfinance for it (labelled secondary).
+
+    A company can stop using one SEC concept and keep the others (Ameriprise: long-term debt last in 2010, equity
+    of 2026), so the date of the whole statement says nothing about a single item (owner's yes 2027-01-01).
+    """
+    ends = computed["oldest_input_end"]
+
+    def fresh(metric: str) -> bool:
+        end = _day(ends.get(metric))
+        return end is not None and (as_of - end).days <= MAX_PERIOD_AGE_DAYS
+
+    return {metric: value if value is not None and fresh(metric) else None
+            for metric, value in computed["values"].items()}
 
 
 def verdict(rule: dict[str, Any], value: float | None) -> str:
@@ -272,21 +298,21 @@ def load_ratios(rows: list[dict[str, Any]], as_of: date,
             raw = json.loads(gzip.decompress(path.read_bytes()))
         except (OSError, EOFError, ValueError):
             continue
-        result[ticker] = compute_ratios(raw, as_of)
+        computed = compute_ratios(raw, as_of)
+        result[ticker] = {**computed, "values": fresh_values(computed, as_of)}
     return result
 
 
 FLOW_METRICS = ("roe", "profit_margin", "gross_margin", "revenue_growth", "earnings_growth")
 BALANCE_METRICS = ("roe", "debt_to_equity", "current_ratio")
-MAX_PERIOD_AGE_DAYS = 456  # ~15 months: an older income statement or balance sheet is unknown, not current
 
 
 class SecRatioSource:
     """Babis's rule ratios from the stored SEC companyfacts, computed once per stored document.
 
     Ratios are cached per CIK with the document's hash (``cache/sec_ratios.json``), so a night recomputes only the
-    companies whose companyfacts changed. A ratio built on an income statement or balance sheet older than
-    MAX_PERIOD_AGE_DAYS is left unknown, so Babis falls back to yfinance for it (labelled secondary).
+    companies whose companyfacts changed. A ratio with an input older than MAX_PERIOD_AGE_DAYS is left unknown
+    (``fresh_values``), so Babis falls back to yfinance for it (labelled secondary).
     """
 
     def __init__(self, directory: Path = periodic_filing.DEFAULT_DIR,
@@ -308,7 +334,7 @@ class SecRatioSource:
         except (OSError, ValueError, KeyError):
             return None
         cached = self.cache.get(cik)
-        if cached and cached.get("sha256") == sha:
+        if cached and cached.get("sha256") == sha and "oldest_input_end" in cached:  # older entries lack the dates
             return cached
         try:
             raw = json.loads(gzip.decompress((self.directory / f"{stem}.json.gz").read_bytes()))
@@ -316,6 +342,7 @@ class SecRatioSource:
             return None
         computed = compute_ratios(raw, self.today)
         entry = {"sha256": sha, "values": computed["values"],
+                 "oldest_input_end": {k: v.isoformat() for k, v in computed["oldest_input_end"].items()},
                  "periods": {k: (v.isoformat() if isinstance(v, date) else v) for k, v in computed["periods"].items()}}
         self.cache[cik], self.changed = entry, True
         return entry
@@ -325,13 +352,7 @@ class SecRatioSource:
         entry = self._entry(cik) if cik else None
         if not entry:
             return None
-        values = dict(entry["values"])
-        for period_key, metrics in (("income_statement_end", FLOW_METRICS), ("balance_sheet_end", BALANCE_METRICS)):
-            end = _day(entry["periods"].get(period_key))
-            if end is None or (self.today - end).days > MAX_PERIOD_AGE_DAYS:
-                for metric in metrics:
-                    values[metric] = None
-        return values
+        return fresh_values(entry, self.today)
 
     def save(self) -> None:
         if self.changed:

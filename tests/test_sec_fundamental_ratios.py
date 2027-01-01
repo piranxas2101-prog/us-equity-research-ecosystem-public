@@ -127,8 +127,68 @@ class SecFirstTests(unittest.TestCase):
         self.assertEqual(score, round(2.0 / 6.5 * 100, 2))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class OldInputTests(unittest.TestCase):
+    """Owner 2027-01-01: AMP's debt of 2010 stood next to its equity of 2026."""
+
+    def store(self, folder, raw):
+        import gzip
+        import json
+        (folder / "CIK0000000001.json.gz").write_bytes(gzip.compress(json.dumps(raw).encode()))
+        (folder / "CIK0000000001.meta.json").write_text(json.dumps({"sha256": "s"}))
+        (folder / "tickers.json").write_text(json.dumps({"fields": ["cik", "name", "ticker", "exchange"],
+                                                         "data": [[1, "Acme", "ACME", "NYSE"]]}))
+
+    def both(self, raw, today=date(2026, 10, 1)):
+        """The values Giannis gets and the values Babis gets."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            self.store(folder, raw)
+            rows = [{"ticker": "ACME"}]
+            sfr.annotate_rows(rows, today, folder, folder / "tickers.json")
+            babis = sfr.SecRatioSource(folder, folder / "tickers.json", today=today).values("ACME")
+        self.assertEqual(rows[0]["sec_ratio_values"], babis)
+        return babis
+
+    def test_one_old_item_is_unknown_and_the_rest_stay(self):
+        raw = company()
+        raw["facts"]["us-gaap"]["LongTermDebt"]["units"]["USD"] = [point(250, "2010-06-30", filed="2010-08-04")]
+        values = self.both(raw)
+        self.assertIsNone(values["debt_to_equity"])
+        self.assertAlmostEqual(values["roe"], 150 / 500)
+        self.assertAlmostEqual(values["current_ratio"], 1.5)
+
+    def test_old_revenue_gives_no_growth_while_income_is_current(self):
+        raw = company()
+        raw["facts"]["us-gaap"]["Revenues"]["units"]["USD"] = [
+            flow_fact(900, "2016-01-01", "2016-12-31", form="10-K", filed="2017-02-20"),
+            flow_fact(500, "2015-01-01", "2015-12-31", form="10-K", filed="2016-02-20")]
+        values = self.both(raw)
+        self.assertIsNone(values["revenue_growth"])
+        self.assertAlmostEqual(values["earnings_growth"], 0.6)
+
+    def test_all_statements_old_leaves_everything_unknown_for_both_agents(self):
+        self.assertTrue(all(value is None for value in self.both(company(), date(2028, 1, 1)).values()))
+
+    def test_the_limit_itself_still_counts(self):
+        from datetime import timedelta
+        last = date(2026, 6, 30) + timedelta(days=sfr.MAX_PERIOD_AGE_DAYS)
+        self.assertIsNotNone(self.both(company(), last)["current_ratio"])
+        self.assertIsNone(self.both(company(), last + timedelta(days=1))["current_ratio"])
+
+    def test_a_ratio_cache_written_before_the_dates_existed_is_computed_again(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            self.store(folder, company())
+            cache = folder / "ratios.json"
+            cache.write_text(json.dumps({"1": {"sha256": "s", "values": {"debt_to_equity": 999.0}, "periods": {}}}))
+            source = sfr.SecRatioSource(folder, folder / "tickers.json", cache, date(2026, 10, 1))
+            self.assertAlmostEqual(source.values("ACME")["debt_to_equity"], 50.0)
+            self.assertTrue(source.changed)
 
 
 class ConceptChoiceTests(unittest.TestCase):
@@ -169,3 +229,7 @@ class ConceptChoiceTests(unittest.TestCase):
             self.assertIsNone(later.values("ACME")["profit_margin"])  # the statement is now too old: unknown
             self.assertFalse(later.changed)  # read from the ratio cache, not recomputed
             self.assertIsNone(source.values("NOPE"))
+
+
+if __name__ == "__main__":
+    unittest.main()

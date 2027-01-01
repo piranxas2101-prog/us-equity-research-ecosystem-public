@@ -216,6 +216,11 @@
           ["Ταμείο", a.balance_sheet_analysis?.cash], ["Χρέος", a.balance_sheet_analysis?.debt],
           ["Καθαρό ταμείο", a.balance_sheet_analysis?.net_cash], ["Λειτουργική ταμειακή ροή", a.cash_flow_analysis?.operating_cash_flow],
           ["Κατάσταση ανάπτυξης", a.growth_analysis?.status], ["Κεφαλαιακή κατανομή", a.capital_allocation?.status]]);
+        const itemNames = {cash:"Ταμείο", debt:"Χρέος", revenue:"Έσοδα", net_income:"Καθαρά κέρδη", gross_profit:"Μικτό κέρδος",
+          operating_cash_flow:"Λειτουργική ταμειακή ροή", stockholders_equity:"Ίδια κεφάλαια",
+          current_assets:"Κυκλοφορούν ενεργητικό", current_liabilities:"Βραχυπρόθεσμες υποχρεώσεις"};
+        bulletList(body, "Παλιά στοιχεία SEC (δεν χρησιμοποιούνται)", (a.stale_items || []).map(item =>
+          `${itemNames[item.field] || item.field}: ${format(item.value)} ${item.unit || ""} στις ${item.period_end}`));
         sourceList(body, record.giannis.sec_sources);
       } else message(body, "Δεν παρήχθη λεπτομερής ανάλυση SEC για αυτό το σύμβολο στο επιλεγμένο run.");
       bulletList(body, "Άγνωστα πεδία", record.giannis.unknown_fields);

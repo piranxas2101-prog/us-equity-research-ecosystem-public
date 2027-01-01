@@ -20,6 +20,7 @@ Security model (the machine must not become reachable through this page):
 """
 from __future__ import annotations
 
+import csv
 import argparse
 from datetime import date, datetime, timezone
 from http import HTTPStatus
@@ -37,6 +38,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
 from fallback_research import recorded_process_alive
+import live_summary
+import report_summary
+import run_summary
+from symbol_summary import PLAYBOOK_GR, list_row, summarize
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "dashboard_assets" / "control_center"
@@ -113,6 +118,72 @@ def _json_file(path: Path) -> dict[str, Any] | None:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
+
+
+# the owner's line on the home page: kind, page, one, many, and its name when the source could not be read
+WAITS = (("proposals", "#/jarvis", "1 πρόταση του Jarvis", "{n} προτάσεις του Jarvis", "προτάσεις του Jarvis"),
+         ("classification", "#/review", "1 σύμβολο για κατηγοριοποίηση", "{n} σύμβολα για κατηγοριοποίηση", "κατηγοριοποίηση"),
+         ("models", "#/jarvis", "1 μοντέλο για προαγωγή", "{n} μοντέλα για προαγωγή", "μοντέλα για προαγωγή"),
+         ("coder_review", "#/jarvis", "1 κώδικας του Jarvis για έλεγχο", "{n} κώδικες του Jarvis για έλεγχο", "κώδικας του Jarvis"))
+
+
+def waits_for_owner(owner: dict[str, Any], desks: int) -> dict[str, Any]:
+    """What waits for the owner, in a few words each (owner 2027-01-01: the home page in one screen). A source that
+    was not read is named under ``unknown``, never taken as "nothing waits". The labs are built together with Claude
+    and stay on Jarvis's page."""
+    counts = {group.get("kind"): group.get("count") for group in owner.get("groups") or []}
+    items, unknown = [], []
+    for kind, href, one, many, name in WAITS:
+        count = counts.get(kind)
+        if count is None:
+            unknown.append(name)
+        elif count:
+            items.append({"text": one if count == 1 else many.format(n=count), "href": href})
+    if desks:
+        items.append({"text": "1 απάντηση σε εκκρεμότητα" if desks == 1 else f"{desks} απαντήσεις σε εκκρεμότητες",
+                      "href": "#/pending"})
+    restart = (owner.get("restart") or {}).get("text")
+    if restart:
+        items.append({"text": "επανεκκίνηση του υπολογιστή", "href": "#/jarvis", "detail": restart})
+    return {"items": items, "unknown": unknown}
+
+
+def positions_now(held: list[dict[str, Any]], today: date) -> dict[str, Any]:
+    """The open positions as of now: closest to the stop, ending soon, per trader. Positions without a result or a
+    stop stay unknown and are counted as such, never as zero."""
+    measurable = [h for h in held if h.get("result_pct") is not None and h.get("stop_pct")]
+    near = sorted(({"ticker": h.get("ticker"), "agent": h.get("agent"), "direction": h.get("direction"),
+                    "playbook": h.get("playbook"), "result_pct": h["result_pct"], "stop_pct": h["stop_pct"],
+                    "room_pct": round(h["stop_pct"] + h["result_pct"], 2),
+                    "used_pct": round(100 * -h["result_pct"] / h["stop_pct"])}
+                   for h in measurable if h["result_pct"] < 0), key=lambda row: row["room_pct"])[:TODAY_NEAR_STOP_ROWS]
+    horizon = today.toordinal() + TODAY_EXPIRY_DAYS
+    expiring = []
+    for h in held:
+        try:
+            expires = date.fromisoformat(str(h.get("expires")))
+        except ValueError:
+            continue
+        if expires.toordinal() <= horizon:
+            expiring.append({k: h.get(k) for k in ("ticker", "agent", "direction", "result_pct", "sessions_held",
+                                                   "horizon_sessions", "expires")})
+    expiring.sort(key=lambda row: str(row["expires"]))
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for h in held:
+        group = groups.setdefault((str(h.get("agent")), str(h.get("direction"))),
+                                  {"agent": h.get("agent"), "direction": h.get("direction"), "positions": 0,
+                                   "known": 0, "_sum": 0.0})
+        group["positions"] += 1
+        if h.get("result_pct") is not None:
+            group["known"] += 1
+            group["_sum"] += h["result_pct"]
+    held_groups = [{**{k: v for k, v in g.items() if k != "_sum"},
+                    "mean_pct": round(g["_sum"] / g["known"], 2) if g["known"] else None}
+                   for g in sorted(groups.values(), key=lambda g: -g["positions"])]
+    known = [h["result_pct"] for h in held if h.get("result_pct") is not None]
+    return {"positions": len(held), "with_result": len(known), "stop_unknown": len(held) - len(measurable),
+            "mean_pct": round(sum(known) / len(known), 2) if known else None,
+            "near_stop": near, "expiring": expiring, "groups": held_groups}
 
 
 # ---------------------------------------------------------------- views
@@ -228,12 +299,15 @@ class Views:
         state = _json_file(self.root / "output" / "full_research_control_plane_background_latest.json") or {}
         alive = recorded_process_alive(state) if state.get("status") not in TERMINAL_RUN_STATES else False
         progress = self._progress(state) if state else None
-        return {"generated_at": now(), "run": {**{k: state.get(k) for k in (
+        steps, history = self._steps(state), self._performance_history()
+        row = next((r for r in reversed(history) if r.get("run_id") == state.get("run_id")), None)
+        return {"generated_at": now(), "nights": run_summary.nights(history), "figures": run_summary.figures(row),
+                "problems": run_summary.problems(state, (steps or {}).get("steps") or [], row) if state else [], "run": {**{k: state.get(k) for k in (
                     "run_id", "status", "started_at", "finished_at", "processed_symbols", "technical_errors",
                     "receipt_status", "agent_audit_status", "learning_status", "error")},
                     "process_alive": alive,
                     "stalled": bool(state) and state.get("status") not in TERMINAL_RUN_STATES and not alive},
-                "progress": progress, "steps": self._steps(state), "runs": self.runs()[:12],
+                "progress": progress, "steps": steps, "runs": self.runs()[:12],
                 "review_open": self._review_open_count()}
 
     def _progress(self, state: dict[str, Any]) -> dict[str, Any] | None:
@@ -244,6 +318,10 @@ class Views:
         raw = log.read_bytes()
         text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", errors="replace")
         lines = text.splitlines()
+        # the Python runner gives every step its own log: Babis's scan is counted there
+        scan = self.root / "logs" / f"daily_pipeline_{state.get('run_id')}_babis.log"
+        if scan.is_file():
+            lines = [*scan.read_text(encoding="utf-8", errors="replace").splitlines(), *lines]
         scanned = sum(1 for line in lines if line.startswith(("[OK]", "[SKIP]", "[OBSERVE]", "[COVERAGE]", "[ERROR]", "[FAIL]")))
         deferred = sum(1 for line in lines if line.startswith("[DEFER]"))
         lanes = self.lanes()
@@ -264,22 +342,53 @@ class Views:
                 "babis_eta_minutes": eta_minutes, "tail": [line[:200] for line in lines[-12:]]}
 
     def _steps(self, state: dict[str, Any]) -> dict[str, Any] | None:
-        """Per-step timing of the current run, written by the pipeline itself at every step boundary."""
-        timings = _json_file(self.root / "output" / "pipeline_step_timings_latest.json")
-        if not timings or not state.get("run_id") or timings.get("run_id") != state.get("run_id"):
-            return None
-        return {"current_step": timings.get("current_step"), "updated_at": timings.get("updated_at"),
-                "steps": [{k: step.get(k) for k in ("key", "agent", "started_at", "finished_at", "seconds")}
-                          for step in timings.get("steps") or [] if isinstance(step, dict)]}
+        """The steps of the pointer's run, from the state its runner writes after every step."""
+        from daily_pipeline import BLOCKS, STEPS
 
-    def reports(self, run_id: str | None) -> dict[str, Any]:
-        """Daily agent reports (written by daily_agent_report.py at the end of every run)."""
-        folder = self.root / "output" / "daily_reports"
-        names = sorted((p.stem for p in folder.glob("*.md") if p.stem != "latest"),
-                       key=lambda name: (folder / f"{name}.md").stat().st_mtime, reverse=True) if folder.is_dir() else []
-        chosen = run_id if run_id in names else (names[0] if names else None)
-        text = (folder / f"{chosen}.md").read_text(encoding="utf-8") if chosen else None
-        return {"reports": names[:60], "run_id": chosen, "markdown": text}
+        run_id = str(state.get("run_id") or "")
+        if not run_id or "/" in run_id or "\\" in run_id or ".." in run_id:
+            return None
+        return run_summary.steps(_json_file(self.root / "output" / "pipeline_runs" / run_id / "pipeline_state.json"), STEPS, BLOCKS)
+
+    def _performance_history(self) -> list[dict[str, Any]]:
+        try:
+            with (self.root / "output" / "run_performance_history.csv").open(encoding="utf-8-sig", newline="") as handle:
+                return list(csv.DictReader(handle))
+        except OSError:
+            return []
+
+    def reports(self, day: str | None) -> dict[str, Any]:
+        """The four reports of one day (owner 2027-01-01): research, Sokratis, session, Jarvis, as they wrote them."""
+        out = self.root / "output"
+        runs: dict[str, str] = {}
+        for path in sorted((out / "daily_reports").glob("full_research_*.md")):  # the day's last run stays
+            if found := re.match(r"full_research_(\d{4})(\d{2})(\d{2})_\d+$", path.stem):
+                runs["-".join(found.groups())] = path.stem
+        dated = {p.stem[len("report_"):] for p in (out / "jarvis").glob("report_*.md")}
+        dated |= {f"{d[:4]}-{d[4:6]}-{d[6:]}" for p in (out / "paper_session").glob("session_report_*.md")
+                  if (d := p.stem.rsplit("_", 1)[1]).isdigit() and len(d) == 8}
+        days = sorted({*runs, *(d for d in dated if JARVIS_DAY.match(d))}, reverse=True)
+        chosen = day if day in days else (days[0] if days else None)
+        body: dict[str, Any] = {"days": days, "day": chosen, "research": None, "sokratis": None, "session": None, "jarvis": None}
+        if chosen is None:
+            return body
+
+        def text(path: Path) -> str | None:
+            return path.read_text(encoding="utf-8-sig") if path.is_file() else None
+
+        run_id, compact = runs.get(chosen), chosen.replace("-", "")
+        if run_id and (written := text(out / "daily_reports" / f"{run_id}.md")):
+            body["research"] = report_summary.research(written)
+            taught = _json_file(out / "runs" / run_id / "artifacts" / "sokratis_strategy_teacher_latest.json") or {}
+            if taught.get("short_page"):
+                import sokratis_page
+
+                body["sokratis"] = report_summary.sokratis(sokratis_page.render(taught["short_page"], None, taught.get("generated_at")))
+        if written := text(out / "paper_session" / f"session_report_{compact}.md"):
+            body["session"] = report_summary.session(written, _json_file(out / "paper_session" / f"session_report_{compact}.json"))
+        if written := text(out / "jarvis" / f"report_{chosen}.md"):
+            body["jarvis"] = report_summary.jarvis(written, latest=chosen == max(d for d in dated if JARVIS_DAY.match(d)))
+        return body
 
     def trading(self, session: str | None) -> dict[str, Any]:
         """The paper sessions as their own reports wrote them (paper_session_report.py) and the learning
@@ -299,7 +408,8 @@ class Views:
                             "average_result_pct": (day.get("day_result") or {}).get("average_result_pct"),
                             "winners": (day.get("day_result") or {}).get("winners"),
                             "losers": (day.get("day_result") or {}).get("losers"),
-                            "held": len(day.get("held_positions") or []),
+                            # the first reports (to 2026-10-23) did not list the open positions: unknown, not none
+                            "held": len(day["held_positions"]) if day.get("held_positions") is not None else None,
                             "held_average_pct": round(sum(held) / len(held), 2) if held else None})
         report = self._trim_report(_json_file(folder / f"session_report_{chosen}.json") if chosen else None)
         evaluation = _json_file(self.root / "output" / "paper_learning" / "evaluation_latest.json") or {}
@@ -312,7 +422,7 @@ class Views:
             learning["shadow_lessons"] = (len(evaluation.get("shadow_lessons") or [])
                                           + len(evaluation.get("shadow_follow") or []))
         return {"sessions": names[:TRADING_HISTORY_SESSIONS], "session": chosen, "report": report,
-                "history": history, "learning": learning}
+                "history": history, "learning": learning, "names": PLAYBOOK_GR}
 
     @staticmethod
     def _trim_report(report: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -382,7 +492,15 @@ class Views:
                             "remaining_active_count", "market_shock_today")}
             with self._lock:
                 self._live_cache = (key, body)
-        return {**body, "sources": sources, "read_at": datetime.now().astimezone().isoformat()}
+        moment = datetime.now().astimezone()
+        # before today's first check of the positions the report's list is empty: unknown, not "none"
+        positions = body["report"]["held_positions"] if body["report"] and body["monitors"].get("multi_day_monitor") else None
+        now_held = positions_now(positions, today) if positions is not None else {}
+        return {**body, "sources": sources, "read_at": moment.isoformat(), "phase": live_summary.phase(today, moment),
+                "next_session": live_summary.next_session(moment), "held": live_summary.held(positions),
+                "near_stop": (now_held.get("near_stop") or [])[:4], "stop_unknown": now_held.get("stop_unknown"),
+                "names": PLAYBOOK_GR,
+                "alarms": live_summary.alarms(today, moment, sources, body["miltos"])}
 
     def logo(self, assets: Path) -> tuple[bytes, str]:
         for name, content_type in LOGO_LOCAL:
@@ -434,24 +552,25 @@ class Views:
     def symbols(self, run_id: str | None) -> dict[str, Any]:
         run = self.run_records(run_id)
         registry = self.registry_nodes()
+        report = self._latest_session_report() or {}
+        held = report.get("held_positions")
+        by_ticker: dict[str, list[dict[str, Any]]] = {}
+        for position in held or []:
+            by_ticker.setdefault(position.get("ticker"), []).append(position)
         rows = []
         for ticker, rec in run["records"].items():
             reg = registry.get(ticker) or {}
             node = reg.get("node_id")
             sector = node.split(".")[0] if node else None
-            trader = lambda items: next((i.get("signal_verdict") for i in items if i), None)  # noqa: E731
             rows.append({
                 "ticker": ticker, "company": rec.get("company"),
-                "sector": sector, "sector_label": self.label(sector), "node_id": node, "node_label": self.label(node),
-                "classification_status": reg.get("status"), "in_review": reg.get("in_review", False),
-                "rank": rec["babis"].get("rank"), "attention": rec["babis"].get("fundamental_attention_score"),
-                "giannis_tier": rec["giannis"].get("giannis_tier"), "giannis_score": rec["giannis"].get("score_final"),
-                "risk": rec["giannis"].get("risk_level"),
-                "petros_verdict": rec["petros"].get("petros_verdict"), "petros_score": rec["petros"].get("petros_score"),
-                "yankos": trader(rec["other_agents"].get("yankos") or []),
-                "periklis": trader(rec["other_agents"].get("periklis") or []),
+                "sector_label": self.label(sector), "in_review": reg.get("in_review", False),
+                "giannis_score": rec["giannis"].get("score_final"), "petros_score": rec["petros"].get("petros_score"),
+                **list_row(rec, None if held is None else by_ticker.get(ticker, [])),
             })
-        return {"run_id": run["run_id"], "audit_status": run["audit_status"], "coverage": run["coverage"], "rows": rows}
+        return {"run_id": run["run_id"], "captured_at": self._captured_at(run["run_id"]), "held_known": held is not None,
+                "held_date": report.get("session_date"),
+                "audit_status": run["audit_status"], "coverage": run["coverage"], "rows": rows}
 
     def symbol(self, ticker: str, run_id: str | None) -> dict[str, Any]:
         ticker = ticker.upper()
@@ -460,12 +579,21 @@ class Views:
         registry = self.registry_nodes().get(ticker) or {}
         node = registry.get("node_id")
         path = [node.rsplit(".", i)[0] for i in range(node.count("."), -1, -1)] if node else []
-        return {"run_id": run["run_id"], "ticker": ticker, "record": record,
+        return {"run_id": run["run_id"], "captured_at": self._captured_at(run["run_id"]), "ticker": ticker, "record": record,
+                "summary": summarize(ticker, record, self._latest_session_report()),
                 "classification": {**registry, "path": [{"id": n, "label": self.label(n)} for n in path],
                                    "review": self._review_item(ticker)},
                 "instruments": self._instrument_links(ticker),
                 "lane": self._lane_with_mergers(ticker),
                 "history": self._history(ticker)}
+
+    def _captured_at(self, run_id: str) -> str | None:
+        return (_json_file(self.root / "output" / "runs" / run_id / "manifest.json") or {}).get("captured_at")
+
+    def _latest_session_report(self) -> dict[str, Any] | None:
+        files = [p for p in (self.root / "output" / "paper_session").glob("session_report_*.json")
+                 if p.stem.rsplit("_", 1)[1].isdigit()]
+        return _json_file(max(files, key=lambda p: p.stem.rsplit("_", 1)[1])) if files else None
 
     def _lane_with_mergers(self, ticker: str) -> dict[str, Any] | None:
         lane = self.lanes()["by_ticker"].get(ticker)
@@ -607,7 +735,7 @@ class Views:
             finally:
                 conn.close()
         audit = _json_file(self.root / "output" / "research_only_audit_latest.json") or {}
-        result["audit"] = {k: audit.get(k) for k in ("run_id", "status", "generated_at")}
+        result["audit"] = {k: audit.get(k) for k in ("run_id", "status", "generated_at", "status_counts")}
         return result
 
     def _learning(self, conn: sqlite3.Connection, path: Path) -> list[dict[str, Any]]:
@@ -682,11 +810,33 @@ class Views:
         chat = jarvis_chat.history(JARVIS_CHAT_TURNS, path=self.root / "data" / "jarvis" / "chat.sqlite3")
         import jarvis_owner
 
-        owner = jarvis_owner.story(jarvis_owner.pending(self.root))  # what waits for the owner (owner 2026-11-17)
+        pending = jarvis_owner.pending(self.root)
+        owner = jarvis_owner.story(pending)  # what waits for the owner (owner 2026-11-17)
         results = self.root / "output" / "results_today_latest.md"  # the last reading, before today's report exists
         return {"report_md": report, "day": path.stem[len("report_"):], "dates": dates, "proposals": proposals,
                 "chat": chat, "owner": owner,
+                "waits": waits_for_owner(pending, self.pending()["waiting"]),  # the same few words as the home page
+                "problem_lines": (_json_file(folder / "report_latest.json") or {}).get("problem_lines"),
                 "results_md": results.read_text(encoding="utf-8") if results.is_file() else None}
+
+    def shadow(self) -> dict[str, Any]:
+        """Everything measured without touching an order (owner 2026-12-31), with the owner's answer to Jarvis's
+        proposal where one exists. Read-only."""
+        import shadow_board
+
+        answers: dict[str, str] = {}
+        db = self.root / "data" / "jarvis" / "proposals.sqlite3"
+        if db.exists():
+            conn = read_only(db)
+            try:
+                answers = {r["source_key"]: r["state"] for r in conn.execute(
+                    "SELECT source_key, state FROM proposals WHERE source IN ('check', 'period_experiment')"
+                    " ORDER BY first_seen, proposal_id")}
+            except sqlite3.Error:
+                pass
+            finally:
+                conn.close()
+        return {**shadow_board.read(self.root, answers), "names": PLAYBOOK_GR}
 
     def pending(self) -> dict[str, Any]:
         """What each agent's desk has open (owner 2026-12-28). Read-only: the answers go to the desk's conversation."""
@@ -707,15 +857,19 @@ class Views:
                 stamps.append((key, (self.root / "output" / relative).stat().st_mtime))
             except OSError:
                 continue
+        steps = (self._steps(state) if alive else None) or {}
+        step = steps.get("current_step")
+        step_name = next((row["does"] for row in steps.get("steps") or [] if row["key"] == step), None)
         written_today = [(key, moment) for key, moment in stamps if datetime.fromtimestamp(moment).date() == today]
         last = max((moment for _key, moment in written_today), default=None)
         return {"generated_at": now(),
                 "run": {"run_id": state.get("run_id"), "status": state.get("status"), "process_alive": alive,
                         "finished_at": state.get("finished_at"),
                         "stalled": bool(state) and state.get("status") not in TERMINAL_RUN_STATES and not alive},
-                "step": (self._steps(state) or {}).get("current_step") if alive else None,
+                "step": step, "step_name": step_name,
                 "progress": {k: (progress or {}).get(k) for k in ("babis_scanned", "babis_to_scan", "babis_eta_minutes")}
                 if progress else None,
+                "next_session": live_summary.next_session(datetime.now().astimezone()),
                 "session": {"files_today": len(written_today),
                             "last_write": datetime.fromtimestamp(last).astimezone().isoformat() if last else None,
                             "fresh": bool(last and time.time() - last <= LIVE_FRESH_SECONDS
@@ -733,40 +887,7 @@ class Views:
         trading = self.trading(None)
         report = trading.get("report") or {}
         held = report.get("held_positions") or []
-        measurable = [h for h in held if h.get("result_pct") is not None and h.get("stop_pct")]
-        near = sorted(({"ticker": h.get("ticker"), "agent": h.get("agent"), "direction": h.get("direction"),
-                        "playbook": h.get("playbook"), "result_pct": h["result_pct"], "stop_pct": h["stop_pct"],
-                        "room_pct": round(h["stop_pct"] + h["result_pct"], 2),
-                        "used_pct": round(100 * -h["result_pct"] / h["stop_pct"])}
-                       for h in measurable if h["result_pct"] < 0), key=lambda row: row["room_pct"])[:TODAY_NEAR_STOP_ROWS]
-        horizon = today.toordinal() + TODAY_EXPIRY_DAYS
-        expiring = []
-        for h in held:
-            try:
-                expires = date.fromisoformat(str(h.get("expires")))
-            except ValueError:
-                continue
-            if expires.toordinal() <= horizon:
-                expiring.append({k: h.get(k) for k in ("ticker", "agent", "direction", "result_pct", "sessions_held",
-                                                       "horizon_sessions", "expires")})
-        expiring.sort(key=lambda row: str(row["expires"]))
-        groups: dict[tuple[str, str], dict[str, Any]] = {}
-        for h in held:
-            group = groups.setdefault((str(h.get("agent")), str(h.get("direction"))),
-                                      {"agent": h.get("agent"), "direction": h.get("direction"), "positions": 0,
-                                       "known": 0, "_sum": 0.0})
-            group["positions"] += 1
-            if h.get("result_pct") is not None:
-                group["known"] += 1
-                group["_sum"] += h["result_pct"]
-        held_groups = [{**{k: v for k, v in g.items() if k != "_sum"},
-                        "mean_pct": round(g["_sum"] / g["known"], 2) if g["known"] else None}
-                       for g in sorted(groups.values(), key=lambda g: -g["positions"])]
-        history = [{"session_date": h.get("session_date"), "average_result_pct": h.get("average_result_pct"),
-                    "spy_open_to_close_pct": h.get("spy_open_to_close_pct"),
-                    "excess_pct": (round(h["average_result_pct"] - h["spy_open_to_close_pct"], 2)
-                                   if h.get("average_result_pct") is not None and h.get("spy_open_to_close_pct") is not None
-                                   else None)}
+        history = [{k: h.get(k) for k in ("session_date", "closed", "average_result_pct", "spy_open_to_close_pct")}
                    for h in (trading.get("history") or [])[:TODAY_HISTORY_SESSIONS]]
         koulis = report.get("koulis") or {}
         reasons = sorted((koulis.get("blocked_reasons") or {}).items(), key=lambda kv: -kv[1])
@@ -778,8 +899,8 @@ class Views:
         status = self.status()
         status.pop("runs", None)
         return {"generated_at": now(), "status": status,
-                "owner": jarvis_owner.pending(self.root), "review": self.review_lanes(),
-                "pending": {"waiting": self.pending()["waiting"]},
+                "waits": waits_for_owner(jarvis_owner.pending(self.root), self.pending()["waiting"]),
+                "review": self.review_lanes(),
                 "jarvis": {"day": jarvis_pass.get("day"), "kind": jarvis_pass.get("kind"),
                            "finished_at": jarvis_pass.get("finished_at"), "problems": jarvis_pass.get("problems"),
                            "problem_lines": jarvis_pass.get("problem_lines") or [], "checks": checks},
@@ -789,11 +910,7 @@ class Views:
                                        "top_reason": reasons[0] if reasons else None},
                             "preopen_watch": ((report.get("preopen") or {}).get("counts") or {}).get("demoted_to_watch")},
                 "learning": (trading.get("learning") or {}).get("overall"),
-                "held": {"positions": len(held), "with_result": sum(1 for h in held if h.get("result_pct") is not None),
-                         "mean_pct": (round(sum(h["result_pct"] for h in held if h.get("result_pct") is not None)
-                                            / sum(1 for h in held if h.get("result_pct") is not None), 2)
-                                      if any(h.get("result_pct") is not None for h in held) else None),
-                         "near_stop": near, "expiring": expiring, "groups": held_groups},
+                "held": positions_now(held, today),
                 "history": history,
                 "market": {k: market.get(k) for k in ("session", "trend", "mood", "participation", "appetite", "rewards",
                                                       "changes", "agents_candidates")} if market else None}
@@ -945,11 +1062,12 @@ def make_handler(views: Views, actions: Actions, token: str, port: int, assets: 
         "/api/agents": lambda q: views.agents(),
         "/api/review": lambda q: views.review(),
         "/api/taxonomy": lambda q: views.taxonomy_nodes(),
-        "/api/reports": lambda q: views.reports(q.get("run")),
+        "/api/reports": lambda q: views.reports(q.get("day")),
         "/api/trading": lambda q: views.trading(q.get("session")),
         "/api/trading/live": lambda q: views.trading_live(),
         "/api/jarvis": lambda q: views.jarvis(q.get("day")),
         "/api/pending": lambda q: views.pending(),
+        "/api/shadow": lambda q: views.shadow(),
     }
     post_routes = {
         "/api/actions/review-decision": actions.review_decision,
@@ -1079,6 +1197,8 @@ def serve(port: int = DEFAULT_PORT, *, open_browser: bool = True) -> None:
     server = ControlCenterServer((HOST, port), make_handler(views, Actions(), token, port), views)
     url = f"http://127.0.0.1:{port}/"
     print(f"Κέντρο Ελέγχου: {url} (μόνο τοπικά, Ctrl+C για τερματισμό)")
+    # the exchange's calendar takes some seconds to load the first time: read it before the owner opens a page
+    threading.Thread(target=live_summary.hours, args=(date.today(),), daemon=True).start()
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

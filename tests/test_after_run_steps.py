@@ -70,7 +70,11 @@ class LauncherTests(unittest.TestCase):
             self.assertIn(f'throw "{guard}', self.before)
 
     def test_a_run_with_a_failed_step_asks_for_a_look_and_does_not_claim_an_evaluation(self):
-        self.assertIn('-and -not $state["after_run_warnings"]) { "completed" }', self.after)
+        # run_status_rule.py reads the failed steps from the pointer (tests/test_run_status_rule.py), so the launcher
+        # writes them there right before it asks, and the default stays "needs a look"
+        before_rule = self.after.split('Invoke-AfterRunStep $state "run_status"', 1)[0].rstrip().splitlines()
+        self.assertIn("Set-Content -LiteralPath $pointer", before_rule[-2])
+        self.assertIn('$state.status = "completed_review_required"', self.after)
         self.assertIn('elseif (-not $recorded) { "no_episodes" }', self.after)
 
     def test_only_a_changed_decision_fails_the_run_after_the_research(self):

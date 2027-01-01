@@ -78,6 +78,13 @@ def _candidates(rows: list[dict[str, Any]]) -> set[str]:
     return {str(row.get("ticker")) for row in rows if row.get("post_gate_verdict") == "candidate"}
 
 
+def judged_symbols(rows: list[dict[str, Any]]) -> dict[str, int | None]:
+    """How many symbols the trader had to judge and how many had the expected session's close (recorded since 2026-12-12)."""
+    expected = {str(r["ticker"]): r["strategy_expected_session"] for r in rows if r.get("ticker") and r.get("strategy_expected_session")}
+    judged = {str(r["ticker"]) for r in rows if r.get("strategy_session") and r["strategy_session"] == expected.get(str(r.get("ticker")))}
+    return {"symbols_expected": len(expected) or None, "symbols_judged": len(judged) if expected else None}
+
+
 def _find_timings(root: Path, run_id: str) -> dict[str, Any]:
     latest = _load(root / "output" / "pipeline_step_timings_latest.json")
     if latest.get("run_id") == run_id:
@@ -228,6 +235,7 @@ def collect(root: Path, run_id: str) -> dict[str, Any]:
         old_b = set(_by_ticker(_rows(_load(old_art / "babis_shortlist_latest.json"), "shortlist")))
         new_b = set(_by_ticker(_rows(babis, "shortlist")))
         row["shortlist_added"], row["shortlist_removed"] = len(new_b - old_b), len(old_b - new_b)
+    row.update(judged_symbols(yankos))
     return row
 
 

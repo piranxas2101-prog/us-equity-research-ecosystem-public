@@ -44,6 +44,8 @@ INSTANT_KPIS = {
 ANNUAL_KPIS = {
     ("financials", "insurance", "investment_income"): "NetInvestmentIncome",
 }
+# Plain dollar levels grow with the company: a fact about it, not something to rank companies by (RULES_REVIEW section 55).
+LEVEL_KPIS = {key[2] for key in (*INSTANT_KPIS, *ANNUAL_KPIS)}
 KPI_SUBCATEGORIES = {key[:2] for key in (*INSTANT_KPIS, *ANNUAL_KPIS)} | {
     ("financials", "insurance"), ("technology", "software"), ("healthcare", "therapeutics")}
 
@@ -172,6 +174,8 @@ def sector_kpis(doc: dict[str, Any], sector: str, subcategory: str, today: date)
                                                formula="cash and equivalents / operating cash burn of the twelve months"
                                                        " to the same date")
             used += [cash, flow]
+    for kpi, entry in kpis.items():
+        entry["comparable_across_companies"] = kpi not in LEVEL_KPIS
     return kpis, used
 
 

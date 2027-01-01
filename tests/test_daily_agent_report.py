@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,7 +34,7 @@ class DailyReportTests(unittest.TestCase):
         write("periklis_strategy_latest.json", {"results": [{"ticker": "XYZ", "post_gate_verdict": "reject",
                                                              "gate_decision_reasons": ["fundamental gate blocked"]}]})
         write("fundamental_control_plane_batch_latest.json", {
-            "counts": {"completed": 1, "companyfacts_from_store": 1, "sector_kpis_from_sec": 1, "sector_peer_groups": 1,
+            "counts": {"completed": 1, "companyfacts_from_store": 1, "sector_kpis_from_sec": 1, "sector_kpis_text_only": 37, "sector_peer_groups": 1,
                        "business_descriptions": 1},
             "results": [{"ticker": "TRST", "financial": {"status": "blocked", "permanent": True}},
                         {"ticker": "ABC", "financial": {"status": "completed"},
@@ -54,7 +55,7 @@ class DailyReportTests(unittest.TestCase):
         self.assertIn("Companyfacts από την αποθήκη (χωρίς νέα λήψη): 1", text)
         self.assertIn("1 είναι μόνιμα: η SEC δεν δημοσιεύει companyfacts γι' αυτές (404)", text)
         self.assertIn("**XYZ** (άγνωστο)", text)
-        self.assertIn("δείκτες κλάδου σε 1, ομάδα ομοειδών (ίδιο SIC) σε 1, περιγραφή από το 10-K σε 1 εταιρείες· απαντημένα πεδία πλαισίου 2 από 14 (14.3%)", text)
+        self.assertIn("αριθμητικοί δείκτες κλάδου σε 1, μόνο προτάσεις του 10-K σε 37, ομάδα ομοειδών (ίδιο SIC) σε 1, περιγραφή από το 10-K σε 1 εταιρείες· απαντημένα πεδία πλαισίου 2 από 14 (14.3%)", text)
 
     def test_report_explains_what_changed_since_the_previous_run(self):
         runs = self.root / "output" / "runs"
@@ -106,6 +107,16 @@ class DailyReportTests(unittest.TestCase):
         self.assertIn("learning_record: exit code 3", lines)
         self.assertIn("η έρευνα ολοκληρώθηκε κανονικά", lines)
 
+    def test_a_company_number_that_changed_without_confirmation_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "artifacts").mkdir()
+            (Path(folder) / "artifacts" / "fundamental_control_plane_batch_latest.json").write_text(json.dumps({
+                "counts": {"failed": 0, "identity_gap": 2}, "results": [
+                    {"ticker": "XYZ", "status": "identity_gap", "reason": "issuer_changed_not_confirmed"},
+                    {"ticker": "ABC", "status": "identity_gap", "reason": "missing_sec_cik"}]}), encoding="utf-8")
+            lines = "\n".join(report._attention_section(Path(folder), None, {"status": "completed"}))
+        self.assertIn("την παλιά με τη νέα εταιρεία: XYZ.", lines)
+
     def test_unchanged_rules_still_name_the_score_parts_that_moved(self):
         old = {"score_catalyst": 0.39, "score_penalty": 0.12, "catalyst_category_id": "technical_market_structure",
                "fresh_primary_data": True}
@@ -136,13 +147,15 @@ class DailyReportTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             report.main(["--run-id", "../escape", "--root", str(self.root)])
 
-    def test_control_center_lists_and_serves_reports(self):
-        report.main(["--run-id", "full_research_x", "--root", str(self.root)])
+    def test_control_center_lists_and_serves_reports(self):  # by day since 2027-01-01
+        runs = self.root / "output" / "runs"
+        shutil.copytree(runs / "full_research_x", runs / "full_research_20261230_003000")
+        report.main(["--run-id", "full_research_20261230_003000", "--root", str(self.root)])
         views = cc.Views(self.root)
         latest = views.reports(None)
-        self.assertEqual((latest["run_id"], latest["reports"]), ("full_research_x", ["full_research_x"]))
-        self.assertIn("Babis", latest["markdown"])
-        self.assertEqual(views.reports("../../.env")["run_id"], "full_research_x")  # unknown names fall back
+        self.assertEqual((latest["day"], latest["days"]), ("2026-12-30", ["2026-12-30"]))
+        self.assertIn("Babis", latest["research"]["markdown"])
+        self.assertEqual(views.reports("../../.env")["day"], "2026-12-30")  # unknown names fall back
 
 
 if __name__ == "__main__":

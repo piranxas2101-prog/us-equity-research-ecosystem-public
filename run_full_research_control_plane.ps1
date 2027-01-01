@@ -193,7 +193,15 @@ try {
     [void](Invoke-AfterRunStep $state "reports" { & $pythonPath "agent_learning_control_plane.py" "dashboard" } `
         { & $pythonPath "analyst_report.py" } { & $pythonPath "research_portal.py" })
     $state.learning_status = if ($recorded) { "episodes_recorded" } else { "failed" }
-    $state.status = if ($receipt.status -eq "ready" -and $state.technical_errors -eq 0 -and $state.agent_audit_status -eq "pass" -and -not $state["after_run_warnings"]) { "completed" } else { "completed_review_required" }
+    # Last, so that it also sees what failed above. "completed" only when run_status_rule.py says so for this run.
+    $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pointer -Encoding UTF8
+    $judged = Invoke-AfterRunStep $state "run_status" { & $pythonPath "run_status_rule.py" "--run-id" $runId }
+    $runStatus = if ($judged) { Get-Content "output/run_status_latest.json" -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+    $state.status = "completed_review_required"
+    if ($runStatus -and $runStatus.run_id -eq $runId) {
+        $state["status_reasons"] = @($runStatus.reasons)
+        if ($runStatus.status -eq "completed") { $state.status = "completed" }
+    }
 } catch {
     $state.status = "failed"
     $state.error = $_.Exception.Message

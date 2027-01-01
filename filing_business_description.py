@@ -229,8 +229,10 @@ def as_evidence(description: dict[str, Any] | None, required_kpis: list[str] | t
         if text.get(field):
             evidence[field] = text[field]
             evidence["claim_sources"][field] = [source_id]
-    kpis = {kpi: {"statements": text["kpis"][kpi], "basis": "issuer_management_claim"}
-            for kpi in required_kpis if (text.get("kpis") or {}).get(kpi)}
+    # the filter runs here too: the stored sentences were chosen before it, and are not fetched again for it
+    stated = {kpi: [s for s in (text.get("kpis") or {}).get(kpi) or [] if filing_sector_text.usable(kpi, s["text"])]
+              for kpi in required_kpis}
+    kpis = {kpi: {"statements": found, "basis": "issuer_management_claim"} for kpi, found in stated.items() if found}
     if kpis:
         evidence["sector_kpis"] = kpis
         evidence["claim_sources"]["sector_kpis"] = [source_id]

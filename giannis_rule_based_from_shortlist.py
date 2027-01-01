@@ -352,6 +352,8 @@ def score_row(row: dict[str, Any], run_id: str | None = None, sec_first: bool = 
         "quick_ratio": to_float(row.get("quick_ratio")),
         "shares_outstanding": to_float(row.get("shares_outstanding")),
         "net_income_ttm": to_float(row.get("net_income_ttm")),
+        # the amounts are Yahoo's, so its own currency comes first; the company's SEC statements only when Yahoo is silent
+        "financial_currency": row.get("financial_currency") or row.get("sec_reporting_currency"),
         "cash": cash,
         "debt": debt,
         "net_cash": net_cash,

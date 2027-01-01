@@ -129,6 +129,27 @@ def instant(facts: list[dict[str, Any]]) -> dict[str, Any] | None:
     return points[-1] if points else None
 
 
+def statement_currency(raw: dict[str, Any], as_of: date) -> str | None:
+    """The currency a company reports in, from its newest revenue, net income and equity facts; None when unknown.
+
+    Foreign filers often add a US-dollar translation of the same period for the reader's convenience (TSMC, PDD), so
+    a dollar fact beside one in another currency for the same newest period is not the reporting currency.
+    """
+    newest: dict[str, date] = {}
+    for name in ("revenue", "net_income", "equity"):
+        for concept in CONCEPTS[name]:
+            for fact in _concept_facts(raw, concept, as_of):
+                newest[fact["unit"]] = max(fact["end"], newest.get(fact["unit"], fact["end"]))
+    if not newest:
+        return None
+    latest = max(newest.values())
+    current = sorted(unit for unit, end in newest.items() if end == latest)
+    foreign = [unit for unit in current if unit != "USD"]
+    if len(foreign) > 1:
+        return None  # two reporting currencies for one period: ambiguous, never guessed
+    return foreign[0] if foreign else "USD"
+
+
 def _ratio(numerator: float | None, denominator: float | None) -> float | None:
     return None if numerator is None or not denominator else numerator / denominator
 
@@ -236,12 +257,14 @@ def sec_first_rules(details: list[dict[str, Any]], sec_values: dict[str, float |
 def annotate_rows(rows: list[dict[str, Any]], as_of: date | None = None,
                   directory: Path = periodic_filing.DEFAULT_DIR,
                   tickers_file: Path = periodic_filing.DEFAULT_TICKERS) -> int:
-    """Attach ``sec_ratio_values`` (metric -> value or None) to every row that has a stored SEC document."""
+    """Attach ``sec_ratio_values`` (metric -> value or None) and ``sec_reporting_currency`` to every row that has a
+    stored SEC document."""
     ratios = load_ratios(rows, as_of or date.today(), directory, tickers_file)
     for row in rows:
         found = ratios.get(str(row.get("ticker") or ""))
         if found:
             row["sec_ratio_values"] = found["values"]
+            row["sec_reporting_currency"] = found["currency"]
     return len(ratios)
 
 
@@ -299,7 +322,8 @@ def load_ratios(rows: list[dict[str, Any]], as_of: date,
         except (OSError, EOFError, ValueError):
             continue
         computed = compute_ratios(raw, as_of)
-        result[ticker] = {**computed, "values": fresh_values(computed, as_of)}
+        result[ticker] = {**computed, "values": fresh_values(computed, as_of),
+                          "currency": statement_currency(raw, as_of)}
     return result
 
 

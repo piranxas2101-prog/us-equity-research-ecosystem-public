@@ -2875,3 +2875,24 @@ The 20% and 10% are chosen, not fitted; 18 nights are few.
 
 It changes a label only: no score, limit, strategy or order, and no file of `release_manifest.json`. Tests: `tests/test_run_status_rule.py`.
 **To go back:** revert the commit.
+
+## 60. Petros values a company only when its amounts are in dollars (owner 2027-01-01, «ξεκίνα το νόμισμα»)
+
+**What is wrong.** Yahoo gives a foreign company's amounts in its own currency and the price of its US listing in dollars.
+Petros's DCF and Yahoo's price-to-sales set one against the other: Sony was "worth" 5,282 dollars for a price of 26.
+
+**Now.**
+- Yahoo's `financialCurrency` is stored with the company information and reaches Giannis's row as `financial_currency`.
+  When Yahoo does not give it, the currency of the company's own SEC statements is used; a dollar translation beside
+  another currency for the same period is not the reporting currency.
+- Amounts not in dollars, or in an unknown currency: the DCF is `not_assessed` with the reason, and price-to-sales is
+  unknown for Petros (`valuation_currency` on his row says why). Nothing is converted: no dated exchange rate is stored.
+
+**Measured read-only on full_research_20270101_014641** (1,231 companies, baseline reproduced for all; SEC currency
+only, since Yahoo's was not stored yet): 96 report in another currency, 25 unknown. The DCF becomes unknown for 58 and 16 of
+them. `priced_in_status` changes for 17. No Petros score, verdict or `execution_ready` changes.
+
+**What it does not fix.** Price-to-book of some foreign companies is wrong too (ASML 1,163, SAP 64), and so is the forward
+P/E of KSPI (0.013), which passes a rule of Giannis: changing that moves a score, so it needs its own yes.
+
+No file of `release_manifest.json` changes. Tests: `tests/test_valuation_currency.py`. **To go back:** revert the commit.

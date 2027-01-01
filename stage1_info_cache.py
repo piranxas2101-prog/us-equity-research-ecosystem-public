@@ -51,6 +51,7 @@ STORED_FIELDS = PRICE_SCALED_FIELDS + (
     "earningsGrowth", "returnOnEquity", "returnOnAssets", "totalCash", "totalDebt", "debtToEquity",
     "freeCashflow", "operatingCashflow", "currentRatio", "quickRatio", "sharesOutstanding", "netIncomeToCommon",
     "longName", "shortName", "sector", "industry", "currency",
+    "financialCurrency",  # the currency of the amounts (``currency`` is the price's): Petros's valuation needs it
     # short interest and float for the SHORT gates (alpaca_short_gate_data.py, owner's choice B 2026-10-24)
     "shortPercentOfFloat", "floatShares")
 FILING_LAG_DAYS = 5

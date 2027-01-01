@@ -5,6 +5,7 @@
   --blue-deep: #12357a; --red-deep: #7a1414;
   /* owner 2026-11-18 (new design): amber only for "waits for you"; the light blue / light red read on dark panels */
   --wait: #e0a84a; --pos: #5b9cff; --neg: #ff6b6b; --button: #1f63d6; --link: #9cc2ff;
+  --edge: #5d6c86;  /* the edge of a field or a plain button: at least 3:1 on every dark ground, --line is only 1.2:1 */
   font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px;
 }
 * { box-sizing: border-box; }
@@ -24,6 +25,7 @@ a:hover { text-decoration: underline; }
 .nav a { color: var(--text); padding: 9px 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }
 .nav a:hover { background: var(--panel-2); text-decoration: none; }
 .nav a { border-left: 3px solid transparent; }
+.nav a.brand { border-left: 0; }  /* the brand is a link too: its gradient painted this edge as a blue bar beside the logo */
 .nav a.active { background: linear-gradient(90deg, rgba(47, 125, 246, .18), transparent); color: #fff; border-left-color: var(--bad); }
 .nav-foot { margin-top: auto; font-size: 12px; color: var(--muted); padding: 8px; line-height: 1.5; }
 .shell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -73,7 +75,7 @@ tbody tr.link:hover { background: var(--panel-2); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-wrap { max-height: calc(100vh - 230px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
-input, select, textarea, button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+input, select, textarea, button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge);
   border-radius: 6px; padding: 6px 9px; }
 input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); }
 button { cursor: pointer; }
@@ -120,6 +122,7 @@ ul.plain li, .para, .sub, .card dd { overflow-wrap: anywhere; }
   .brand-logo { width: 36px; height: 36px; border-radius: 8px; }
   .nav-group { flex-direction: row; margin: 0; gap: 2px; }
   .nav a { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; padding: 7px 9px; gap: 6px; flex: none; }
+  .nav a.brand { border-bottom: 0; }
   .nav a.active { border-left: 0; border-bottom-color: var(--bad); background: rgba(47, 125, 246, .18); }
   .topbar { padding: 8px 14px 0; }
   main { padding: 8px 14px 20px; }

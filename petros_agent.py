@@ -694,6 +694,10 @@ def score_petros_fundamental(
     if not risk_known or len(unknown_fields) >= 4:
         confidence = "Low"
 
+    currency_problem = deterministic_valuation.currency_problem(merged)
+    if currency_problem:
+        # Yahoo divides a market value in dollars by sales in the company's currency (Sony 0.01): without meaning
+        merged["price_to_sales"] = None
     valuation_fields = {
         key: to_float(merged.get(key))
         for key in ("forward_pe", "trailing_pe", "price_to_sales", "price_to_book", "peg_ratio")
@@ -741,6 +745,8 @@ def score_petros_fundamental(
         "fundamental_attention_score": to_float(giannis_row.get("fundamental_attention_score")),
         "fundamental_coverage": to_float(giannis_row.get("fundamental_coverage")),
         "valuation_inputs": valuation_fields,
+        "valuation_currency": {"financial": merged.get("financial_currency"),
+                               "price": deterministic_valuation.PRICE_CURRENCY, "problem": currency_problem},
         "deterministic_valuation": valuation,
         "valuation_range": valuation.get("valuation_range") if valuation.get("status") == "assessed" else None,
         "forward_pe": valuation_fields["forward_pe"],

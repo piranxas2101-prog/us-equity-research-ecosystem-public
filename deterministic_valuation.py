@@ -121,6 +121,21 @@ def monte_carlo(*, fcf: float, shares: float, cash: float, debt: float,
             "p90": round(percentile(.9), 4)}
 
 
+PRICE_CURRENCY = "USD"  # every listing the ecosystem follows trades in US dollars
+
+
+def currency_problem(row: dict[str, Any]) -> str | None:
+    """Why the company's amounts cannot be set against its price, or None when both are in dollars.
+
+    Yahoo gives the amounts of a foreign company in its own currency and the price of its US listing in dollars (Sony:
+    yen against dollars, a "fair value" of 5,282 for a price of 26). Without a dated exchange rate there is no value.
+    """
+    currency = str(row.get("financial_currency") or "").strip().upper()
+    if not currency:
+        return "financial_currency_unknown"
+    return None if currency == PRICE_CURRENCY else "financials_not_in_price_currency"
+
+
 def assess(row: dict[str, Any], peers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     price = _pick(row, "share_price", "current_price", "close")
     shares = _pick(row, "shares_outstanding", "sharesOutstanding")
@@ -132,9 +147,12 @@ def assess(row: dict[str, Any], peers: list[dict[str, Any]] | None = None) -> di
     missing = [name for name, value in (("price", price), ("shares_outstanding", shares),
                                         ("positive_free_cash_flow", fcf)) if value is None or value <= 0]
     missing += [name for name, value in (("cash", cash), ("debt", debt)) if value is None]
+    currency = currency_problem(row)
+    if currency:
+        missing.append("financials_in_price_currency")
     if missing:
         return {"schema": "ecosystem.deterministic_valuation.v1", "status": "not_assessed",
-                "reason": "missing_required_inputs", "missing": missing,
+                "reason": currency or "missing_required_inputs", "missing": missing,
                 "method": "five_year_fcf_dcf", "execution_authority": False}
 
     scenarios = {
@@ -155,7 +173,7 @@ def assess(row: dict[str, Any], peers: list[dict[str, Any]] | None = None) -> di
     reverse_discount = float(wacc["wacc"]) if wacc.get("status") == "assessed" else 0.11
     return {
         "schema": "ecosystem.deterministic_valuation.v1", "status": "assessed",
-        "method": "five_year_fcf_dcf", "current_price": price,
+        "method": "five_year_fcf_dcf", "current_price": price, "currency": PRICE_CURRENCY,
         "input_snapshot": {"free_cash_flow_ttm": fcf, "shares_outstanding": shares,
                            "cash": cash, "debt": debt},
         "scenarios": values, "valuation_range": {"low": min(ordered), "base": ordered[1], "high": max(ordered)},

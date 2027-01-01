@@ -1523,6 +1523,7 @@ def fetch_snapshot(
         "quick_ratio": to_float(info.get("quickRatio")),
         "shares_outstanding": to_float(info.get("sharesOutstanding")),
         "net_income_ttm": to_float(info.get("netIncomeToCommon")),
+        "financial_currency": info.get("financialCurrency"),
     } if company_fundamental_eligible else {}
 
     sec_filings: list[dict[str, Any]] = []
@@ -3102,6 +3103,7 @@ def build_babis_handoff_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "quick_ratio": to_float(row.get("quick_ratio")),
                 "shares_outstanding": to_float(row.get("shares_outstanding")),
                 "net_income_ttm": to_float(row.get("net_income_ttm")),
+                "financial_currency": row.get("financial_currency"),
                 "source_base": row.get("source_base", {}),
             }
         )

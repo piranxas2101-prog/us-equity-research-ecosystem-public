@@ -214,7 +214,7 @@ def valuation_zones_module(row: dict[str, Any]) -> dict[str, Any]:
     margin_of_safety = round(float(base) * .75, 4)
     return {
         "status": "assessed",
-        "currency": row.get("currency") or "USD_unverified",
+        "currency": valuation.get("currency") or row.get("currency") or "USD_unverified",
         "zones": {
             "margin_of_safety": {"max_price": margin_of_safety},
             "research_entry": {"min_price": margin_of_safety, "max_price": round(float(base), 4)},

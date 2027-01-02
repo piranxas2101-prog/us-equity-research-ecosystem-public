@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import alpaca_paper_trader
 import koulis_risk_gate
 import miltos_entry_stalker
+import trader_trade_plan
 from thymios_order_intent import build_validation_report, intents_for_agent, validate_intent_payload
 
 
@@ -199,10 +200,15 @@ class KoulisRiskGateTests(unittest.TestCase):
         self.assertEqual(payload["gate_reason"], "strategy_run_id_mismatch")
 
     def test_trader_filters_to_validated_intents(self) -> None:
-        payload = self.build(
-            [signal("yankos", "ABC", "long", 8.0), signal("yankos", "XYZ", "long", 7.5)],
-            [],
-        )
+        rows = [signal("yankos", "ABC", "long", 8.0), signal("yankos", "XYZ", "long", 7.5)]
+        for row in rows:  # Thymios refuses an order without a sound plan (RULES_REVIEW section 61)
+            plan = {"run_id": "run_test", "agent": "yankos", "ticker": row["ticker"], "direction": "long",
+                    "playbook_id": row["playbook_name"], "portfolio_status_required": "active",
+                    "invalidators": ["support lost"], "exit_logic": ["same-day close"],
+                    "holding_period_rule": "same_day_flat"}
+            row["paper_trade_plan"] = {**plan, "trade_plan_sha256": trader_trade_plan.digest(plan),
+                                       "execution_authority": False}
+        payload = self.build(rows, [])
         approved = intents_for_agent(payload, "yankos")
         selected, skipped = alpaca_paper_trader.choose_trade_rows(
             strategy("yankos", [signal("yankos", "ABC", "long", 8.0), signal("yankos", "NOPE", "long", 9.0)]),

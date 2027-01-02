@@ -99,28 +99,26 @@ def trade_plan_problem(item: dict[str, Any], *, run_id: str, session_date: str,
     return None
 
 
-def trade_plan_log(payload: dict[str, Any]) -> dict[str, Any]:
-    """The plan checks on every approved intent whose amount the agent did not set, as a log only (F1 of the
-    2026-12-12 review; owner 2026-12-14 and 2026-12-22, RULES_REVIEW section 44): the live flow sends "default", and
-    its plans, which drive the monitors' stops and horizon, were never checked. Refuses nothing and never raises."""
+def trade_plan_check(payload: dict[str, Any]) -> dict[str, Any]:
+    """The plan checks on every approved intent whose amount the agent did not set (F1 of the 2026-12-12 review; owner
+    2026-12-28, RULES_REVIEW section 61): an intent with a bad, unreadable or missing plan is refused alone and the
+    rest of the session goes on. ``intents_for_agent`` leaves the refused ones out. An ``agent_suggestion`` intent is
+    checked by ``validate_intent_payload``, which refuses the whole payload."""
     run_id = str(payload.get("run_id") or "").strip()
     session_date = str(payload.get("session_date") or "").strip()
-    checked, without_plan, would_refuse = 0, [], []
+    checked, refused = 0, []
     for item in payload.get("approved_intents") or []:
         if not isinstance(item, dict) or str(item.get("notional_source") or "default") == "agent_suggestion":
-            continue
-        identity = {key: item.get(key) for key in ("agent", "ticker", "trade_direction", "playbook_name")}
-        if item.get("trade_plan") is None:
-            without_plan.append(identity)  # Koulis accepts it on this source: listed, not counted as a problem
             continue
         checked += 1
         try:
             problem = trade_plan_problem(item, run_id=run_id, session_date=session_date)
-        except Exception as exc:  # a log must not stop the session
+        except Exception as exc:  # an unreadable plan is unknown: its order is refused, the session goes on
             problem = f"Trade plan is unreadable ({type(exc).__name__})."
         if problem:
-            would_refuse.append({**identity, "problem": problem})
-    return {"mode": "log_only", "checked": checked, "without_plan": without_plan, "would_refuse": would_refuse}
+            refused.append({**{key: item.get(key) for key in ("intent_id", "agent", "ticker", "trade_direction",
+                                                              "playbook_name")}, "problem": problem})
+    return {"mode": "enforced", "checked": checked, "refused": refused}
 
 
 def validate_intent_payload(payload: dict[str, Any], *, today: date | None = None) -> None:
@@ -226,7 +224,10 @@ def validate_intent_payload(payload: dict[str, Any], *, today: date | None = Non
 
 
 def intents_for_agent(payload: dict[str, Any], agent: str) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """The agent's approved intents, without those whose trade plan Thymios refuses: the one door to an order for the
+    traders and for Miltos."""
     slug = agent.strip().lower()
+    refused = {row["intent_id"] for row in trade_plan_check(payload)["refused"]}
     return {
         (
             str(item["ticker"]).upper(),
@@ -234,7 +235,7 @@ def intents_for_agent(payload: dict[str, Any], agent: str) -> dict[tuple[str, st
             str(item["playbook_name"]).lower(),
         ): item
         for item in payload.get("approved_intents", [])
-        if str(item.get("agent") or "").lower() == slug
+        if str(item.get("agent") or "").lower() == slug and item.get("intent_id") not in refused
     }
 
 
@@ -260,7 +261,11 @@ def build_validation_report(
     else:
         validation_error = f"Koulis gate is not approved: {gate_status or 'missing'}"
 
-    if validated and approved:
+    plan_check = trade_plan_check(payload)
+    refused = {row["intent_id"] for row in plan_check["refused"]}
+    accepted = [item for item in approved if item.get("intent_id") not in refused]
+
+    if validated and accepted:
         status = "validated"
     elif validated:
         status = "validated_no_intents"
@@ -283,7 +288,8 @@ def build_validation_report(
         "source_schema": payload.get("schema"),
         "source_payload_sha256": canonical_digest(payload),
         "source_gate_status": gate_status,
-        "approved_intent_count": len(approved),
+        "approved_intent_count": len(accepted),
+        "refused_intent_count": len(refused),
         "validated_intents": [
             {
                 "intent_id": item.get("intent_id"),
@@ -294,7 +300,7 @@ def build_validation_report(
                 "notional_usd": item.get("notional_usd"),
                 "status": item.get("status"),
             }
-            for item in approved
+            for item in accepted
         ],
         "checks": {
             "source_schema_supported": payload.get("schema") == SCHEMA,
@@ -304,7 +310,7 @@ def build_validation_report(
             == (today or generated_at.date()).isoformat(),
             "approved_intents_contract_valid": validated,
         },
-        "trade_plan_log": trade_plan_log(payload),
+        "trade_plan_check": plan_check,
     }
 
 

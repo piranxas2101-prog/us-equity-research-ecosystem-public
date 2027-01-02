@@ -418,8 +418,8 @@ def build(out: Path, today: date, spy_move: float | None,
             "blocked_reasons": dict(blocked.most_common()),
             "approved": [{k: i.get(k) for k in ("agent", "ticker", "trade_direction", "playbook_name", "signal_score",
                                                   "notional_usd")} for i in koulis.get("approved_intents") or []]},
-        # owner 2026-12-22 (RULES_REVIEW section 44): Thymios's check of the trade plans, as a log only
-        "thymios_trade_plan_log": thymios.get("trade_plan_log"),
+        # owner 2026-12-28 (RULES_REVIEW section 61): the orders Thymios refused for their trade plan
+        "thymios_trade_plan_check": thymios.get("trade_plan_check"),
         "traders": {a: None if t is None else {k: t.get(k) for k in (
             "submitted_count", "failed_count", "confirmation_blocked_count", "skipped_count", "new_openings_count")}
             for a, t in traders.items()},
@@ -483,11 +483,11 @@ def render(report: dict[str, Any]) -> str:
                 f"{i['agent']} {i['playbook']} {i['direction']} {i['count']}" for i in top))
         if k.get("blocked_reasons"):
             lines.append("- Λόγοι μπλοκαρίσματος: " + "; ".join(f"{r} {n}" for r, n in k["blocked_reasons"].items()))
-    plans = report.get("thymios_trade_plan_log")
+    plans = report.get("thymios_trade_plan_check")
     if plans:
-        refused = plans.get("would_refuse") or []
-        lines.append(f"- Thymios, έλεγχος των πλάνων (μόνο καταγραφή, δεν κόβει τίποτα): ελέγχθηκαν {v(plans.get('checked'))}, "
-                     f"θα κόβονταν {len(refused)}, χωρίς πλάνο {len(plans.get('without_plan') or [])}.")
+        refused = plans.get("refused") or []
+        lines.append(f"- Thymios, έλεγχος των πλάνων: ελέγχθηκαν {v(plans.get('checked'))}, κόπηκαν {len(refused)} "
+                     "εντολές.")
         lines += [f"  - {row.get('agent')} {row.get('ticker')}: {row.get('problem')}" for row in refused[:15]]
     lines += ["", "## Είσοδοι της ημέρας"]
     e = report.get("entries") or {}

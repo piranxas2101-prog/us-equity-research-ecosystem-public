@@ -311,6 +311,7 @@ opportunistic). Sparse events are now tested as "has one" against "has none". 60
 | **insider_opp_buyers_90d** | +0.019 (**5.4**) | **+2.71%** [1.56, 3.70] 6/6 | **+1.31%** [0.18, 2.38] 6/6 | +3.13% | +1.80% | **passes (to shadow)** |
 | insider_opp_sellers_90d | −0.044 (−9.4) | −2.48% (sellers did *better*) | −3.04% | −2.05% | −0.68% | reversed |
 
+* **Corrected 2026-12-29 (section 56): with the day's own company size the large-cap edge is not there** (+0.70, t 1.3). The next line is from before.
 * **Opportunistic buying is the better version**: the edge almost doubles against all buyers and, unlike them, holds
   in large caps every year. The paper's result replicates here.
 * Opportunistic *selling* is reversed, against the paper: companies whose insiders sold outside their routine did
@@ -1901,7 +1902,7 @@ so its plans were never checked, and the SHORT gates were checked by Koulis alon
 - **Before going live (read-only, 2026-12-22):** 98 of 98 approvals of 2026-12-18 and 4,691 of 4,691 candidates of the
   last 12 archived nights pass (for the archived candidates the SHORT gates were taken as resolved).
 
-**Next, the owner's call:** after one session with the log, whether these checks refuse an order. Two points to decide
+**Decided 2026-12-28, section 61.** The call was: after one session with the log, whether these checks refuse an order. Two points to decide
 then: whether one bad plan stops that order alone or the whole session (today one bad intent stops all of them), and
 what happens to an intent without a plan. Jarvis reminder: `thymios_koulis_after_p1`.
 
@@ -2810,6 +2811,21 @@ sentences were both rules gets its own ratio, if it states one, with its next 10
 
 Tests: `tests/test_sector_packet_cleanup.py`. **To go back:** revert the commit; published packets are never rewritten.
 
+## 56. A confirmatory test for insider buying, rules before results (owner's yes, 2026-12-29)
+
+("προχώρα με το τεστ για τις αγορές των στελεχών".) Rules: `docs/superpowers/specs/2026-12-29-insider-buying-confirmatory-test-design.md`. Code: `insider_confirm_test.py`.
+
+**What the spent months say now** (2021-11..2026-11, 60 sessions, the day's own size): companies with an opportunistic insider buyer minus the others: all +3.03 points (t 4.3),
+under $300M **+5.63** (t 4.4), $300M and above **+0.70 (t 1.3)**. Section 11's "holds in large caps every year" came from wrong sizes and is withdrawn.
+
+**The test.** Micro caps only, 24 months 2027-01..2028-12, judged once after 2029-03: at least +3.0 points, t >= 1.895 on 8 blocks, median and both halves positive. By
+simulation a wrong pass is 2%, a real effect as large as seen passes 82% of the time, half as large only 25%.
+
+**What it cannot give.** The large companies, which are nearly all the traders look at, are not tested: the effect seen there is too small to confirm in useful time. Of the
+traders' matched candidates in October and November none was a micro cap with such a buyer, so even a pass changes little unless Babis looks for them.
+
+Shadow only: no score, gate, lesson or order. Jarvis writes each month's company list and reminds of the verdict. Until then the code shows counts, never a return.
+
 ## 57. The nightly waits for Yahoo's last close (bug fix, 2026-12-30; owner's yes the same day)
 
 **What was wrong.** Yahoo fills the last session's daily close hours after the bell. Bulk price bars made the nightly faster, so since the night of
@@ -2896,3 +2912,46 @@ them. `priced_in_status` changes for 17. No Petros score, verdict or `execution_
 P/E of KSPI (0.013), which passes a rule of Giannis: changing that moves a score, so it needs its own yes.
 
 No file of `release_manifest.json` changes. Tests: `tests/test_valuation_currency.py`. **To go back:** revert the commit.
+
+## 61. Owner's decision, 2026-12-28: Thymios refuses the order with a bad trade plan (from Saturday 2027-01-02)
+
+(«Ναι, ετοίμασέ τον», to "shall I prepare the check so that it stops the order with a broken plan?".) It follows section 44, whose log
+read 43 of 43 approvals sound in its first session (2026-12-28). A stricter check only: it can refuse an order, never open or enlarge one.
+
+- **Only that order stops.** An approved intent whose plan fails `trade_plan_problem` (authority, identity, hash, invalidators and exit
+  logic, holding rule and horizon, SHORT gates), cannot be read, or is missing is refused. The other orders of the session go on.
+- **One door.** `intents_for_agent` leaves the refused intents out, and both the traders and Miltos take their orders from it.
+  Koulis's file is not changed: it still lists what he approved.
+- **The report.** `trade_plan_check` (mode `enforced`) replaces `trade_plan_log`. `validated_intents` and `approved_intent_count` hold
+  what may be sent, `refused_intent_count` the rest. The session report names each refused order and why.
+- **Unchanged.** Faults of the payload itself (schema, day, identity, limits, duplicates) still stop the whole session, and so does a bad
+  plan of an `agent_suggestion` intent, which is not the live flow. The approved amount is still not compared with the plan's
+  suggestion, as in section 44.
+- **In the learning ledger** a refused order reads as approved and not entered, without an opening. P2-C leaves such records out.
+
+**Release freeze.** `thymios_order_intent.py` is in `release_manifest.json`; inside P2 this is a stricter limit. The Jarvis reminder
+`thymios_koulis_after_p1` closes with the merge of `claude/thymios-trade-plan-enforced`.
+
+**Installing:** Saturday 2027-01-02 («Ναι, το Σάββατο»), only if the rehearsal of the afternoon session and the full suite on the final
+version are clean; otherwise it stays out and the log goes on.
+
+**To go back:** revert the commit.
+
+Tests: `tests/test_thymios_order_intent.py`, `tests/test_risk_gate.py`, `tests/test_paper_session_report.py`.
+
+## 62. A category the owner already rejected does not ask again (owner 2027-01-02, «Διόρθωσε την αιτία»)
+
+**What is wrong.** Nasdaq's directory lists CAPS as a retailer on some days and as a drug maker on others. The owner had turned down
+both, but an approval was carried only while the directory said what it said on the day of the answer. Each flip dropped the
+answer and asked again: seven answers in December.
+
+**Now** (`classification_governance._owner_rejected_base`). When the directory returns to a category that the owner turned down for
+this company, the owner's last answer is carried. The owner is still asked when the category is a new one, when the owner once
+confirmed it, when the instrument type changed, or when the approval came from the sources and not from the owner.
+
+**Replayed in memory** on every past night, for the companies answered more than once: CAPS would have kept its answer on 16
+nights, and no other company differs. On a next night where CAPS flips back to drugs, the old code drops the answer and the new one
+keeps it.
+
+Classification only: no score rule, limit or order file changes, and no file of `release_manifest.json`.
+Tests: `tests/test_classification_governance.py`. **To go back:** revert the commit.

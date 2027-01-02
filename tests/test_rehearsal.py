@@ -2,7 +2,7 @@
 away from Alpaca, the network and the live folder. The guard is tested in a process of its own, as it is used."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 import os
 from pathlib import Path
 import subprocess
@@ -13,6 +13,7 @@ import unittest
 from zoneinfo import ZoneInfo
 
 from rehearsal.fake_broker import Broker, BrokerError, serve
+from rehearsal.run import next_session
 
 ROOT = Path(__file__).resolve().parents[1]
 NY = ZoneInfo("America/New_York")
@@ -206,6 +207,13 @@ class GuardTests(Case):
         out = self.run_guarded("print('RAN')", REHEARSAL_PORT="")
         self.assertNotIn("RAN", out)
         self.assertEqual(self.code, 97)
+
+
+class DayTests(unittest.TestCase):
+    def test_a_weekend_or_holiday_nightly_is_rehearsed_as_the_next_session(self):
+        self.assertEqual(next_session(date(2027, 1, 2)), date(2027, 1, 4))  # Saturday: Monday
+        self.assertEqual(next_session(date(2026, 12, 25)), date(2026, 12, 28))  # Christmas, a Friday
+        self.assertEqual(next_session(date(2026, 12, 31)), date(2026, 12, 31))
 
 
 if __name__ == "__main__":

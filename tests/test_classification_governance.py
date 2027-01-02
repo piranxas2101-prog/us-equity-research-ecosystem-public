@@ -178,6 +178,59 @@ class ClassificationGovernanceTests(unittest.TestCase):
         self.assertEqual([(row["ticker"], row["new_base"]) for row in result["base_changed_needs_review"]],
                          [("CAPS", specialty), ("MOVED", "industrials")])
 
+    def _caps_history(self, decisions, *, new_base, new_type="equity_candidate", batch="classification-owner-decision-{}-CAPS"):
+        """One listing decided on several nights: (base that night, node approved), oldest first."""
+        db = self._carry_db()
+        for number, (base, node) in enumerate(decisions):
+            snapshot, batch_id, day = f"night{number}", batch.format(number), f"2026-12-{10 + number}"
+            db.execute("INSERT INTO universe_snapshot VALUES(?,?,'{}','{}')", (snapshot, day))
+            db.execute("INSERT INTO listed_symbol VALUES(?,'Q','CAPS','n','equity_candidate','s','2.1.0',?,'provisional','{}')",
+                       (snapshot, base))
+            db.execute("INSERT INTO classification_change_batch VALUES(?,'h',?,'2.1.0','owner','t',?,'applied')",
+                       (batch_id, snapshot, day))
+            db.execute("INSERT INTO listing_classification_override VALUES(?,'Q','CAPS','equity_candidate',?,"
+                       "'approved_provisional',?,?)", (snapshot, node, batch_id, day))
+        db.execute("INSERT INTO listed_symbol VALUES('new','Q','CAPS','n',?,'s','2.1.0',?,'provisional','{}')", (new_type, new_base))
+        return db
+
+    RETAIL, MEDICINES = "consumer_discretionary.goods_retail.retail.specialty", "healthcare.therapeutics.medicines"
+    BUSINESS, PRODUCTS = "industrials.business_services", "industrials.capital_goods.construction.products"
+
+    def test_carry_forward_keeps_the_owners_answer_when_the_base_returns_to_one_the_owner_rejected(self):
+        # 2027-01-02, CAPS: the directory flips between retail and medicines; the owner had turned down both, and was
+        # asked again at every flip (seven answers in December).
+        db = self._caps_history([(self.MEDICINES, self.BUSINESS), (self.RETAIL, self.PRODUCTS)], new_base=self.MEDICINES)
+        result = carry_forward_overrides(db, "new")
+        self.assertEqual([row["ticker"] for row in result["base_changed_needs_review"]], ["MOVED"])
+        effective = "SELECT node_id,status FROM effective_listed_symbol WHERE snapshot_id='new' AND ticker='CAPS'"
+        self.assertEqual(tuple(db.execute(effective).fetchone()), (self.PRODUCTS, "approved_provisional"))  # the last answer
+        rollback_batch(db, result["batch_id"], "tester")
+        self.assertEqual(tuple(db.execute(effective).fetchone()), (self.MEDICINES, "provisional"))
+
+    def test_carry_forward_still_asks_when_the_owner_did_not_reject_that_base(self):
+        rejected = [(self.MEDICINES, self.BUSINESS), (self.RETAIL, self.PRODUCTS)]
+        cases = {
+            "a base never seen": dict(decisions=rejected, new_base="materials.resources.construction"),
+            "a base the owner once confirmed": dict(
+                decisions=[(self.MEDICINES, self.MEDICINES), (self.RETAIL, self.PRODUCTS)], new_base=self.MEDICINES),
+            "rejected first, confirmed later": dict(
+                decisions=[(self.MEDICINES, self.BUSINESS), (self.MEDICINES, self.MEDICINES), (self.RETAIL, self.PRODUCTS)],
+                new_base=self.MEDICINES),
+            "another instrument type": dict(decisions=rejected, new_base=self.MEDICINES, new_type="fund_candidate"),
+            "approved by the sources, not by the owner": dict(
+                decisions=rejected, new_base=self.MEDICINES, batch="classification-auto-{}"),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                result = carry_forward_overrides(self._caps_history(**case), "new")
+                self.assertEqual([row["ticker"] for row in result["base_changed_needs_review"]], ["CAPS", "MOVED"])
+
+    def test_carry_forward_ignores_a_rejection_that_was_rolled_back(self):
+        db = self._caps_history([(self.MEDICINES, self.BUSINESS), (self.RETAIL, self.PRODUCTS)], new_base=self.MEDICINES)
+        db.execute("UPDATE classification_change_batch SET status='rolled_back' WHERE batch_id LIKE '%-0-CAPS'")
+        result = carry_forward_overrides(db, "new")
+        self.assertEqual([row["ticker"] for row in result["base_changed_needs_review"]], ["CAPS", "MOVED"])
+
     def test_carry_forward_keeps_approval_when_the_base_moved_to_a_broader_node_above_it(self):
         # 2026-12-23, AATD: approved as biotech, then the base became "medicines", the group biotech belongs to. That
         # says less than the owner, not something else.

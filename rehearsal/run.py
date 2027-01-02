@@ -185,6 +185,14 @@ def pick(rows: list[dict[str, Any]], count: int, taken: set[str]) -> list[str]:
     return out
 
 
+def next_session(day: date) -> date:
+    """The day itself, or the next one with a session: a weekend's or a holiday's nightly is for the session after it."""
+    for ahead in range(10):
+        if trading_clock.session(day + timedelta(days=ahead)) is not None:
+            return day + timedelta(days=ahead)
+    raise RuntimeError(f"no session in the ten days from {day}")
+
+
 def copy_data(live: Path, root: Path, day: date | None) -> Plan:
     """A small version of the last finished nightly's files: the chosen stocks' rows only, otherwise unchanged."""
     out, new = live / "output", root / "output"
@@ -192,9 +200,7 @@ def copy_data(live: Path, root: Path, day: date | None) -> Plan:
     if pointer.get("status") not in ("completed", "completed_review_required"):
         raise RuntimeError(f"the last nightly is '{pointer.get('status')}'; a rehearsal needs a finished one")
     finished = datetime.fromisoformat(str(pointer["finished_at"])[:19])
-    plan = Plan(day=day or finished.date(), run_id=str(pointer["run_id"]))
-    if day is None and trading_clock.session(plan.day) is None:
-        raise RuntimeError(f"the last nightly is of {plan.day}, a day without a session; use another scenario")
+    plan = Plan(day=day or next_session(finished.date()), run_id=str(pointer["run_id"]))
     write(new / "full_research_control_plane_background_latest.json",
           {**pointer, "finished_at": f"{plan.day}T{finished:%H:%M:%S}"})
 

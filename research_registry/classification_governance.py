@@ -338,6 +338,30 @@ def rollback_batch(db, batch_id, actor):
     return {"batch_id": batch_id, "rolled_back": len(events), "status": "rolled_back"}
 
 
+OWNER_DECISION_BATCH = "classification-owner-decision-"  # owner_decision names its batches like this
+
+
+def _owner_rejected_base(db, row, base):
+    """The owner already turned down this same base for this listing, and the approval to carry is the owner's own.
+
+    Some directories flip between two categories (2027-01-02, CAPS: retail and medicines, seven answers in a month).
+    Only the owner's decisions count, not those the sources made, and only the last one taken against this base: a
+    base the owner once confirmed, never saw, or that comes with another instrument type still goes to the owner.
+    """
+    if base["node_id"] is None or base["instrument_type"] != row["base_type"]:
+        return False
+    decisions = db.execute(
+        "SELECT o.node_id, l.instrument_type AS base_type, l.node_id AS base_node FROM listing_classification_override o "
+        "JOIN classification_change_batch b ON b.batch_id=o.batch_id AND b.status='applied' "
+        "JOIN listed_symbol l ON l.snapshot_id=o.snapshot_id AND l.venue_code=o.venue_code AND l.ticker=o.ticker "
+        "WHERE o.venue_code=? AND o.ticker=? AND substr(o.batch_id,1,?)=? ORDER BY o.updated_at DESC, o.rowid DESC",
+        (row["venue_code"], row["ticker"], len(OWNER_DECISION_BATCH), OWNER_DECISION_BATCH)).fetchall()
+    if not decisions or decisions[0]["node_id"] != row["node_id"]:
+        return False  # the approval to carry is not the owner's last answer
+    against = next((d for d in decisions if (d["base_type"], d["base_node"]) == (base["instrument_type"], base["node_id"])), None)
+    return against is not None and against["node_id"] != base["node_id"]
+
+
 def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
     """Re-apply approved overrides to a newer universe snapshot.
 
@@ -346,8 +370,10 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
     listing, the most recent approved override is carried to ``target_snapshot``
     only when the listing's base classification there is the same one the
     override was approved against, has since become unknown, or has moved to the
-    approved node itself or to a broader node above it. If the provider data changed to anything else in between, the
-    override is not applied blindly; it is reported for review instead. The
+    approved node itself, to a broader node above it or back to one the owner
+    already rejected (``_owner_rejected_base``). If the provider data changed to
+    anything else in between, the override is not applied blindly; it is reported
+    for review instead. The
     carry is recorded as its own batch, so ``rollback`` undoes it.
     """
     governance_schema(db)
@@ -390,7 +416,8 @@ def carry_forward_overrides(db, target_snapshot, actor="carry_forward"):
         # owner had chosen biotech): it says less, not something else.
         agrees = base["instrument_type"] == row["base_type"] and base["node_id"] is not None and (
             str(row["node_id"] or "") + ".").startswith(base["node_id"] + ".")
-        if (base["instrument_type"], base["node_id"]) != (row["base_type"], row["base_node"]) and not (withdrawn or agrees):
+        if (base["instrument_type"], base["node_id"]) != (row["base_type"], row["base_node"]) and not (
+                withdrawn or agrees or _owner_rejected_base(db, row, base)):
             base_changed.append({"venue_code": venue, "ticker": ticker, "approved_node": row["node_id"],
                                  "approved_against": row["base_node"], "new_base": base["node_id"],
                                  "from_batch": row["batch_id"]})

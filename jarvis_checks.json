@@ -4,7 +4,8 @@
   "merged_branches_note": "Branches merged after a measurement period; a reminder's done_when can name one here.",
   "merged_branches": [
     "claude/miltos-calendar-after-p1",
-    "claude/periklis-review-after-p1"
+    "claude/periklis-review-after-p1",
+    "claude/thymios-trade-plan-enforced"
   ],
   "checks": [
     {
@@ -18,6 +19,29 @@
       "timeout_seconds": 60,
       "output": "output/strategy_lab/finra_confirm/freeze_latest.json",
       "report_only": true
+    },
+    {
+      "id": "insider_confirm_freeze",
+      "title": "Αγορές στελεχών: η λίστα εταιρειών κάθε μήνα για το επιβεβαιωτικό τεστ",
+      "rules_review": "section 56",
+      "due": {
+        "kind": "every_pass"
+      },
+      "producer": "insider_confirm_freeze",
+      "timeout_seconds": 60,
+      "output": "output/strategy_lab/insider_confirm/freeze_latest.json",
+      "report_only": true
+    },
+    {
+      "id": "insider_confirm_judge",
+      "title": "Αγορές στελεχών: ωρίμασε και ο 24ος μήνας, το τεστ κρίνεται μία φορά (insider_confirm_test.py judge)",
+      "rules_review": "section 56",
+      "due": {
+        "kind": "after_date",
+        "date": "2029-03-15"
+      },
+      "producer": null,
+      "output": null
     },
     {
       "id": "debate_shadow_s12",

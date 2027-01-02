@@ -52,6 +52,7 @@ Use the locked runtime `.venv-next` (Python 3.12):
 .\.venv-next\Scripts\python.exe news_watch.py --label manual           # headlines for held positions + candidates (Yahoo feed, read-only; output/news_watch_latest.md; nightly + pre-open)
 .\.venv-next\Scripts\python.exe results_today.py morning|preopen      # what held + proposed companies announced, read from their own release, in shadow (owner 2026-12-23; opens SEC pages; docs/JARVIS_RESULTS_DUTY.md)
 .\.venv-next\Scripts\python.exe finra_confirm_test.py freeze|status|calibrate|judge  # FINRA confirmatory test (RULES_REVIEW s.15): Jarvis runs freeze, one verdict after 2028-07; 2018-2021 variant: finra_confirm_history.py
+.\.venv-next\Scripts\python.exe insider_confirm_test.py freeze|status|calibrate|judge  # insider-buying confirmatory test (RULES_REVIEW s.56): months 2027-01..2028-12, one verdict after 2029-03
 .\.venv-next\Scripts\python.exe market_state.py [--rebuild]                 # the state of the market: reading, Greek paragraph, evidence Koulis uses (owner 2026-11-04)
 .\.venv-next\Scripts\python.exe price_history_repair.py                 # price store: stocks with mixed split bases, dry run (RULES_REVIEW s.49); `--apply` replaces files: owner's yes
 .\.venv-next\Scripts\python.exe volume_basis_lab.py evaluate               # T3: Miltos's volume basis on stored bars (judged 2026-12-15, no difference; `download` reads Alpaca market data: ask first)

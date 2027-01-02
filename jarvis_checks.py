@@ -20,6 +20,8 @@ PRODUCERS: dict[str, list[str]] = {
     # owner 2026-12-22 ("Ναι, μόνος του"): each month's company list for the FINRA confirmatory test, written once a month
     # and then only read (reads the registry and the SEC ticker files; no outcome, no verdict)
     "finra_confirm_freeze": ["finra_confirm_test.py", "freeze"],
+    # owner 2026-12-29: the same lists for the insider-buying test, which needs them until 2028-12 (writes no outcome)
+    "insider_confirm_freeze": ["insider_confirm_test.py", "freeze"],
     "exit_lab_horizon": ["exit_lab.py", "--horizon-curve"],
     # owner 2026-11-16: the debate shadow's nightly measure (reads the ledger and its own opinions, writes a report)
     "debate_shadow_evaluate": ["debate_shadow.py", "evaluate"],
